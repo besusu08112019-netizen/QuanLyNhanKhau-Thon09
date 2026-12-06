@@ -974,6 +974,7 @@ $router->put('/api/complaints/{id}', [ComplaintController::class, 'update']);
 $router->delete('/api/complaints/{id}', [ComplaintController::class, 'destroy']);
 $router->get('/api/work-tasks', [WorkTaskController::class, 'index']);
 $router->post('/api/work-tasks', [WorkTaskController::class, 'store']);
+$router->post('/api/ai-assistant/draft', [\App\Controllers\AiAssistantController::class, 'draft']);
 $router->get('/api/work-tasks/dashboard', [WorkTaskController::class, 'dashboard']);
 $router->get('/api/work-tasks/catalogs', [WorkTaskController::class, 'catalogs']);
 $router->get('/api/work-tasks/report', [WorkTaskController::class, 'report']);
