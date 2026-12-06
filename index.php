@@ -1536,6 +1536,13 @@ if (!str_starts_with($request->path(), '/api')) {
     if ($headClosePosition !== false) {
         $html = substr_replace($html, $runtimeCss . "\n</head>", $headClosePosition, strlen('</head>'));
     }
+    if (PortalContext::isTenant() && getenv('AI_ASSISTANT_ENABLED') === '1') {
+        $aiScript = '<script src="' . htmlspecialchars(versioned_asset('assets/js/ai-assistant.js'), ENT_QUOTES, 'UTF-8') . '" defer></script>';
+        $bodyClose = strripos($html, '</body>');
+        if ($bodyClose !== false) {
+            $html = substr_replace($html, $aiScript, $bodyClose, 0);
+        }
+    }
     echo $html;
     exit;
 }
