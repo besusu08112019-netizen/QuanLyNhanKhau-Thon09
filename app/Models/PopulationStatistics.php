@@ -85,12 +85,18 @@ final class PopulationStatistics extends BaseModel
         return $this->notDeletedCondition('households', $alias);
     }
 
-    public function currentCitizenCondition(string $alias = 'c'): string
+    public function livingCitizenCondition(string $alias = 'c'): string
     {
         $conditions = [$this->notDeletedCondition('citizens', $alias)];
         if ($this->columnExists('citizens', 'life_status')) {
             $conditions[] = "COALESCE(" . $alias . ".life_status,'ALIVE') <> 'DECEASED'";
         }
+        return implode(' AND ', $conditions);
+    }
+
+    public function currentCitizenCondition(string $alias = 'c'): string
+    {
+        $conditions = [$this->livingCitizenCondition($alias)];
         if ($this->columnExists('citizens', 'residency_status')) {
             $conditions[] = "COALESCE(" . $alias . ".residency_status,'PERMANENT') <> 'TRANSFERRED_OUT'";
         }
@@ -111,10 +117,7 @@ final class PopulationStatistics extends BaseModel
     }
     public function temporaryAbsenceCitizenCondition(string $alias = 'c'): string
     {
-        $conditions = [$this->notDeletedCondition('citizens', $alias)];
-        if ($this->columnExists('citizens', 'life_status')) {
-            $conditions[] = "COALESCE(" . $alias . ".life_status,'ALIVE') <> 'DECEASED'";
-        }
+        $conditions = [$this->livingCitizenCondition($alias)];
         if ($this->columnExists('citizens', 'residency_status')) {
             $conditions[] = "COALESCE(" . $alias . ".residency_status,'PERMANENT') <> 'TRANSFERRED_OUT'";
         }
@@ -127,10 +130,7 @@ final class PopulationStatistics extends BaseModel
 
     public function temporaryResidenceCitizenCondition(string $alias = 'c'): string
     {
-        $conditions = [$this->notDeletedCondition('citizens', $alias)];
-        if ($this->columnExists('citizens', 'life_status')) {
-            $conditions[] = "COALESCE(" . $alias . ".life_status,'ALIVE') <> 'DECEASED'";
-        }
+        $conditions = [$this->livingCitizenCondition($alias)];
         if ($this->columnExists('citizens', 'residency_status')) {
             $conditions[] = $alias . ".residency_status = 'TEMPORARY'";
         } else {
@@ -534,7 +534,7 @@ final class PopulationStatistics extends BaseModel
         $filters = $this->normalizeFilters($filters);
         $isMovedOutFilter = $filters['presenceStatus'] === 'MOVED_OUT' || $filters['residencyStatus'] === 'TRANSFERRED_OUT';
         $where = $isMovedOutFilter
-            ? [$this->historicalCitizenCondition('c'), $this->historicalHouseholdCondition('h')]
+            ? [$this->livingCitizenCondition('c'), $this->historicalHouseholdCondition('h')]
             : [$this->citizenCondition('c'), $this->householdCondition('h')];
         $params = [];
         if ($filters['householdStatus']) {

@@ -570,7 +570,7 @@ final class Report extends BaseModel
     {
         $isMovedOutFilter = ($filters['presenceStatus'] ?? '') === 'MOVED_OUT' || ($filters['residencyStatus'] ?? '') === 'TRANSFERRED_OUT';
         $where = $isMovedOutFilter
-            ? [$this->statistics()->historicalCitizenCondition('c'), $this->statistics()->historicalHouseholdCondition('h')]
+            ? [$this->statistics()->livingCitizenCondition('c'), $this->statistics()->historicalHouseholdCondition('h')]
             : [$this->activeCitizenCondition('c'), $this->activeHouseholdCondition('h')];
         $params = [];
         if (!empty($filters['householdStatus'])) {
