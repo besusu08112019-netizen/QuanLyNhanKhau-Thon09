@@ -914,7 +914,14 @@
   <script charset="utf-8" src="/assets/js/policy-alerts.min.js"></script>
   <script charset="utf-8" src="/assets/js/policy-subjects.min.js"></script>
   <script charset="utf-8" src="/assets/js/module-dashboards.min.js?v=bhyt-kpi-click-hotfix-20260915-1"></script>
-  <script charset="utf-8" src="/assets/js/data-quality.min.js?v=20261211-detail-1"></script>
+  <dialog id="dataQualityRecordsDialog" class="border-0 rounded-4 p-3 shadow" style="width:min(950px, calc(100% - 2rem));max-height:85vh" aria-labelledby="dataQualityRecordsTitle">
+    <div class="d-flex align-items-center justify-content-between mb-3">
+      <h3 id="dataQualityRecordsTitle" class="h5 mb-0">Hồ sơ liên quan</h3>
+      <form method="dialog"><button type="submit" class="btn-close" aria-label="Đóng"></button></form>
+    </div>
+    <div id="dataQualityRecordsBody" aria-live="polite"></div>
+  </dialog>
+  <script charset="utf-8" src="/assets/js/data-quality.min.js?v=20261211-records-2"></script>
   <script charset="utf-8" src="/assets/js/mobile-component-library.min.js"></script>
   <script charset="utf-8" src="/assets/js/community-organizations.min.js?v=20261211-regression-1"></script>
   <script charset="utf-8" src="/assets/js/pwa.min.js"></script>

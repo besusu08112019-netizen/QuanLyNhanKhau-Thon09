@@ -264,8 +264,10 @@
   async function loadIssueDetail(code) {
     if (!code) return;
     state.selectedIssue = code;
-    const host = qs('#dataQualityIssueDetail');
+    const dialog = code === 'citizen.relationship_unresolved' ? null : qs('#dataQualityRecordsDialog');
+    const host = dialog ? qs('#dataQualityRecordsBody') : qs('#dataQualityIssueDetail');
     if (host) host.innerHTML = '<div class="data-quality-loading">Đang tải hồ sơ liên quan...</div>';
+    if (dialog && !dialog.open) dialog.showModal();
     try {
       if (code === 'citizen.relationship_unresolved') {
         const payload = await apiGet('/api/citizens/relationship-review', { filter: state.relationshipReviewFilter }, { preservePayload: true });
@@ -274,16 +276,17 @@
         return;
       }
       const data = await apiGet(API + '/issue', { code, pageSize: 30 });
-      renderIssueDetail(data);
-      showDataQualityDetailPanel();
+      if (state.selectedIssue !== code) return;
+      renderIssueDetail(data, host);
+      if (!dialog) showDataQualityDetailPanel();
     } catch (error) {
+      if (state.selectedIssue !== code) return;
       if (host) host.innerHTML = '<div class="data-quality-error">' + esc(error.message || 'Không tải được chi tiết') + '</div>';
-      showDataQualityDetailPanel();
+      if (!dialog) showDataQualityDetailPanel();
     }
   }
 
-  function renderIssueDetail(data) {
-    const host = qs('#dataQualityIssueDetail');
+  function renderIssueDetail(data, host) {
     if (!host) return;
     const issue = data.issue || {};
     const rows = data.items || [];
@@ -415,6 +418,7 @@
   }
 
   function openCitizen(context) {
+    qs('#dataQualityRecordsDialog')?.close();
     const id = Number(context.dataset.id || 0);
     if (id && typeof window.showPerson === 'function') {
       window.showPerson(id);
@@ -424,6 +428,7 @@
   }
 
   function openHousehold(context) {
+    qs('#dataQualityRecordsDialog')?.close();
     const id = Number(context.dataset.id || 0);
     if (id && typeof window.showHousehold === 'function') {
       window.showHousehold(id);

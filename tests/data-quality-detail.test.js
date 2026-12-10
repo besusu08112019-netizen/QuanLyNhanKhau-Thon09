@@ -5,16 +5,14 @@ const vm = require('node:vm');
 const code = 'citizen.invalid_relationship';
 const actions = new Map();
 const host = { innerHTML: '' };
-let scrolled = false;
-let focused = false;
-const panel = {
-  scrollIntoView() { scrolled = true; },
-  focus() { focused = true; },
+const dialog = {
+  open: false,
+  showModal() { this.open = true; },
 };
 const selectors = {
   '#dataQualityScreen': { classList: { contains: () => false } },
-  '#dataQualityScreen .data-quality-detail-panel': panel,
-  '#dataQualityIssueDetail': host,
+  '#dataQualityRecordsDialog': dialog,
+  '#dataQualityRecordsBody': host,
 };
 const registry = { register(name, action) { actions.set(name, action); return registry; } };
 
@@ -32,6 +30,7 @@ async function run() {
       requestAnimationFrame: callback => callback(),
       api: async url => {
         assert.equal(url, '/api/data-quality/issue?code=' + code + '&pageSize=30');
+        assert.ok(dialog.open, 'The dialog should open while the request is loading');
         return {
           issue: { code, count: 5, name: 'Quan hệ không hợp lệ' },
           items: Array.from({ length: 5 }, (_, i) => ({ entity_id: i + 1, title: 'Hồ sơ ' + i })),
@@ -42,8 +41,7 @@ async function run() {
   await actions.get('dataQuality.issueDetail')({ dataset: { issueCode: code } });
   assert.match(host.innerHTML, /Quan hệ không hợp lệ/);
   assert.equal((host.innerHTML.match(/data-platform-action="dataQuality.openCitizen"/g) || []).length, 5);
-  assert.ok(scrolled, 'The desktop detail panel should scroll into view');
-  assert.ok(focused, 'The desktop detail panel should receive focus');
+  assert.ok(dialog.open);
 }
 
 run().catch(error => {
