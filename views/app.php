@@ -909,7 +909,7 @@
     </div>
     <div id="partyBadgeHistoryBody" aria-live="polite"></div>
   </dialog>
-  <script charset="utf-8" src="/assets/js/party-members.min.js?v=20261211-party-badge-history-19"></script>
+  <script charset="utf-8" src="/assets/js/party-members.min.js?v=20261211-party-years-20"></script>
   <script charset="utf-8" src="/assets/js/vehicles.min.js"></script>
   <script charset="utf-8" src="/assets/js/contributions.min.js"></script>
   <script charset="utf-8" src="/assets/js/agriculture.min.js"></script>

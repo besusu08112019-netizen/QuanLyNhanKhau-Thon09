@@ -12,6 +12,8 @@ assert.match(js, /Huy hiệu ' \+ num\(row\.party_years\)/);
 assert.match(model, /award\.medal_years=' \. \$this->partyYearsSql\(\)/);
 assert.match(model, /SELECT COUNT\(\*\) FROM party_member_medal_awards award\s+WHERE award\.village_id=pm\.village_id AND award\.party_member_id=pm\.id\) AS badge_award_count/);
 assert.match(js, /badgeAwardCount\(r\.badge_award_count, id\)/);
+assert.match(js, /Number\.isInteger\(r\.party_years\)/);
+assert.match(js, /esc\(date\(r\.joined_party_date\)\) \+ partyYears \+ badgeYears/);
 
 const tools = {};
 const status = { disabled: false };
