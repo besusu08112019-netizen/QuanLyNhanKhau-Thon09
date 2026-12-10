@@ -109,17 +109,18 @@ window.loadPersons = async function loadPersonsAdvanced() {
       fetchPersons(countParams(null, 'wounded_soldier')),
       fetchPersons(countParams(null, 'sick_soldier')),
       fetchPersons(countParams(null, 'chemical_warfare_victim')),
+      fetchPersons(countParams(null, 'disabled_person')),
     ]).catch(() => null);
     const [data, breakdown] = await Promise.all([current, counts]);
     if (request !== personRequest) return;
     const total = data.total || 0;
     if (totalEl) {
       if (breakdown) {
-        const [permanent, temporary, wounded, sick, chemical] = breakdown.map(result => Number(result.total || 0));
+        const [permanent, temporary, wounded, sick, chemical, disabled] = breakdown.map(result => Number(result.total || 0));
         totalEl.textContent = 'Tổng nhân khẩu: ' + number(permanent + temporary) +
           ' · Thường trú: ' + number(permanent) + ' · Tạm trú: ' + number(temporary) +
           ' · Thương binh: ' + number(wounded) + ' · Bệnh binh: ' + number(sick) +
-          ' · Chất độc hóa học: ' + number(chemical);
+          ' · Chất độc hóa học: ' + number(chemical) + ' · Người khuyết tật: ' + number(disabled);
       } else {
         totalEl.textContent = 'Không tải được tổng nhân khẩu theo nhóm';
       }

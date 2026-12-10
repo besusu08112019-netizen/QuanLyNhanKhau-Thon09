@@ -889,7 +889,7 @@
   <script charset="utf-8" src="/assets/js/sprint8.min.js"></script>
   <script charset="utf-8" src="/assets/js/sprint9.min.js"></script>
   <script charset="utf-8" src="/assets/js/sprint10.min.js"></script>
-  <script charset="utf-8" src="/assets/js/view-inline-patches.min.js?v=person-policy-counts-2"></script>
+  <script charset="utf-8" src="/assets/js/view-inline-patches.min.js?v=person-policy-counts-3"></script>
   <script charset="utf-8" src="/assets/js/operation-center.min.js"></script>
   <script charset="utf-8" src="/assets/js/system-admin.min.js"></script>
   <script charset="utf-8" src="/assets/js/report.min.js?v=report-birth-year-filter-20260915-1"></script>

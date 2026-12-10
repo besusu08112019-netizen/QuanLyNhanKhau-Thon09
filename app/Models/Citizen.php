@@ -308,6 +308,7 @@ final class Citizen extends BaseModel
             'wounded_soldier' => 'WOUNDED_SOLDIER',
             'sick_soldier' => 'SICK_SOLDIER',
             'chemical_warfare_victim' => 'CHEMICAL_WARFARE_VICTIM',
+            'disabled_person' => 'DISABLED_PERSON',
         ];
         foreach ($policyTypes as $column => $type) {
             $value = $filters[$column] ?? $filters[$this->camel($column)] ?? null;
