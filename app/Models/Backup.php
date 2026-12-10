@@ -49,27 +49,113 @@ final class Backup extends BaseModel
         $sql = trim($sql);
         if ($sql === '') throw new \RuntimeException('Restore SQL content is empty');
         $this->validateRestoreSql($sql);
-        $statements = array_filter(array_map('trim', preg_split('/;\s*\n/', $sql)));
-        $count = 0;
-        $this->db->beginTransaction();
+        $tables = $this->restoreTables($sql);
+        $foreignKeys = (int) $this->db->query('SELECT @@SESSION.foreign_key_checks')->fetchColumn();
+        $this->db->exec('SET SESSION foreign_key_checks=0');
         try {
-            foreach ($statements as $statement) {
-                if ($statement === '' || str_starts_with($statement, '--')) continue;
-                $this->db->exec($statement);
-                $count++;
+            $this->db->beginTransaction();
+            $count = 0;
+            foreach ($tables as $table => $inserts) {
+                if ($this->tenantColumnExists($table)) {
+                    $this->execute("DELETE FROM `$table` WHERE village_id = :village_id", $this->withTenant());
+                } else {
+                    $this->db->exec("DELETE FROM `$table`");
+                }
+                foreach ($inserts as $insert) {
+                    $this->db->exec($insert);
+                    $count++;
+                }
             }
+            $checksum = hash('sha256', $sql);
+            $columns = ['file_name', 'file_path', 'file_size', 'checksum', 'status', 'created_by', 'restored_at', 'restored_by'];
+            $params = ['file_name' => 'Restore_' . date('Ymd_Hi') . '.sql', 'file_path' => 'restore://inline', 'file_size' => strlen($sql), 'checksum' => $checksum, 'status' => 'RESTORED', 'created_by' => $userId, 'restored_at' => date('Y-m-d H:i:s'), 'restored_by' => $userId];
+            $this->addTenantInsert('backups', $columns, $params);
+            $this->insert('INSERT INTO backups (' . implode(',', $columns) . ') VALUES (:' . implode(',:', $columns) . ')', $params);
             $this->db->commit();
         } catch (\Throwable $e) {
-            $this->db->rollBack();
+            if ($this->db->inTransaction()) $this->db->rollBack();
             throw $e;
+        } finally {
+            $this->db->exec('SET SESSION foreign_key_checks=' . $foreignKeys);
         }
-        $fileName = 'Restore_' . date('Ymd_Hi') . '.sql';
-        $checksum = hash('sha256', $sql);
-        $columns = ['file_name', 'file_path', 'file_size', 'checksum', 'status', 'created_by', 'restored_at', 'restored_by'];
-        $params = ['file_name' => $fileName, 'file_path' => 'restore://inline', 'file_size' => strlen($sql), 'checksum' => $checksum, 'status' => 'RESTORED', 'created_by' => $userId, 'restored_at' => date('Y-m-d H:i:s'), 'restored_by' => $userId];
-        $this->addTenantInsert('backups', $columns, $params);
-        $this->insert('INSERT INTO backups (' . implode(',', $columns) . ') VALUES (:' . implode(',:', $columns) . ')', $params);
         return ['statements' => $count, 'checksum' => $checksum];
+    }
+
+    private function restoreTables(string $sql): array
+    {
+        $body = preg_replace('/\A--[^\r\n]*(?:\r?\n--[^\r\n]*)*\r?\n/', '', $sql);
+        $statements = $this->splitBackupStatements($body ?? '');
+        $tables = [];
+        $definitions = [];
+        $tenantColumns = [];
+        $tenant = (string) $this->tenantId();
+        $literal = <<<'REGEX'
+'(?:[^'\\]++|\\.|'')*+'|NULL
+REGEX;
+        foreach ($statements as $statement) {
+            if (in_array($statement, ['SET NAMES utf8mb4', 'SET FOREIGN_KEY_CHECKS=0', 'SET FOREIGN_KEY_CHECKS=1'], true)) continue;
+            if (preg_match('/\ADROP TABLE IF EXISTS `([a-zA-Z0-9_]+)`\z/', $statement, $match)) {
+                $table = $match[1];
+                $metadata = $this->fetchOne('SELECT ENGINE FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=:name', ['name' => $table]);
+                if (isset($tables[$table]) || strcasecmp((string) ($metadata['ENGINE'] ?? ''), 'InnoDB') !== 0) {
+                    throw new \RuntimeException('Restore requires matching transactional tables');
+                }
+                $tenantColumns[$table] = $this->tenantColumnExists($table);
+                if ($tenantColumns[$table] && $this->fetchOne("SELECT 1 AS found FROM `$table` WHERE village_id IS NULL OR village_id <> :village_id LIMIT 1", $this->withTenant())) {
+                    throw new \RuntimeException('A full restore requires an isolated tenant database');
+                }
+                $tables[$table] = [];
+                continue;
+            }
+            if (preg_match('/\ACREATE TABLE `([a-zA-Z0-9_]+)`\s/i', $statement, $match) && isset($tables[$match[1]]) && !isset($definitions[$match[1]])) {
+                $definitions[$match[1]] = true;
+                continue;
+            }
+            if (!preg_match('/\AINSERT INTO `([a-zA-Z0-9_]+)` \((`[a-zA-Z0-9_]+`(?:,`[a-zA-Z0-9_]+`)*)\) VALUES \((.*)\)\z/s', $statement, $match) ||
+                !isset($definitions[$match[1]]) || preg_match("~\A(?:$literal)(?:,(?:$literal))*+\z~s", $match[3]) !== 1) {
+                throw new \RuntimeException('Unsupported backup statement');
+            }
+            if ($tenantColumns[$match[1]]) {
+                $index = array_search('`village_id`', explode(',', $match[2]), true);
+                $values = str_getcsv($match[3], ',', "'", "\\");
+                if ($index === false || ($values[$index] ?? null) !== $tenant) {
+                    throw new \RuntimeException('Backup rows do not belong to this tenant');
+                }
+            }
+            $tables[$match[1]][] = $statement;
+        }
+        if (!$tables || count($tables) !== count($definitions) || !isset($tables['backups'])) {
+            throw new \RuntimeException('Incomplete application backup');
+        }
+        return $tables;
+    }
+
+    private function splitBackupStatements(string $sql): array
+    {
+        $statements = [];
+        $start = 0;
+        $quote = '';
+        $length = strlen($sql);
+        for ($i = 0; $i < $length; $i++) {
+            $character = $sql[$i];
+            if ($quote !== '') {
+                if ($character === '\\' && $quote !== '`') {
+                    $i++;
+                } elseif ($character === $quote) {
+                    if (($sql[$i + 1] ?? '') === $quote) $i++;
+                    else $quote = '';
+                }
+                continue;
+            }
+            if (in_array($character, ["'", '"', '`'], true)) $quote = $character;
+            elseif ($character === ';') {
+                $statement = trim(substr($sql, $start, $i - $start));
+                if ($statement !== '') $statements[] = $statement;
+                $start = $i + 1;
+            }
+        }
+        if ($quote !== '' || trim(substr($sql, $start)) !== '') throw new \RuntimeException('Incomplete backup statement');
+        return $statements;
     }
 
     private function validateRestoreSql(string $sql): void
@@ -81,10 +167,6 @@ final class Backup extends BaseModel
             throw new \RuntimeException('Restore SQL signature is invalid');
         }
 
-        $blocked = '/\b(LOAD_FILE|INTO\s+OUTFILE|INTO\s+DUMPFILE|CREATE\s+USER|ALTER\s+USER|GRANT|REVOKE|DROP\s+DATABASE|CREATE\s+DATABASE)\b/i';
-        if (preg_match($blocked, $sql) === 1) {
-            throw new \RuntimeException('Restore SQL contains unsupported privileged statements');
-        }
     }
 
     private function backupSignature(string $body): string

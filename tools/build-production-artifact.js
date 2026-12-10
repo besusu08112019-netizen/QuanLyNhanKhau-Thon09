@@ -5,6 +5,9 @@ const root = path.resolve(__dirname, '..');
 const out = path.join(root, 'dist', 'production');
 
 const includeFiles = [
+  '.htaccess',
+  'storage/.htaccess',
+  'uploads/.htaccess',
   'favicon.ico',
   'index.php',
   'manifest.json',

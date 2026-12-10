@@ -51,6 +51,9 @@ if (!fs.existsSync(artifact)) {
   fail('dist/production is missing');
 } else {
   for (const rel of [
+    '.htaccess',
+    'storage/.htaccess',
+    'uploads/.htaccess',
     'index.php',
     'api/index.php',
     'app/Core/Router.php',

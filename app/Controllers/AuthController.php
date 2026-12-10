@@ -25,16 +25,21 @@ final class AuthController extends BaseController
     public function login(): void
     {
         $login = (string) $this->input('username', $this->input('email', ''));
-        $this->assertLoginAllowed($login);
+        if (!$this->updateLoginBucket($login, false)) {
+            $this->fail('Đăng nhập sai quá nhiều lần. Vui lòng thử lại sau.', 429);
+        }
 
         try {
             $users = new User();
             $result = $users->login($login, (string) $this->input('password', ''));
-            $this->clearLoginFailures($login);
+            try {
+                $this->updateLoginBucket($login, true);
+            } catch (\Throwable) {
+                error_log('[AUTH_RATE_LIMIT] Unable to clear successful login bucket');
+            }
             $this->auditLogin($result['user'], 'read', 'Đăng nhập hệ thống', $result['user']['id']);
             $this->ok($result);
         } catch (\Throwable) {
-            $this->recordLoginFailure($login);
             $this->auditLogin(null, 'login_failed', 'Đăng nhập thất bại', null, ['login_hash' => hash('sha256', strtolower(trim($login))), 'ip' => $this->clientIp(), 'user_agent' => $this->userAgent()], 'WARN');
             $this->fail('Tài khoản hoặc mật khẩu không đúng', 401);
         }
@@ -68,52 +73,37 @@ final class AuthController extends BaseController
         $this->ok($this->users()->publicUser($this->user()));
     }
 
-    private function assertLoginAllowed(string $login): void
+    private function updateLoginBucket(string $login, bool $authenticated): bool
     {
-        $bucket = $this->loginBucket();
-        $row = $bucket[$this->loginKey($login)] ?? ['count' => 0, 'first' => time()];
-        if ((time() - (int) ($row['first'] ?? 0)) > self::LOGIN_WINDOW_SECONDS) return;
-        if ((int) ($row['count'] ?? 0) >= self::LOGIN_MAX_FAILURES) {
-            $this->fail('Đăng nhập sai quá nhiều lần. Vui lòng thử lại sau.', 429);
+        $handle = @fopen($this->loginBucketPath(), 'c+');
+        if ($handle === false) {
+            throw new \RuntimeException('Login rate limit storage is unavailable');
         }
-    }
-
-    private function recordLoginFailure(string $login): void
-    {
-        $bucket = $this->loginBucket();
-        $key = $this->loginKey($login);
-        $row = $bucket[$key] ?? ['count' => 0, 'first' => time()];
-        if ((time() - (int) ($row['first'] ?? 0)) > self::LOGIN_WINDOW_SECONDS) {
-            $row = ['count' => 0, 'first' => time()];
+        try {
+            if (!flock($handle, LOCK_EX)) throw new \RuntimeException('Cannot lock login rate limit storage');
+            $raw = stream_get_contents($handle);
+            if ($raw === false) throw new \RuntimeException('Cannot read login rate limit storage');
+            $data = $raw === '' ? [] : json_decode($raw, true, 512, JSON_THROW_ON_ERROR);
+            if (!is_array($data)) throw new \RuntimeException('Invalid login rate limit storage');
+            $now = time();
+            $bucket = array_filter($data, static fn($row) => is_array($row) && (int) ($row['first'] ?? 0) > $now - self::LOGIN_WINDOW_SECONDS);
+            $key = $this->loginKey($login);
+            if ($authenticated) {
+                unset($bucket[$key]);
+            } else {
+                $row = $bucket[$key] ?? ['count' => 0, 'first' => $now];
+                if ((int) ($row['count'] ?? 0) >= self::LOGIN_MAX_FAILURES) return false;
+                $row['count'] = (int) ($row['count'] ?? 0) + 1;
+                $bucket[$key] = $row;
+            }
+            $encoded = json_encode($bucket, JSON_THROW_ON_ERROR);
+            if (!rewind($handle) || !ftruncate($handle, 0) || fwrite($handle, $encoded) !== strlen($encoded) || !fflush($handle)) {
+                throw new \RuntimeException('Cannot save login rate limit storage');
+            }
+            return true;
+        } finally {
+            fclose($handle);
         }
-        $row['count'] = (int) ($row['count'] ?? 0) + 1;
-        $bucket[$key] = $row;
-        $this->saveLoginBucket($bucket);
-    }
-
-    private function clearLoginFailures(string $login): void
-    {
-        $bucket = $this->loginBucket();
-        unset($bucket[$this->loginKey($login)]);
-        $this->saveLoginBucket($bucket);
-    }
-
-    private function loginBucket(): array
-    {
-        $path = $this->loginBucketPath();
-        if (!is_file($path)) return [];
-        $data = json_decode((string) file_get_contents($path), true);
-        if (!is_array($data)) return [];
-        $cutoff = time() - self::LOGIN_WINDOW_SECONDS;
-        return array_filter($data, static fn($row) => (int) ($row['first'] ?? 0) >= $cutoff);
-    }
-
-    private function saveLoginBucket(array $bucket): void
-    {
-        $path = $this->loginBucketPath();
-        $dir = dirname($path);
-        if (!is_dir($dir)) @mkdir($dir, 0755, true);
-        @file_put_contents($path, json_encode($bucket, JSON_UNESCAPED_SLASHES), LOCK_EX);
     }
 
     private function loginBucketPath(): string

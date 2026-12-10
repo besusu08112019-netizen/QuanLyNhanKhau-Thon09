@@ -180,7 +180,7 @@ final class ReportController extends BaseController
 
     private function sourceModulesForReportType(string $type): array
     {
-        $type = strtolower(str_replace('_', '-', trim($type)));
+        $type = Report::canonicalType($type);
         return match (true) {
             $type === '' || $type === 'summary' => ['household', 'citizen'],
             str_starts_with($type, 'household-business') || str_starts_with($type, 'business-') => ['household_business'],

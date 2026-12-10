@@ -885,7 +885,7 @@
   <script charset="utf-8" src="/assets/js/admin.utf8.min.js?v=person-table-action-menu-overlap-20260915-1"></script>
   <script charset="utf-8" src="/assets/js/import.min.js"></script>
   <script charset="utf-8" src="/assets/js/admin-panel.min.js"></script>
-  <script charset="utf-8" src="/assets/js/admin-panel-bridge.min.js"></script>
+  <script charset="utf-8" src="/assets/js/admin-panel-bridge.min.js?v=household-filter-binding-1"></script>
   <script charset="utf-8" src="/assets/js/sprint8.min.js"></script>
   <script charset="utf-8" src="/assets/js/sprint9.min.js"></script>
   <script charset="utf-8" src="/assets/js/sprint10.min.js"></script>

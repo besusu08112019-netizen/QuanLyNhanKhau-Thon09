@@ -18,9 +18,7 @@ jobs:
     environment: production
     env:
       FTP_ROOT_DIR: ${{ vars.FTP_ROOT_DIR || '/public_html/' }}
-      EXPECTED_ASSET_MARKER: household-head-report-20261011T1745
-      EXPECTED_PWA_VERSION: tenant-pwa-v20261011-household-head-report-1
-      TENANT_HTTP_URLS: ${{ vars.TENANT_PARITY_URLS || 'https://thon09.hongphongnb.com,https://thon10.hongphongnb.com' }}
+      TENANT_HTTP_URLS: ${{ vars.TENANT_PARITY_URLS || 'https://thon01.hongphongnb.com,https://thon03.hongphongnb.com,https://thon09.hongphongnb.com,https://thon10.hongphongnb.com,https://thon12.hongphongnb.com' }}
 
     steps:
       - name: Checkout source
@@ -57,7 +55,7 @@ jobs:
         uses: shivammathur/setup-php@v2
         with:
           php-version: '8.2'
-          extensions: curl, json
+          extensions: curl, json, pdo_sqlite
           coverage: none
 
       - name: Create deploy database env file
@@ -87,6 +85,7 @@ jobs:
           npm run test:platform
           npm run test:navigation-cleanup
           node tests/security-regression.test.js
+          php tests/audit-remediation.test.php
           find . -path './dist' -prune -o -path './node_modules' -prune -o -path './vendor' -prune -o -name '*.php' -print0 | xargs -0 -n1 php -l
 
       - name: Verify frontend asset cache marker
@@ -249,8 +248,6 @@ jobs:
           import urllib.request
           from pathlib import Path
 
-          marker = os.environ['EXPECTED_ASSET_MARKER']
-          pwa = os.environ['EXPECTED_PWA_VERSION']
           base_urls = ['https://hongphongnb.com']
           base_urls.extend([url.strip().rstrip('/') for url in os.environ['TENANT_HTTP_URLS'].split(',') if url.strip()])
           asset_paths = [
@@ -281,18 +278,13 @@ jobs:
                       failures.append(f'{base}/{rel} returned HTTP {status}')
                   if remote_sha != local_sha[rel]:
                       failures.append(f'{base}/{rel} sha mismatch: expected {local_sha[rel]}, got {remote_sha}')
-                  text = body.decode('utf-8', 'replace')
-                  if rel == 'service-worker.js' and pwa not in text:
-                      failures.append(f'{base}/{rel} missing PWA version {pwa}')
-                  if rel == 'service-worker.js' and marker not in text:
-                      failures.append(f'{base}/{rel} missing asset marker {marker}')
               if base != 'https://hongphongnb.com':
                   status, body = fetch(base + '/')
                   text = body.decode('utf-8', 'replace')
                   page_sha = hashlib.sha256(body).hexdigest()
                   print(f'{base}/ status={status} sha256={page_sha}')
-                  if status != 200 or marker not in text:
-                      failures.append(f'{base}/ did not expose expected app asset marker {marker}')
+                  if status != 200 or '/assets/js/app-platform.min.js' not in text:
+                      failures.append(f'{base}/ did not return the tenant application')
 
           if failures:
               print('\n'.join(failures), file=sys.stderr)

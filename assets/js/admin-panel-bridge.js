@@ -38,9 +38,7 @@
   function bootBridgeUi() {
     registerAdminBridgePlatformActions();
     enforceSuperAdminMenu();
-    setupHouseholdCategoryFilters();
     setupDigitalGovernmentFeatures();
-    setTimeout(setupHouseholdCategoryFilters, 800);
     setTimeout(setupDigitalGovernmentFeatures, 900);
     setTimeout(setupReportCategoryFilter, 500);
   }
@@ -501,52 +499,6 @@
     dashboard.insertAdjacentHTML('beforeend', '<div class="row g-3 mt-1" data-digital-charts><div class="col-lg-4"><div class="content-card"><h3 class="section-title">Dang vien</h3><div id="partyChart" class="chart-list"></div></div></div><div class="col-lg-4"><div class="content-card"><h3 class="section-title">Doan vien</h3><div id="youthChart" class="chart-list"></div></div></div><div class="col-lg-4"><div class="content-card"><h3 class="section-title">Lao dong</h3><div id="laborChart" class="chart-list"></div></div></div><div class="col-lg-4"><div class="content-card"><h3 class="section-title">Nghe nghiep</h3><div id="occupationChart" class="chart-list"></div></div></div><div class="col-lg-4"><div class="content-card"><h3 class="section-title">Dan toc</h3><div id="ethnicityChart" class="chart-list"></div></div></div><div class="col-lg-4"><div class="content-card"><h3 class="section-title">Ton giao</h3><div id="religionChart" class="chart-list"></div></div></div></div>');
   }
 
-  function setupHouseholdCategoryFilters() {
-    const category = document.querySelector('#householdCategoryFilter');
-    const residence = document.querySelector('#householdResidenceFilter');
-    const status = document.querySelector('#householdStatusFilter');
-    if (category && !category.dataset.bridgeBound) { category.dataset.bridgeBound = '1'; category.addEventListener('change', () => { App.households.category = category.value; App.households.household_type = category.value; App.households.page = 1; window.loadHouseholds(); }); }
-    if (residence && !residence.dataset.bridgeBound) { residence.dataset.bridgeBound = '1'; residence.addEventListener('change', () => { App.households.residenceStatus = residence.value; App.households.page = 1; window.loadHouseholds(); }); }
-    if (status && !status.dataset.bridgeBound) { status.dataset.bridgeBound = '1'; status.addEventListener('change', () => { App.households.status = status.value; App.households.page = 1; window.loadHouseholds(); }); }
-  }
-
-  function bridgeHouseholdHeadName(row) {
-    const current = row?.current_head_citizen_name || row?.currentHeadCitizenName || '';
-    if (current) return current;
-    if (row?.needs_head_review || row?.head_citizen_is_current === false || row?.head_is_current === 0 || row?.head_is_current === '0') return 'Chưa có chủ hộ hiện tại';
-    return row?.head_citizen_name || row?.headCitizenName || '';
-  }
-
-  async function loadHouseholdsWithCategory() {
-    try {
-      App.households = App.households || { page: 1, pageSize: 20, search: '' };
-      const category = App.households.category || App.households.household_type || '';
-      const params = new URLSearchParams({ page: App.households.page || 1, pageSize: App.households.pageSize || 20 });
-      if (App.households.search) params.set('search', App.households.search);
-      if (category) { params.set('category', category); params.set('household_type', category); params.set('householdCategory', category); }
-      if (App.households.residenceStatus) params.set('residenceStatus', App.households.residenceStatus);
-      if (App.households.status) params.set('status', App.households.status);
-      const data = await api('/api/households?' + params.toString());
-      const items = data.items || [];
-      const tbody = document.querySelector('#householdRows');
-      if (!tbody) return;
-      const canDeleteHousehold = canAccess('household', 'delete');
-      const canUpdateHousehold = canAccess('household', 'update');
-      tbody.innerHTML = items.map(row => '<tr>' +
-        '<td>' + (canDeleteHousehold ? '<input type="checkbox" class="household-check" value="' + row.id + '">' : '') + '</td>' +
-        '<td><button class="btn btn-link p-0 fw-semibold" type="button" data-platform-action="households.detail" data-id="' + row.id + '">' + escapeHtml(row.household_code) + '</button></td>' +
-        '<td>' + escapeHtml(bridgeHouseholdHeadName(row)) + '</td>' +
-        '<td>' + escapeHtml(row.address || '') + '</td>' +
-        '<td>' + number(row.at_home_count || 0) + '</td>' +
-        '<td>' + number(row.away_count || 0) + '</td>' +
-        '<td>' + householdPresenceBadge(row) + '</td>' +
-        '<td>' + householdBadges(row) + '</td>' +
-        '<td class="text-end"><button class="btn btn-sm btn-outline-secondary" type="button" data-platform-action="households.detail" data-id="' + row.id + '">Xem</button>' + (canUpdateHousehold ? ' <button class="btn btn-sm btn-outline-primary" type="button" data-platform-action="households.edit" data-id="' + row.id + '">Sua</button>' : '') + (canDeleteHousehold ? ' <button class="btn btn-sm btn-outline-danger" type="button" data-platform-action="households.delete" data-id="' + row.id + '">Xa</button>' : '') + '</td>' +
-      '</tr>').join('') || emptyRow(9, 'Khng c d? li?u');
-      renderPager('#householdPager', data, page => { App.households.page = page; window.loadHouseholds(); });
-    } catch (error) { showToast('Khong tai duoc danh sach ho dan: ' + error.message, 'danger'); }
-  }
-
   function setupReportCategoryFilter() {
     const form = document.querySelector('#reportForm');
     if (!form) return;
@@ -597,16 +549,13 @@
   }
 
 function scheduleCategoryFilterSetup() {
-    setupHouseholdCategoryFilters();
     setupReportCategoryFilter();
-    setTimeout(setupHouseholdCategoryFilters, 250);
-    setTimeout(setupHouseholdCategoryFilters, 1000);
     setTimeout(setupReportCategoryFilter, 1000);
   }
 
   document.addEventListener('tenant:screen-change', event => {
     const screen = event.detail?.screen;
-    if (screen === 'households') { setTimeout(setupHouseholdCategoryFilters, 250); setTimeout(setupDigitalGovernmentFeatures, 300); }
+    if (screen === 'households') { setTimeout(setupDigitalGovernmentFeatures, 300); }
     if (screen === 'reports') { setTimeout(setupReportCategoryFilter, 250); setTimeout(setupDigitalGovernmentFeatures, 350); }
     if (screen === 'persons' || screen === 'dashboard') setTimeout(setupDigitalGovernmentFeatures, 300);
   });

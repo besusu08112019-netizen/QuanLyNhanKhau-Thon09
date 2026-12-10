@@ -467,7 +467,7 @@ final class PopulationStatistics extends BaseModel
         return 'EXISTS (SELECT 1 FROM policy_alert_reviews par WHERE par.citizen_id = ' . $alias . '.id AND par.alert_key IN ("' . implode('","', self::AGE_70_BHYT_REVIEW_ALERT_KEYS) . '") AND COALESCE(par.result_status,"") <> "" AND ' . $this->tenantLiteral('policy_alert_reviews', 'par') . ')';
     }
 
-    private function actualHealthInsuranceCoverageExists(string $alias): string
+    public function actualHealthInsuranceCoverageExists(string $alias, bool $effectiveOnly = false): string
     {
         $record = $this->tableExists('citizen_health_insurance_records')
             ? 'EXISTS (SELECT 1 FROM citizen_health_insurance_records hir WHERE hir.citizen_id = ' . $alias . '.id AND hir.status="ACTIVE" AND hir.deleted_at IS NULL AND hir.effective_from <= CURDATE() AND (hir.effective_to IS NULL OR hir.effective_to >= CURDATE()) AND hir.insurance_source IN ("POLICY_RECORD","MANUAL","HOUSEHOLD_MEDIUM") AND ' . $this->tenantLiteral('citizen_health_insurance_records', 'hir') . ')'
@@ -478,6 +478,9 @@ final class PopulationStatistics extends BaseModel
             . ' AND LOWER(COALESCE(' . $alias . '.health_insurance_group,"")) NOT LIKE "%hoc sinh%"'
             . ' AND LOWER(COALESCE(' . $alias . '.health_insurance_group,"")) NOT LIKE "%học sinh%"'
             . ' AND LOWER(COALESCE(' . $alias . '.health_insurance_group,"")) NOT LIKE "%trung b%"';
+        if ($effectiveOnly && $this->columnExists('citizens', 'health_insurance_end_date')) {
+            $legacy .= ' AND (' . $alias . '.health_insurance_end_date IS NULL OR ' . $alias . '.health_insurance_end_date >= CURDATE())';
+        }
         return '(' . $record . ' OR (' . $legacy . '))';
     }
 

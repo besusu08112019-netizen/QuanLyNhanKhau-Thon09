@@ -96,7 +96,17 @@ const allowedClickListeners = new Map([
     "paginationHost.addEventListener('click', function (event) {",
     "button.addEventListener('click', fallback.handler);"
   ]],
+  ['assets/js/module-dashboards.js', [
+    // These handlers update the open KPI modal or provide its scoped fallback.
+    "querySelector('[data-kpi-detail-retry]')?.addEventListener('click'",
+    "qa('[data-bhyt-category]',host).forEach(btn=>btn.addEventListener('click'",
+    "qa('button[data-page]',host).forEach(btn=>btn.addEventListener('click'",
+    "host.addEventListener('click',e=>{if(handleKpiFallback(e.target))"
+  ]],
   ['views/control-center.php', [
+    // Dialog dismissal and password reveal do not navigate between screens.
+    "button.addEventListener('click',()=>modal.remove())",
+    "document.getElementById('loginPasswordToggle').addEventListener('click'",
     "button.addEventListener('click', () => activateSection(button.dataset.section));",
     "portal.addEventListener('click', () => openTenantPortal(unit));",
     "checkWebsite.addEventListener('click', () => checkUnitWebsite(unit));",
