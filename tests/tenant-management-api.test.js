@@ -1,10 +1,9 @@
 const assert = require('assert');
 const fs = require('fs');
-const { spawnSync } = require('child_process');
+const runIndexPhp = require('./helpers/run-index.cjs');
 const path = require('path');
 
 const root = path.resolve(__dirname, '..');
-const php = process.env.PHP || 'php';
 
 function read(relativePath) {
   return fs.readFileSync(path.join(root, relativePath), 'utf8');
@@ -17,20 +16,7 @@ function runIndex(host, method, uri) {
     `$_SERVER['REQUEST_METHOD']=${JSON.stringify(method)};`,
     "include 'index.php';",
   ].join(' ');
-  const result = spawnSync(php, ['-r', code], {
-    cwd: root,
-    env: {
-      ...process.env,
-      PLATFORM_ADMIN_ENABLED: 'true',
-      PLATFORM_ADMIN_DOMAINS: 'hongphongnb.com,www.hongphongnb.com',
-      PLATFORM_TENANT_DOMAIN_PATTERN: '{code}.hongphongnb.com',
-      PLATFORM_DEFAULT_PORTAL: 'TENANT',
-    },
-    encoding: 'utf8',
-  });
-
-  assert.strictEqual(result.status, 0, result.stderr || result.stdout);
-  return JSON.parse(result.stdout.trim());
+  return JSON.parse(runIndexPhp(code).trim());
 }
 
 const index = read('index.php');

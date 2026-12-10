@@ -13,7 +13,7 @@ assert.match(
 );
 assert.match(
   report,
-  /report_head\.relationship = '\$head'/,
+  /report_head\.relationship\s*=\s*'Chủ hộ'/,
   'household report must only use citizens explicitly related as household head',
 );
 assert.match(
@@ -21,11 +21,11 @@ assert.match(
   /Chưa xác định chủ hộ/,
   'household report must label missing or ambiguous household heads',
 );
-assert.doesNotMatch(
-  report.match(/public function householdReport[\s\S]*?\n    }/)?.[0] || '',
-  /\$r\['head_citizen_name'\]/,
-  'household report must not render the stale denormalized household head name',
-);
+const householdReport = report.match(/public function householdReport[\s\S]*?\n    }/)?.[0] || '';
+assert.match(householdReport, /\$headNameExpr = \$this->currentHeadNameExpression\('h'\)/);
+assert.match(householdReport, /\$headNameExpr AS head_citizen_name/);
+assert.match(householdReport, /reportHeadName\(\$r\['head_citizen_name'\]/);
+assert.doesNotMatch(householdReport, /\bh\.head_citizen_name\b/, 'report must not read the stale denormalized name');
 assert.match(
   css,
   /\.report-table th:first-child, \.report-table td:first-child \{ white-space: nowrap; \}/,

@@ -1,9 +1,6 @@
 const assert = require('assert');
-const { spawnSync } = require('child_process');
-const path = require('path');
+const runIndexPhp = require('./helpers/run-index.cjs');
 
-const root = path.resolve(__dirname, '..');
-const php = process.env.PHP || 'php';
 
 function runIndex(host, uri, extraEnv = {}) {
   const code = [
@@ -12,21 +9,7 @@ function runIndex(host, uri, extraEnv = {}) {
     "$_SERVER['REQUEST_METHOD']='GET';",
     "include 'index.php';",
   ].join(' ');
-  const result = spawnSync(php, ['-r', code], {
-    cwd: root,
-    env: {
-      ...process.env,
-      PLATFORM_ADMIN_ENABLED: 'true',
-      PLATFORM_ADMIN_DOMAINS: 'hongphongnb.com,www.hongphongnb.com',
-      PLATFORM_TENANT_DOMAIN_PATTERN: '{code}.hongphongnb.com',
-      PLATFORM_DEFAULT_PORTAL: 'TENANT',
-      ...extraEnv,
-    },
-    encoding: 'utf8',
-  });
-
-  assert.strictEqual(result.status, 0, result.stderr || result.stdout);
-  return result.stdout;
+  return runIndexPhp(code, extraEnv);
 }
 
 function jsonResponse(stdout) {
@@ -81,7 +64,8 @@ assert.strictEqual(blockedTenantApi.ok, false);
 assert.match(blockedTenantApi.message, /đơn vị không khả dụng/i);
 
 const tenantHtml = runIndex('tenant-a.hongphongnb.com', '/');
-assert.match(tenantHtml, /id="loginView"/);
+assert.match(tenantHtml, /<title>Hệ thống tạm khóa<\/title>/);
+assert.doesNotMatch(tenantHtml, /id="loginView"/);
 assert.doesNotMatch(tenantHtml, /Community Control Center Platform/);
 
 const rollbackHtml = runIndex('hongphongnb.com', '/', { PLATFORM_ADMIN_ENABLED: 'false' });

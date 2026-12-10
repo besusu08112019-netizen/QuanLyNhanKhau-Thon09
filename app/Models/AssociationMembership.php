@@ -106,6 +106,18 @@ final class AssociationMembership extends BaseModel
         return ['total' => (int) ($row['total'] ?? 0), 'people' => (int) ($row['people'] ?? 0), 'organizations' => (int) ($organizations['total'] ?? 0)];
     }
 
+    public function forCitizen(int $citizenId): array
+    {
+        [$where, $params] = $this->where(['citizen_id' => $citizenId, 'status' => 'ALL'], false);
+        $rows = $this->fetchAll($this->selectSql() . " WHERE $where ORDER BY am.joined_date DESC, am.id DESC", $params);
+        return array_map(static fn(array $row): array => [
+            'organization_name' => $row['organization_name'],
+            'position_name' => $row['position_name'],
+            'joined_date' => $row['joined_date'],
+            'status_label' => self::STATUS_LABELS[$row['status']] ?? $row['status'],
+        ], $rows);
+    }
+
     public function report(array $filters): array
     {
         $filters['pageSize'] = 100;
@@ -125,6 +137,10 @@ final class AssociationMembership extends BaseModel
         $where = ['am.status <> "DELETED"', 'ao.organization_type="ASSOCIATION"', 'c.status <> "DELETED"', $this->activeHouseholdWhere('h'), $this->tenantWhere('am', 'association_memberships'), $this->tenantWhere('ao', 'association_organizations'), $this->tenantWhere('c', 'citizens'), $this->tenantWhere('h', 'households')];
         $params = $this->withTenant();
         if (isset($filters['id'])) { $where[] = 'am.id=:id'; $params['id'] = (int) $filters['id']; }
+        if (isset($filters['citizen_id'])) {
+            $where[] = 'am.citizen_id=:citizen_id';
+            $params['citizen_id'] = (int) $filters['citizen_id'];
+        }
         $search = trim((string) ($filters['search'] ?? ''));
         if ($search !== '') { $where[] = '(LOWER(c.full_name) LIKE :q OR LOWER(c.citizen_code) LIKE :q OR LOWER(COALESCE(c.identity_number,"")) LIKE :q OR LOWER(h.household_code) LIKE :q OR LOWER(COALESCE(am.card_number,"")) LIKE :q)'; $params['q'] = '%' . mb_strtolower($search, 'UTF-8') . '%'; }
         foreach (['organization_id' => 'am.organization_id', 'organization_code' => 'ao.code', 'status' => 'am.status', 'area_code' => 'h.area_code'] as $key => $column) { if (($value = trim((string) ($filters[$key] ?? ''))) !== '' && !($key === 'status' && strtoupper($value) === 'ALL')) { $where[] = "$column=:$key"; $params[$key] = $key === 'organization_id' ? (int) $value : strtoupper($value); } }

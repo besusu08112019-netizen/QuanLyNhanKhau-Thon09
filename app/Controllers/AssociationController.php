@@ -14,6 +14,13 @@ final class AssociationController extends BaseController
     public function index(): void { $this->requirePermission('associations', 'read'); $this->ok($this->members->paginate($this->filters())); }
     public function catalogs(): void { $this->requirePermission('associations', 'read'); $this->ok($this->members->catalogs()); }
     public function citizenSearch(): void { $this->requirePermission('associations', 'read'); $org = (int) $this->query('organization_id', 0); $this->ok(['items' => $this->members->searchCitizens((string) $this->query('q', ''), $org ?: null)]); }
+    public function citizenMemberships(string $citizenId): void
+    {
+        $this->requirePermission('associations', 'read');
+        $this->requirePermission('citizen', 'read');
+        $this->ok(['items' => $this->members->forCitizen((int) $citizenId)]);
+    }
+
     public function show(string $id): void { $this->requirePermission('associations', 'read'); $row=$this->members->find((int)$id); if(!$row)$this->fail('Không tìm thấy thành viên',404); $this->ok($row); }
     public function store(): void { $user=$this->requirePermission('associations','create'); $this->save(null,$user); }
     public function update(string $id): void { $user=$this->requirePermission('associations','update'); $this->save((int)$id,$user); }

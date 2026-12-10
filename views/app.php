@@ -19,7 +19,7 @@
   <link rel="apple-touch-startup-image" href="/assets/icons/splash-512.png">
   <link href="/assets/vendor/bootstrap/bootstrap.min.css" rel="stylesheet">
   <link href="/assets/vendor/fontawesome-local.css" rel="stylesheet">
-  <link rel="stylesheet" href="/assets/css/app.min.css?v=person-table-action-menu-overlap-20260915-1">
+  <link rel="stylesheet" href="/assets/css/app.min.css?v=20261211-regression-1">
   <link rel="stylesheet" href="/assets/css/mobile-design-system-v2.min.css">
   <link rel="stylesheet" href="/assets/css/print.min.css" media="print">
   <script>
@@ -916,7 +916,7 @@
   <script charset="utf-8" src="/assets/js/module-dashboards.min.js?v=bhyt-kpi-click-hotfix-20260915-1"></script>
   <script charset="utf-8" src="/assets/js/data-quality.min.js"></script>
   <script charset="utf-8" src="/assets/js/mobile-component-library.min.js"></script>
-  <script charset="utf-8" src="/assets/js/community-organizations.min.js"></script>
+  <script charset="utf-8" src="/assets/js/community-organizations.min.js?v=20261211-regression-1"></script>
   <script charset="utf-8" src="/assets/js/pwa.min.js"></script>
   <div class="modal fade" id="associationModal" tabindex="-1" aria-hidden="true"><div class="modal-dialog modal-lg modal-dialog-scrollable"><form class="modal-content" id="associationForm" novalidate><div class="modal-header"><h5 class="modal-title">Thành viên đoàn thể</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button></div><div class="modal-body"><input type="hidden" name="id"><input type="hidden" name="citizen_id"><div class="row g-3"><div class="col-12 position-relative"><label class="form-label" for="associationCitizenSearch">Nhân khẩu hiện có</label><input id="associationCitizenSearch" class="form-control" autocomplete="off" placeholder="Tìm họ tên, mã nhân khẩu, CCCD hoặc mã hộ" required><div id="associationCitizenSuggestions" class="list-group position-absolute w-100 shadow d-none" style="z-index:1060;max-height:260px;overflow:auto"></div><div id="associationCitizenSelected" class="form-text"></div></div><div class="col-md-6"><label class="form-label">Tổ chức</label><select name="organization_id" id="associationOrganizationSelect" class="form-select" required></select></div><div class="col-md-6"><label class="form-label">Chức vụ</label><input name="position_name" class="form-control"></div><div class="col-md-4"><label class="form-label">Ngày tham gia</label><input name="joined_date" class="form-control" placeholder="dd/mm/yyyy"></div><div class="col-md-4"><label class="form-label">Số thẻ</label><input name="card_number" class="form-control"></div><div class="col-md-4"><label class="form-label">Trạng thái</label><select name="status" class="form-select"><option value="ACTIVE">Đang tham gia</option><option value="PAUSED">Tạm dừng</option></select></div><div class="col-12"><label class="form-label">Ghi chú</label><textarea name="note" class="form-control" rows="2"></textarea></div></div></div><div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Hủy</button><button type="submit" class="btn btn-primary"><i class="fa-solid fa-floppy-disk"></i> Lưu</button></div></form></div></div>
 </body>

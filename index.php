@@ -1120,6 +1120,7 @@ $router->post('/api/associations', [AssociationController::class, 'store']);
 $router->get('/api/associations/dashboard', [AssociationController::class, 'dashboard']);
 $router->get('/api/associations/catalogs', [AssociationController::class, 'catalogs']);
 $router->get('/api/associations/citizen-search', [AssociationController::class, 'citizenSearch']);
+$router->get('/api/associations/citizen/{citizenId}', [AssociationController::class, 'citizenMemberships']);
 $router->get('/api/associations/report', [AssociationController::class, 'report']);
 $router->get('/api/associations/{id}', [AssociationController::class, 'show']);
 $router->put('/api/associations/{id}', [AssociationController::class, 'update']);

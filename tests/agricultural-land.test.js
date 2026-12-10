@@ -23,16 +23,20 @@ const reportModel = read('app/Models/Report.php');
 const migration = read('database/migrations/20260726_090000_create_agricultural_land_zones.sql');
 
 assert.match(model, /class AgriculturalLandZone/);
-assert.match(model, /CREATE TABLE IF NOT EXISTS agricultural_land_zones/);
-assert.match(model, /CREATE TABLE IF NOT EXISTS land_usage_types/);
-assert.match(model, /CREATE TABLE IF NOT EXISTS agricultural_land_zone_usage_areas/);
+for (const table of ['agricultural_land_zones', 'land_usage_types', 'agricultural_land_zone_usage_areas']) {
+  assert.ok(migration.includes('CREATE TABLE IF NOT EXISTS `' + table + '`'), 'missing migration for ' + table);
+}
+assert.match(model, /function ensureSchema\(\): void\s*\{\s*\$this->assertSchemaReady\(\);/);
+assert.doesNotMatch(model, /CREATE TABLE|ALTER TABLE/, 'normal requests must not create or alter schema');
 assert.match(model, /total_area_m2/);
 assert.match(model, /report_year/);
 assert.match(model, /latitude/);
 assert.match(model, /longitude/);
 assert.match(model, /polygon_json/);
 assert.match(model, /private const FIXED_UNIT = 'mau'/);
-assert.doesNotMatch(model, /fromM2|toM2|factor|number_format|round\(/, 'agricultural land must not convert or round area units');
+assert.match(model, /function toM2[\s\S]*?areaDecimal\(\$value\)\) \* \$this->unitFactor\(\$unit\)/);
+assert.match(model, /function areaValue[\s\S]*?\$m2\) \/ \$this->unitFactor\(\$unit\)/);
+assert.doesNotMatch(model, /number_format|\bround\(/, 'input and converted area must not be rounded explicitly');
 assert.match(model, /areaDecimal/);
 assert.match(model, /decimalText/);
 assert.match(model, /dashboard\(array \$filters = \[\]\)/);

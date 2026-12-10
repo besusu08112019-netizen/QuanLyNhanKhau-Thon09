@@ -11,13 +11,20 @@ const user = read('app/Models/User.php');
 const js = read('assets/js/defense-security.js');
 const view = read('views/app.php');
 const report = read('app/Models/Report.php');
+const migration = read('database/migrations/20260811_create_defense_security.sql');
 
 assert(model.includes('defense_nvqs_records'), 'NVQS table must exist');
 assert(model.includes('defense_militia_records'), 'Militia table must exist');
 assert(model.includes('defense_security_force_records'), 'Security force table must exist');
-assert(model.includes('citizen_id BIGINT UNSIGNED NOT NULL'), 'records must link to citizens by citizen_id');
-assert(model.includes("REFERENCES citizens(id)"), 'records must FK to citizens(id)');
-assert(model.includes('village_id BIGINT UNSIGNED NOT NULL'), 'new tables must be tenant scoped');
+for (const table of ['defense_nvqs_records', 'defense_militia_records', 'defense_security_force_records']) {
+  const definition = migration.match(new RegExp('CREATE TABLE IF NOT EXISTS ' + table + ' \\([\\s\\S]+?\\n\\) ENGINE='))?.[0];
+  assert(definition, 'missing migration for ' + table);
+  assert(definition.includes('citizen_id BIGINT UNSIGNED NOT NULL'), 'records must link to citizens by citizen_id');
+  assert(definition.includes('FOREIGN KEY (citizen_id) REFERENCES citizens(id)'), 'records must FK to citizens(id)');
+  assert(definition.includes('village_id BIGINT UNSIGNED NOT NULL'), 'new tables must be tenant scoped');
+}
+assert.match(model, /function ensureSchema\(\): void\s*\{\s*\$this->assertSchemaReady\(\);/);
+assert.doesNotMatch(model, /CREATE TABLE|ALTER TABLE/);
 assert(model.includes("tenantWhere('c', 'citizens')"), 'citizen joins must be tenant scoped');
 assert(model.includes("tenantWhere('h', 'households')"), 'household joins must be tenant scoped');
 assert(model.includes('paginateNvqsCandidates'), 'NVQS age/unregistered metrics must list citizens without existing records');
