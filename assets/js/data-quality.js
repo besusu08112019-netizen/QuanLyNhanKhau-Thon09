@@ -350,14 +350,13 @@
     const householdId = Number(group.household_id ?? group.householdId ?? 0);
     const code = group.household_code || group.householdCode || 'Chưa có mã hộ';
     const head = group.head_citizen_name || group.headName || 'Chưa xác định';
-    const age = group.head_age == null ? 'Chưa có thông tin tuổi' : num(group.head_age) + ' tuổi';
-    const birthDate = /^(\d{4})-(\d{2})-(\d{2})$/.exec(group.head_date_of_birth || '');
-    const birthLabel = birthDate ? birthDate[3] + '/' + birthDate[2] + '/' + birthDate[1] : 'Chưa có thông tin';
+    const age = relationshipReviewAge(group.head_age);
+    const birthLabel = relationshipReviewBirthDate(group.head_date_of_birth);
     return '<article class="relationship-review-household border rounded-3 p-3 mb-3" data-relationship-review-household="' + householdId + '">' +
       '<header class="d-flex flex-wrap align-items-start justify-content-between gap-2 mb-3"><div><strong class="d-block">Mã hộ: ' + esc(code) + '</strong>' +
-      '<span class="d-block">Chủ hộ: ' + esc(head) + ' · ' + esc(age) + ' · Ngày sinh: ' + esc(birthLabel) + '</span></div>' +
+      '<span class="d-block">Chủ hộ: ' + esc(head) + ' · ' + esc(age) + ' · Ngày sinh: ' + esc(birthLabel) + ' · Khu vực: ' + esc(group.area_code || 'Chưa cập nhật') + '</span></div>' +
       '<div class="relationship-review-priority">' + relationshipPriorityLabel(group) + '</div></header>' +
-      '<div class="relationship-review-members">' + citizens.map(citizen => relationshipReviewRow(citizen, options)).join('') + '</div>' +
+      '<div class="relationship-review-members">' + citizens.map(citizen => relationshipReviewRow(citizen, options, group.area_code)).join('') + '</div>' +
       '</article>';
   }
 
@@ -367,11 +366,29 @@
     return '<span class="badge bg-secondary">Cần rà soát</span>';
   }
 
-  function relationshipReviewRow(citizen, options) {
+  function relationshipReviewBirthDate(value) {
+    const parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value || '');
+    return parts && Number(parts[1]) && Number(parts[2]) && Number(parts[3])
+      ? parts[3] + '/' + parts[2] + '/' + parts[1] : 'Chưa có thông tin';
+  }
+
+  function relationshipReviewAge(age) {
+    return age == null ? 'Chưa có thông tin tuổi' : num(age) + ' tuổi';
+  }
+
+  function relationshipReviewRow(citizen, options, householdArea) {
     const optionHtml = options.map(option => '<option value="' + esc(option) + '">' + esc(option) + '</option>').join('');
+    const birthDate = relationshipReviewBirthDate(citizen.date_of_birth || citizen.dateOfBirth);
+    const details = [
+      citizen.citizenCode || citizen.citizen_code,
+      citizen.gender,
+      'Ngày sinh: ' + birthDate,
+      relationshipReviewAge(citizen.age),
+      'Khu vực: ' + (citizen.area_code || householdArea || 'Chưa cập nhật'),
+    ].filter(Boolean);
     return '<div class="relationship-review-member" data-citizen-id="' + Number(citizen.id || 0) + '">' +
       '<div class="mb-2"><strong class="d-block">' + esc(citizen.fullName || citizen.full_name || '') + '</strong>' +
-      '<span class="d-block">' + esc(citizen.citizenCode || citizen.citizen_code || '') + ' · ' + esc(citizen.dateOfBirth || citizen.date_of_birth || citizen.birthYear || '') + ' · ' + esc(citizen.gender || '') + '</span>' +
+      '<span class="d-block">' + details.map(esc).join(' · ') + '</span>' +
       '<small>Quan hệ hiện tại: ' + esc(citizen.relationship || 'Chưa xác định') + '</small></div>' +
       '<div class="relationship-review-actions d-flex gap-2 mb-3">' +
       '<select class="form-select form-select-sm" data-relationship-select="' + Number(citizen.id || 0) + '"><option value="">Chọn quan hệ</option>' + optionHtml + '</select>' +
