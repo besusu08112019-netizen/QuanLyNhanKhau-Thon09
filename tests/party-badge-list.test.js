@@ -10,6 +10,8 @@ assert.match(model, /return AgePolicy::yearsSinceSql\('pm\.joined_party_date'\)/
 assert.match(model, /\$this->partyYearsSql\(\) \. ' AS party_years,/);
 assert.match(js, /Huy hiệu ' \+ num\(row\.party_years\)/);
 assert.match(model, /award\.medal_years=' \. \$this->partyYearsSql\(\)/);
+assert.match(model, /SELECT COUNT\(\*\) FROM party_member_medal_awards award\s+WHERE award\.village_id=pm\.village_id AND award\.party_member_id=pm\.id\) AS badge_award_count/);
+assert.match(js, /badgeAwardCount\(r\.badge_award_count\)/);
 
 const tools = {};
 const status = { disabled: false };
@@ -20,12 +22,15 @@ const writes = [];
 vm.runInNewContext([
   js.match(/^const state = .*$/m)[0],
   js.match(/^function params\(\) \{[\s\S]*?^\}/m)[0],
+  js.match(/^function badgeAwardCount\(value\) \{[\s\S]*?^\}/m)[0],
   js.match(/^actions\.register\('partyMembers\.badgeDue',[\s\S]*?^\}\);/m)[0],
   js.slice(js.indexOf('async function saveBadgeReceipt('), js.indexOf('function renderPager(')),
-  'tools.params = params; tools.saveBadgeReceipt = saveBadgeReceipt;',
+  'tools.params = params; tools.saveBadgeReceipt = saveBadgeReceipt; tools.badgeAwardCount = badgeAwardCount;',
 ].join('\n'), {
   tools,
   URLSearchParams,
+  num: String,
+  esc: String,
   $: selector => selector === '#partyMemberStatusFilter' ? status : listTitle,
   actions: { register: (key, action) => actions.set(key, action) },
   load: async () => { loads++; },
@@ -37,6 +42,8 @@ vm.runInNewContext([
 
 (async () => {
   const toggle = actions.get('partyMembers.badgeDue');
+  assert.match(tools.badgeAwardCount(2), /Đã nhận 2 lần/);
+  assert.match(tools.badgeAwardCount(0), /Chưa ghi nhận Huy hiệu/);
   await toggle();
   assert.equal(tools.params().get('badge_due'), '1');
   assert.equal(status.disabled, true);

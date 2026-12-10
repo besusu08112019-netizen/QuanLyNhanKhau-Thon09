@@ -420,7 +420,9 @@ final class PartyMember extends BaseModel
             . $this->partyYearsSql() . ' AS party_years,
             (SELECT award.award_date FROM party_member_medal_awards award
              WHERE award.village_id=pm.village_id AND award.party_member_id=pm.id
-               AND award.medal_years=' . $this->partyYearsSql() . ') AS badge_award_date '
+               AND award.medal_years=' . $this->partyYearsSql() . ') AS badge_award_date,
+            (SELECT COUNT(*) FROM party_member_medal_awards award
+             WHERE award.village_id=pm.village_id AND award.party_member_id=pm.id) AS badge_award_count '
             . $this->memberFrom();
     }
 
@@ -579,6 +581,7 @@ final class PartyMember extends BaseModel
         $row['member_source'] = $row['citizen_id'] === null ? 'external' : 'resident';
         $row['age'] = $this->age($row['date_of_birth'] ?? null);
         $row['party_years'] = isset($row['party_years']) && (int) $row['party_years'] >= 0 ? (int) $row['party_years'] : null;
+        $row['badge_award_count'] = (int) ($row['badge_award_count'] ?? 0);
         $row['member_type_label'] = self::MEMBER_TYPES[$row['member_type'] ?? 'OFFICIAL'] ?? (string) ($row['member_type'] ?? '');
         $row['party_status'] = $this->normalizePartyStatus($row['party_status'] ?? $row['activity_status'] ?? 'ACTIVE');
         $row['party_status_label'] = self::PARTY_STATUS_LABELS[$row['party_status']] ?? (string) $row['party_status'];

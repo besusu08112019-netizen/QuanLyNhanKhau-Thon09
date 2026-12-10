@@ -168,15 +168,23 @@ typeSummary.textContent = counts
 ? ' · Đảng viên chính thức: ' + num(counts.official) + ' · Đảng viên dự bị: ' + num(counts.probationary)
 : '';
 }
-host.innerHTML = items.length ? items.map(rowHtml).join('') : '<tr><td colspan="9" class="text-center text-muted py-4">' + labels.noData + '</td></tr>';
+host.innerHTML = items.length ? items.map(rowHtml).join('') : '<tr><td colspan="10" class="text-center text-muted py-4">' + labels.noData + '</td></tr>';
 if (typeof window.TenantAppSyncResponsiveTableLabels === 'function') window.TenantAppSyncResponsiveTableLabels($('#partyMembersScreen') || document);
 }
 function rowHtml(r) {
 const id = Number(r.id);
 const badgeYears = state.badgeDue && r.party_years != null
 ? badgeReceiptHtml(r) : '';
-return '<tr><td data-label="Ảnh">' + avatar(r) + '</td><td data-label="Họ tên"><strong>' + esc(r.full_name) + '</strong><div class="text-muted small">' + esc(r.citizen_code || '') + ' - ' + esc(r.gender || '') + ', ' + esc(r.age || '') + ' tuổi</div><div class="text-muted small">' + esc(r.address || '') + '</div></td><td data-label="Số thẻ đảng viên">' + esc(r.party_card_number || '') + '</td><td data-label="Chi bộ">' + esc(r.branch_name || '') + '</td><td data-label="Chức vụ">' + esc(r.party_position || '') + '</td><td data-label="Loại"><span class="badge-soft">' + esc(r.member_type_label || '') + '</span></td><td data-label="Tình trạng"><span class="badge-soft">' + esc(r.party_status_label || r.activity_status_label || '') + '</span></td><td data-label="Ngày vào Đảng">' + esc(date(r.joined_party_date)) + badgeYears + '</td><td data-label="Thao tác" class="text-end"><div class="party-row-actions"><button class="btn btn-sm btn-outline-secondary" type="button" title="Xem" aria-label="Xem chi tiết" data-platform-action="partyMembers.detail" data-id="' + id + '"><i class="fa-solid fa-eye"></i></button>' + (can('update') ? '<button class="btn btn-sm btn-outline-primary" type="button" title="Sửa" aria-label="Sửa" data-platform-action="partyMembers.edit" data-id="' + id + '"><i class="fa-solid fa-pen"></i></button>' : '') + '</div></td></tr>';
+return '<tr><td data-label="Ảnh">' + avatar(r) + '</td><td data-label="Họ tên"><strong>' + esc(r.full_name) + '</strong><div class="text-muted small">' + esc(r.citizen_code || '') + ' - ' + esc(r.gender || '') + ', ' + esc(r.age || '') + ' tuổi</div><div class="text-muted small">' + esc(r.address || '') + '</div></td><td data-label="Số thẻ đảng viên">' + esc(r.party_card_number || '') + '</td><td data-label="Chi bộ">' + esc(r.branch_name || '') + '</td><td data-label="Chức vụ">' + esc(r.party_position || '') + '</td><td data-label="Loại"><span class="badge-soft">' + esc(r.member_type_label || '') + '</span></td><td data-label="Tình trạng"><span class="badge-soft">' + esc(r.party_status_label || r.activity_status_label || '') + '</span></td><td data-label="Ngày vào Đảng">' + esc(date(r.joined_party_date)) + badgeYears + '</td><td data-label="Huy hiệu Đảng">' + badgeAwardCount(r.badge_award_count) + '</td><td data-label="Thao tác" class="text-end"><div class="party-row-actions"><button class="btn btn-sm btn-outline-secondary" type="button" title="Xem" aria-label="Xem chi tiết" data-platform-action="partyMembers.detail" data-id="' + id + '"><i class="fa-solid fa-eye"></i></button>' + (can('update') ? '<button class="btn btn-sm btn-outline-primary" type="button" title="Sửa" aria-label="Sửa" data-platform-action="partyMembers.edit" data-id="' + id + '"><i class="fa-solid fa-pen"></i></button>' : '') + '</div></td></tr>';
 }
+function badgeAwardCount(value) {
+const count = Number(value) || 0;
+const description = count ? 'Đã nhận ' + num(count) + ' lần' : 'Chưa ghi nhận Huy hiệu';
+return '<span class="badge rounded-pill ' + (count ? 'bg-success-subtle text-success-emphasis' : 'bg-light text-muted') + '" title="' + esc(description) + '">' +
+'<i class="fa-solid fa-award me-1" aria-hidden="true"></i><span aria-hidden="true">' + num(count) + '</span>' +
+'<span class="visually-hidden">' + esc(description) + '</span></span>';
+}
+
 function badgeReceiptHtml(row) {
 const received = Boolean(row.badge_award_date);
 const label = received ? 'Đã nhận · ' + date(row.badge_award_date) : 'Chưa nhận';
