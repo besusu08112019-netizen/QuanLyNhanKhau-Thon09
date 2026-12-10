@@ -234,6 +234,44 @@ final class PersonController extends BaseController
         $this->ok(['id' => (int) $row['id'], 'has_health_insurance' => (int) $row['has_health_insurance'], 'health_insurance_end_date' => $row['health_insurance_end_date']]);
     }
 
+    public function addPhone(string $id): void
+    {
+        $user = $this->requirePermission('citizen', 'update');
+        $phone = $this->input('phone');
+        if (!is_string($phone)) $this->fail('Vui lòng nhập số điện thoại.', 422);
+        $phone = preg_replace('/[\s().-]+/', '', trim($phone));
+        if (str_starts_with($phone, '+84')) $phone = '0' . substr($phone, 3);
+        if (!preg_match('/^0[0-9]{9,10}$/D', $phone) || trim($phone, '0') === '') {
+            $this->fail('Nhập số điện thoại hợp lệ, từ 10 đến 11 chữ số và bắt đầu bằng 0 hoặc +84.', 422);
+        }
+        $db = Database::pdo();
+        $db->beginTransaction();
+        try {
+            $before = $this->citizens->findForUpdate((int) $id);
+            if (!$before) {
+                $db->rollBack();
+                $this->fail('Không tìm thấy nhân khẩu.', 404);
+            }
+            $previous = trim((string) ($before['phone'] ?? ''));
+            if ($previous !== '' && $previous !== $phone) {
+                $db->rollBack();
+                $this->fail('Hồ sơ đã có số điện thoại. Hãy mở hồ sơ nhân khẩu để sửa.', 409);
+            }
+            if ($previous !== $phone) {
+                $this->citizens->updatePhone((int) $id, $phone, (int) $user['id']);
+                $this->audit($user, 'citizen', 'update', 'Bổ sung số điện thoại', $id, [
+                    'before' => ['phone' => $before['phone'] ?? null],
+                    'after' => ['phone' => $phone],
+                ]);
+            }
+            $db->commit();
+        } catch (\Throwable $e) {
+            if ($db->inTransaction()) $db->rollBack();
+            throw $e;
+        }
+        $this->ok(['id' => (int) $id, 'phone' => $phone]);
+    }
+
     public function destroy(string $id): void
     {
         $user = $this->requirePermission('citizen', 'delete');

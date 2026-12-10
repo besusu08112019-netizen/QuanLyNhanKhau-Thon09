@@ -275,6 +275,12 @@ final class Citizen extends BaseModel
         return $this->find($params['id']);
     }
 
+    public function updatePhone(int $id, string $phone, int $userId): void
+    {
+        $this->execute('UPDATE citizens SET phone=:phone, updated_by=:user WHERE id=:id AND ' . $this->tenantWhere('citizens'),
+            $this->withTenant(['id' => $id, 'phone' => $phone, 'user' => $userId]));
+    }
+
     public function findForUpdate(int $id): ?array
     {
         $this->lockCitizenForUpdate($id);

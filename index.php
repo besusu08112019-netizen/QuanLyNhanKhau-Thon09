@@ -1184,6 +1184,7 @@ $router->post('/api/citizens', [PersonController::class, 'store']);
 $router->get('/api/citizens/{id}', [PersonController::class, 'show']);
 $router->put('/api/citizens/{id}', [PersonController::class, 'update']);
 $router->put('/api/citizens/{id}/health-insurance', [PersonController::class, 'updateHealthInsurance']);
+$router->put('/api/citizens/{id}/phone', [PersonController::class, 'addPhone']);
 $router->delete('/api/citizens/{id}', [PersonController::class, 'destroy']);
 $router->post('/api/citizens/bulk-delete', [PersonController::class, 'bulkDelete']);
 $router->post('/api/citizens/{id}/restore', [PersonController::class, 'restore']);
