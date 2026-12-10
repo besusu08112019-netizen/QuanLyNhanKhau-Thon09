@@ -489,8 +489,14 @@
   }
 
   function occupationQuickEdit(id) {
+    const profileSelect = qs('#personForm select[name="occupation"][data-options="occupations"]');
+    const choices = Array.from(profileSelect?.options || []).filter(option => option.value && !option.disabled);
+    if (!choices.length) return '';
     return '<form class="d-flex flex-wrap justify-content-end gap-2 mb-2" data-occupation-quick-edit="' + Number(id) + '">' +
-      '<input name="occupation" class="form-control form-control-sm w-auto" aria-label="Nghề nghiệp" placeholder="Nghề nghiệp" maxlength="120" required>' +
+      '<select name="occupation" class="form-select form-select-sm w-auto" aria-label="Nghề nghiệp" required>' +
+      '<option value="">Chọn nghề nghiệp</option>' +
+      choices.map(option => '<option value="' + esc(option.value) + '">' + esc(option.text) + '</option>').join('') +
+      '</select>' +
       '<button type="submit" class="btn btn-sm btn-primary">Lưu nghề nghiệp</button>' +
       '<div class="text-danger small w-100" data-quick-edit-error role="status" hidden></div></form>';
   }
