@@ -572,7 +572,7 @@
         <div class="content-card person-list-card">
           <div class="person-list-head">
             <div><h3>Danh sách nhân khẩu</h3><span id="personTotalCount" aria-live="polite"></span></div>
-            <div class="d-flex gap-2 align-items-center flex-wrap"><select id="personResidenceScope" class="form-select w-auto" aria-label="Nhóm nhân khẩu"><option value="PERMANENT" selected>Thường trú</option><option value="TEMPORARY">Tạm trú</option><option value="MOVED_OUT">Đã chuyển đi</option></select><button id="personAddBtn" class="btn btn-success d-none" type="button" data-platform-action="persons.create"><i class="fa-solid fa-plus"></i> Thêm nhân khẩu</button><button id="personBulkDeleteBtn" class="btn btn-outline-danger btn-sm d-none"><i class="fa-solid fa-trash"></i> Xóa đã chọn</button><select id="personPageSize" class="form-select person-page-size"><option>20</option><option>50</option><option>100</option></select></div>
+            <div class="d-flex gap-2 align-items-center flex-wrap"><select id="personResidenceScope" class="form-select w-auto" aria-label="Nhóm nhân khẩu"><option value="PERMANENT" selected>Thường trú</option><option value="TEMPORARY">Tạm trú</option><option value="MOVED_OUT">Đã chuyển đi</option><option value="DECEASED">Đã qua đời</option></select><button id="personAddBtn" class="btn btn-success d-none" type="button" data-platform-action="persons.create"><i class="fa-solid fa-plus"></i> Thêm nhân khẩu</button><button id="personBulkDeleteBtn" class="btn btn-outline-danger btn-sm d-none"><i class="fa-solid fa-trash"></i> Xóa đã chọn</button><select id="personPageSize" class="form-select person-page-size"><option>20</option><option>50</option><option>100</option></select></div>
           </div>
           <div class="table-responsive person-table-wrap"><table class="table person-table align-middle mb-0"><colgroup><col class="person-col-select"><col class="person-col-household"><col class="person-col-area"><col class="person-col-code"><col class="person-col-name"><col class="person-col-relationship"><col class="person-col-birth"><col class="person-col-age"><col class="person-col-gender"><col class="person-col-identity"><col class="person-col-residence"><col class="person-col-party"><col class="person-col-bhyt"><col class="person-col-actions"></colgroup><thead><tr><th><input type="checkbox" id="personCheckAll"></th><th>Mã hộ</th><th>Khu vực</th><th>Mã nhân khẩu</th><th>Họ và tên</th><th>Quan hệ</th><th>Ngày sinh</th><th>Tuổi</th><th>Giới tính</th><th>CCCD/Số định danh</th><th>Cư trú</th><th>Đảng viên</th><th>BHYT</th><th class="text-end">Thao tác</th></tr></thead><tbody id="personRows"></tbody></table></div>
           <div id="personPager" class="pager person-pager"></div>
@@ -889,7 +889,7 @@
   <script charset="utf-8" src="/assets/js/sprint8.min.js"></script>
   <script charset="utf-8" src="/assets/js/sprint9.min.js"></script>
   <script charset="utf-8" src="/assets/js/sprint10.min.js"></script>
-  <script charset="utf-8" src="/assets/js/view-inline-patches.min.js?v=person-residence-summary-2"></script>
+  <script charset="utf-8" src="/assets/js/view-inline-patches.min.js?v=person-deceased-list-1"></script>
   <script charset="utf-8" src="/assets/js/operation-center.min.js"></script>
   <script charset="utf-8" src="/assets/js/system-admin.min.js"></script>
   <script charset="utf-8" src="/assets/js/report.min.js?v=report-birth-year-filter-20260915-1"></script>

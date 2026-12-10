@@ -64,6 +64,7 @@ function personParams(includeSearch){
   });
   const scope = qs('#personResidenceScope')?.value || 'PERMANENT';
   if (scope === 'MOVED_OUT') params.set('presenceStatus', 'MOVED_OUT');
+  else if (scope === 'DECEASED') params.set('lifeStatus', 'DECEASED');
   else params.set('residencyStatus', scope);
   return params;
 }
@@ -76,7 +77,7 @@ window.loadPersons = async function loadPersonsAdvanced() {
   const request = ++personRequest;
   const scope = qs('#personResidenceScope');
   const presence = qs('#personPresenceFilter');
-  if (presence) presence.disabled = scope?.value === 'MOVED_OUT';
+  if (presence) presence.disabled = ['MOVED_OUT', 'DECEASED'].includes(scope?.value);
   const totalEl = qs('#personTotalCount');
   const rows = qs('#personRows');
   const pager = qs('#personPager');
@@ -91,6 +92,7 @@ window.loadPersons = async function loadPersonsAdvanced() {
   function countParams(residencyStatus) {
     const query = new URLSearchParams(params);
     query.set('residencyStatus', residencyStatus);
+    query.delete('lifeStatus');
     if (query.get('presenceStatus') === 'MOVED_OUT') query.delete('presenceStatus');
     query.set('page', '1');
     query.set('pageSize', '1');
@@ -114,6 +116,7 @@ window.loadPersons = async function loadPersonsAdvanced() {
       } else {
         totalEl.textContent = 'Không tải được tổng nhân khẩu theo nhóm';
       }
+      if (params.get('lifeStatus') === 'DECEASED') totalEl.textContent += ' · Đã qua đời: ' + number(total);
     }
     if (rows) {
       rows.innerHTML = renderPersonRows(data.items || []);
