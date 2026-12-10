@@ -447,7 +447,7 @@ final class DataQualityService extends BaseModel
     private function citizenRows(string $condition, int $limit, int $offset): array
     {
         $where = $this->citizenWhere($condition);
-        return $this->fetchAll("SELECT 'citizen' AS entity_type, c.id AS entity_id, c.citizen_code, c.full_name AS title, h.household_code, h.address, c.identity_number, c.phone, c.relationship, c.date_of_birth, c.gender, c.occupation FROM citizens c INNER JOIN households h ON h.id = c.household_id WHERE $where ORDER BY h.household_code, c.full_name LIMIT $limit OFFSET $offset");
+        return $this->fetchAll("SELECT 'citizen' AS entity_type, c.id AS entity_id, c.citizen_code, c.full_name AS title, h.household_code, h.address, c.identity_number, c.phone, c.relationship, c.date_of_birth, c.gender, c.occupation FROM citizens c INNER JOIN households h ON h.id = c.household_id WHERE $where ORDER BY h.household_code, c.full_name, c.id LIMIT $limit OFFSET $offset");
     }
 
     private function householdCount(string $condition): int

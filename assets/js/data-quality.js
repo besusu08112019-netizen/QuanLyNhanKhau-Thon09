@@ -4,7 +4,7 @@
   const API = '/api/data-quality';
   const MISSING_INSURANCE = 'citizen.missing_health_insurance';
   const MOBILE_DETAIL_QUERY = '(max-width: 1024px)';
-  const state = { summary: null, selectedIssue: '', sourceTasks: {}, relationshipReviewFilter: 'ALL_UNRESOLVED' };
+  const state = { summary: null, selectedIssue: '', issuePage: 1, detailRequest: 0, sourceTasks: {}, relationshipReviewFilter: 'ALL_UNRESOLVED' };
 
   function qs(selector, root) { return (root || document).querySelector(selector); }
   function esc(value) { return String(value == null ? '' : value).replace(/[&<>'"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', "'":'&#039;', '"':'&quot;' }[c])); }
@@ -267,26 +267,33 @@
     });
   }
 
-  async function loadIssueDetail(code) {
+  async function loadIssueDetail(code, page = 1) {
     if (!code) return;
     state.selectedIssue = code;
+    state.issuePage = page;
+    const request = ++state.detailRequest;
     const dialog = code === 'citizen.relationship_unresolved' ? null : qs('#dataQualityRecordsDialog');
     const host = dialog ? qs('#dataQualityRecordsBody') : qs('#dataQualityIssueDetail');
     if (host) host.innerHTML = '<div class="data-quality-loading">Đang tải hồ sơ liên quan...</div>';
     if (dialog && !dialog.open) dialog.showModal();
+    if (dialog) dialog.scrollTop = 0;
     try {
       if (code === 'citizen.relationship_unresolved') {
         const payload = await apiGet('/api/citizens/relationship-review', { filter: state.relationshipReviewFilter }, { preservePayload: true });
+        if (request !== state.detailRequest) return;
         renderRelationshipReview(normalizeRelationshipReviewResponse(payload));
         showDataQualityDetailPanel();
         return;
       }
-      const data = await apiGet(API + '/issue', { code, pageSize: 30 });
-      if (state.selectedIssue !== code) return;
+      const data = await apiGet(API + '/issue', { code, pageSize: 30, ...(page > 1 ? { page } : {}) });
+      if (request !== state.detailRequest) return;
+      if (Number(data.totalPages) > 0 && page > Number(data.totalPages)) {
+        return loadIssueDetail(code, Number(data.totalPages));
+      }
       renderIssueDetail(data, host);
       if (!dialog) showDataQualityDetailPanel();
     } catch (error) {
-      if (state.selectedIssue !== code) return;
+      if (request !== state.detailRequest) return;
       if (host) host.innerHTML = '<div class="data-quality-error">' + esc(error.message || 'Không tải được chi tiết') + '</div>';
       if (!dialog) showDataQualityDetailPanel();
     }
@@ -301,13 +308,33 @@
       host.innerHTML = '<div class="data-quality-empty">Không còn hồ sơ liên quan đến lỗi này.</div>';
       return;
     }
+    const pager = issuePager(data, rows.length);
     host.innerHTML = '<div class="data-quality-detail-summary">' +
       '<div><span>' + esc(issue.severity || '') + '</span><h4>' + esc(issue.name || issue.code || '') + '</h4><p>' + esc(issue.suggestion || '') + '</p></div>' +
       '<strong>' + num(issue.count) + '</strong>' +
       '</div>' +
-      '<div class="table-responsive"><table class="table data-quality-table align-middle mb-0"><thead><tr><th>Hồ sơ</th><th>Mã hộ</th><th>Thông tin</th><th class="text-end">Thao tác</th></tr></thead><tbody>' +
+      pager + '<div class="table-responsive"><table class="table data-quality-table align-middle mb-0"><thead><tr><th>Hồ sơ</th><th>Mã hộ</th><th>Thông tin</th><th class="text-end">Thao tác</th></tr></thead><tbody>' +
       rows.map(row => detailRow(row, issue.code === MISSING_INSURANCE && typeof window.canAccess === 'function' && window.canAccess('citizen', 'update'))).join('') +
-      '</tbody></table></div>';
+      '</tbody></table></div>' + (Number(data.totalPages) > 1 ? pager : '');
+  }
+
+  function issuePager(data, rowCount) {
+    const page = Number(data.page || 1);
+    const pageSize = Number(data.pageSize || rowCount);
+    const pages = Number(data.totalPages || 1);
+    const total = Number(data.total ?? rowCount);
+    const first = (page - 1) * pageSize + 1;
+    return '<nav class="d-flex flex-wrap align-items-center justify-content-between gap-2 my-2" aria-label="Phân trang hồ sơ">' +
+      '<span class="small">Hồ sơ ' + num(first) + '–' + num(first + rowCount - 1) + ' / ' + num(total) + '</span>' +
+      (pages > 1 ? '<div class="d-flex align-items-center gap-2">' +
+        issuePageButton(page - 1, 'Trang trước', page === 1) +
+        '<span class="small">Trang ' + num(page) + ' / ' + num(pages) + '</span>' +
+        issuePageButton(page + 1, 'Trang sau', page >= pages) + '</div>' : '') + '</nav>';
+  }
+
+  function issuePageButton(page, label, disabled) {
+    return '<button class="btn btn-sm btn-outline-secondary" type="button" data-platform-action="dataQuality.issuePage" data-page="' + page + '"' +
+      (disabled ? ' disabled' : '') + '>' + label + '</button>';
   }
 
   function renderRelationshipReview(data) {
@@ -469,7 +496,7 @@
     toast(body.has_health_insurance ? 'Đã cập nhật BHYT.' : 'Đã lưu tình trạng không có BHYT.', 'success');
     const dialog = qs('#dataQualityRecordsDialog');
     if (body.has_health_insurance && state.selectedIssue === MISSING_INSURANCE && dialog?.open) {
-      await loadIssueDetail(MISSING_INSURANCE);
+      await loadIssueDetail(MISSING_INSURANCE, state.issuePage);
       loadDataQuality().catch(() => {});
     }
   }
@@ -527,6 +554,7 @@
     actions
       .register('dataQuality.refresh', () => loadDataQuality().then(() => toast('Đã kiểm tra lại chất lượng dữ liệu', 'success')).catch(() => {}))
       .register('dataQuality.issueDetail', context => loadIssueDetail(context.dataset.issueCode || ''))
+      .register('dataQuality.issuePage', context => loadIssueDetail(state.selectedIssue, Number(context.dataset.page)))
       .register('dataQuality.createWorkTask', context => createWorkTaskFromIssue(context.dataset.issueCode || ''))
       .register('dataQuality.openWorkTask', context => window.WorkTaskQuickCreate?.openTaskBySource(context.dataset.sourceRef || ''))
       .register('dataQuality.filterGroup', context => {

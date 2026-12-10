@@ -30,19 +30,21 @@ async function run() {
       matchMedia: () => ({ matches: false }),
       requestAnimationFrame: callback => callback(),
       api: async url => {
-        assert.equal(url, '/api/data-quality/issue?code=' + code + '&pageSize=30');
+        const firstUrl = '/api/data-quality/issue?code=' + code + '&pageSize=30';
+        assert.ok([firstUrl, firstUrl + '&page=2'].includes(url));
         assert.ok(dialog.open, 'The dialog should open while the request is loading');
-        const items = Array.from({ length: 5 }, (_, i) => ({
+        const secondPage = url.endsWith('&page=2');
+        const items = Array.from({ length: secondPage ? 5 : 30 }, (_, i) => ({
           entity_id: i + 1, title: 'Hồ sơ ' + i, date_of_birth: i === 0 ? '1988-10-09' : null,
         }));
         return {
-          issue: { code, count: 5, name: 'Quan hệ không hợp lệ' },
+          issue: { code, count: 35, name: 'Quan hệ không hợp lệ' },
           items,
           data: items,
-          total: 5,
-          page: 1,
+          total: 35,
+          page: secondPage ? 2 : 1,
           pageSize: 30,
-          totalPages: 1,
+          totalPages: 2,
         };
       },
     },
@@ -52,6 +54,9 @@ async function run() {
   assert.match(host.innerHTML, /Ngày sinh: 09\/10\/1988/);
   assert.match(host.innerHTML, /Ngày sinh: Chưa có thông tin/);
   assert.doesNotMatch(host.innerHTML, /1988-10-09/);
+  assert.match(host.innerHTML, /Hồ sơ 1–30 \/ 35/);
+  await actions.get('dataQuality.issuePage')({ dataset: { page: '2' } });
+  assert.match(host.innerHTML, /Hồ sơ 31–35 \/ 35/);
   assert.equal((host.innerHTML.match(/data-platform-action="dataQuality.openCitizen"/g) || []).length, 5);
   assert.ok(dialog.open);
 }
