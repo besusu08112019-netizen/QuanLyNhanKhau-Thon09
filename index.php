@@ -1180,6 +1180,7 @@ $router->delete('/api/poverty/records/{id}', [HouseholdPovertyController::class,
 
 $router->get('/api/citizens/relationship-review', [RelationshipReviewController::class, 'index']);
 $router->post('/api/citizens/{id}/relationship-review', [RelationshipReviewController::class, 'update']);
+$router->put('/api/citizens/{id}/relationship-review', [RelationshipReviewController::class, 'correctInvalid']);
 $router->get('/api/citizens', [PersonController::class, 'index']);
 $router->post('/api/citizens', [PersonController::class, 'store']);
 $router->get('/api/citizens/{id}', [PersonController::class, 'show']);

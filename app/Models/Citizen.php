@@ -191,14 +191,20 @@ final class Citizen extends BaseModel
 
     public function relationshipReviewCitizen(int $id): ?array { return $this->findCurrentForRelationshipReview($id); }
 
-    public function confirmRelationship(int $id, string $relationship, int $userId): array
+    public function confirmRelationship(int $id, string $relationship, int $userId, bool $reviewInvalid = false): array
     {
         $before = $this->findCurrentForRelationshipReview($id);
         if (!$before) throw new \RuntimeException('CITIZEN_NOT_CURRENT');
         if (!HouseholdRelationPolicy::isCanonicalRelationship($relationship)) throw new \RuntimeException('INVALID_RELATIONSHIP_OPTION');
         $normalized = HouseholdRelationPolicy::normalizeRelationship($relationship, $before['gender'] ?? null);
+        $current = trim((string) ($before['relationship'] ?? ''));
+        $unresolved = HouseholdRelationPolicy::isUnresolved($current);
+        $eligible = $reviewInvalid
+            ? $current !== '' && !$unresolved && !HouseholdRelationPolicy::isCanonicalRelationship($current)
+            : $unresolved;
+        if (!$eligible) throw new \RuntimeException('RELATIONSHIP_ALREADY_RESOLVED');
+        $this->lockHouseholdsForUpdate([(int) $before['household_id']]);
         $this->ensureRelationshipReviewHeadGuard($before, $normalized);
-        if (!HouseholdRelationPolicy::isUnresolved($before['relationship'] ?? '')) throw new \RuntimeException('RELATIONSHIP_ALREADY_RESOLVED');
         $this->execute('UPDATE citizens SET relationship = :relationship, updated_by = :user WHERE id = :id AND ' . $this->tenantWhere('citizens'), $this->withTenant(['relationship' => $normalized, 'user' => $userId, 'id' => $id]));
         $this->syncHouseholdHead((int) $before['household_id']);
         return $this->findCurrentForRelationshipReview((int) $id) ?: ['id' => $id, 'relationship' => $normalized];
