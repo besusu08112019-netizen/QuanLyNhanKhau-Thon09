@@ -1163,6 +1163,10 @@ $router->post('/api/defense-security/incidents/{id}/people', [DefenseSecurityCon
 $router->post('/api/defense-security/incidents/{id}/logs', [DefenseSecurityController::class, 'incidentLogStore']);
 
 $router->get('/api/poverty/catalogs', [HouseholdPovertyController::class, 'catalogs']);
+$router->get('/api/poverty/outside-residents', [HouseholdPovertyController::class, 'outsideResidents']);
+$router->post('/api/poverty/outside-residents', [HouseholdPovertyController::class, 'storeOutsideResident']);
+$router->put('/api/poverty/outside-residents/{id}', [HouseholdPovertyController::class, 'updateOutsideResident']);
+$router->delete('/api/poverty/outside-residents/{id}', [HouseholdPovertyController::class, 'removeOutsideResident']);
 $router->get('/api/poverty/dashboard', [HouseholdPovertyController::class, 'dashboard']);
 $router->get('/api/poverty/report', [HouseholdPovertyController::class, 'report']);
 $router->get('/api/poverty/export-excel', [HouseholdPovertyController::class, 'exportExcel']);

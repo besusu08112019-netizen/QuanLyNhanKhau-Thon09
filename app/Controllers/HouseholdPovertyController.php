@@ -6,6 +6,7 @@ use App\Core\BaseController;
 use App\Core\SimplePdf;
 use App\Core\TenantConfig;
 use App\Models\HouseholdPoverty;
+use App\Models\PovertyOutsideResident;
 use Throwable;
 
 final class HouseholdPovertyController extends BaseController
@@ -16,6 +17,43 @@ final class HouseholdPovertyController extends BaseController
     {
         parent::__construct($request);
         $this->poverty = new HouseholdPoverty();
+    }
+
+    public function outsideResidents(): void
+    {
+        $this->requirePermission('poverty', 'read');
+        $this->ok((new PovertyOutsideResident())->listing((int) $this->query('page', 1)));
+    }
+
+    public function storeOutsideResident(): void
+    {
+        $this->saveOutsideResident(null);
+    }
+
+    public function updateOutsideResident(string $id): void
+    {
+        $this->saveOutsideResident((int) $id);
+    }
+
+    private function saveOutsideResident(?int $id): void
+    {
+        $action = $id === null ? 'create' : 'update';
+        $user = $this->requirePermission('poverty', $action);
+        try {
+            $row = (new PovertyOutsideResident())->save((array) $this->input(), (int) $user['id'], $id);
+        } catch (\InvalidArgumentException $e) {
+            $this->fail($e->getMessage(), 422);
+        }
+        $this->safeAudit($user, 'poverty', $action, 'Cập nhật hộ thường trú nơi khác', $row['id']);
+        $this->ok($row);
+    }
+
+    public function removeOutsideResident(string $id): void
+    {
+        $user = $this->requirePermission('poverty', 'delete');
+        if (!(new PovertyOutsideResident())->remove((int) $id, (int) $user['id'])) $this->fail('Không tìm thấy hộ đang theo dõi.', 404);
+        $this->safeAudit($user, 'poverty', 'delete', 'Ngừng theo dõi hộ thường trú nơi khác', $id);
+        $this->ok(['id' => (int) $id]);
     }
 
     public function catalogs(): void

@@ -878,7 +878,7 @@
   <script charset="utf-8" src="/assets/vendor/bootstrap/bootstrap.bundle.min.js"></script>
   <script charset="utf-8" src="/assets/js/i18n.min.js"></script>
   <script charset="utf-8" src="/assets/js/print-framework.min.js"></script>
-  <script charset="utf-8" src="/assets/js/app-platform.min.js?v=poverty-form-binding-1"></script>
+  <script charset="utf-8" src="/assets/js/app-platform.min.js?v=20261211-poverty-outside-23"></script>
   <script charset="utf-8" src="/assets/js/app.utf8.min.js?v=20261211-relationship-catalog-13"></script>
   <script charset="utf-8" src="/assets/js/csrf.min.js"></script>
   <script charset="utf-8" src="/assets/js/session.min.js"></script>
@@ -902,6 +902,27 @@
   <script charset="utf-8" src="/assets/js/livestock.min.js?v=external-owner-20260914"></script>
   <script charset="utf-8" src="/assets/js/rural-clean-water.min.js"></script>
   <script charset="utf-8" src="/assets/js/defense-security.min.js"></script>
+  <dialog id="povertyOutsideDialog" class="border-0 rounded-4 p-3 shadow" style="width:min(940px, calc(100% - 2rem));max-height:85vh" aria-labelledby="povertyOutsideTitle">
+    <div class="d-flex justify-content-between align-items-start gap-2">
+      <div><h3 id="povertyOutsideTitle" class="h5">Hộ nghèo, cận nghèo thường trú nơi khác</h3><p class="small text-muted">Hộ đang sinh sống tại thôn, theo dõi riêng.</p></div>
+      <form method="dialog"><button class="btn-close" aria-label="Đóng"></button></form>
+    </div>
+    <button type="button" id="povertyOutsideAdd" class="btn btn-success btn-sm mb-2">Thêm hộ theo dõi</button>
+    <form id="povertyOutsideForm" class="border rounded-3 p-3 mb-3" hidden>
+      <input type="hidden" name="record_id">
+      <div class="row g-2">
+        <label class="col-md-6">Chủ hộ<input class="form-control" name="head_name" maxlength="150" required></label>
+        <label class="col-md-6">Diện hộ<select class="form-select" name="poverty_type" required><option value="">Chọn diện hộ</option><option value="POOR">Hộ nghèo</option><option value="NEAR_POOR">Hộ cận nghèo</option></select></label>
+        <label class="col-md-6">Địa chỉ thường trú<input class="form-control" name="permanent_address" maxlength="255" required></label>
+        <label class="col-md-6">Địa chỉ đang ở tại thôn<input class="form-control" name="local_address" maxlength="255" required></label>
+        <label class="col-md-6">Số quyết định xác nhận<input class="form-control" name="decision_number" maxlength="120"></label>
+        <label class="col-md-6">Ghi chú<input class="form-control" name="note" maxlength="2000"></label>
+      </div>
+      <div class="d-flex gap-2 mt-3"><button type="submit" class="btn btn-primary btn-sm">Lưu</button><button type="button" id="povertyOutsideCancel" class="btn btn-outline-secondary btn-sm">Hủy</button></div>
+    </form>
+    <div id="povertyOutsideStatus" class="small mb-2" role="status"></div>
+    <div id="povertyOutsideList"></div>
+  </dialog>
   <dialog id="partyBadgeHistory" class="border-0 rounded-4 p-3 shadow" style="width:min(560px, calc(100% - 2rem));max-height:85vh" aria-labelledby="partyBadgeHistoryTitle">
     <div class="d-flex justify-content-between align-items-center mb-3">
       <h3 id="partyBadgeHistoryTitle" class="h5 mb-0">Huy hiệu Đảng</h3>
