@@ -168,10 +168,19 @@ final class PersonController extends BaseController
         $householdKey = trim((string) ($input['householdId'] ?? $input['householdCode'] ?? $input['household_id'] ?? $input['household_code'] ?? ''));
         if ($householdKey === '') $this->fail('Vui lòng chọn hộ gia đình từ danh sách', 422);
         $this->requireInputFields((array) $input, ['fullName' => 'Họ và tên', 'dateOfBirth' => 'Ngày sinh']);
-        $row = $this->citizens->create($input, (int) $user['id']);
-        $this->movementService->afterCitizenCreated($row, $input, (int) $user['id']);
-        $row = $this->citizens->find((int) $row['id']) ?: $row;
-        $this->audit($user, 'citizen', 'create', 'Tạo nhân khẩu và ghi biến động dân cư', $row['id'], ['before' => null, 'after' => $row]);
+        $db = Database::pdo();
+        $db->beginTransaction();
+        try {
+            $row = $this->citizens->create($input, (int) $user['id']);
+            $this->movementService->afterCitizenCreated($row, $input, (int) $user['id']);
+            $row = $this->citizens->find((int) $row['id']) ?: $row;
+            $this->citizens->syncHeadPhoneToHousehold($row, (int) $user['id']);
+            $this->audit($user, 'citizen', 'create', 'Tạo nhân khẩu và ghi biến động dân cư', $row['id'], ['before' => null, 'after' => $row]);
+            $db->commit();
+        } catch (\Throwable $e) {
+            if ($db->inTransaction()) $db->rollBack();
+            throw $e;
+        }
         $this->ok($row);
     }
 
@@ -190,6 +199,9 @@ final class PersonController extends BaseController
             $row = $this->citizens->update((int) $id, $input, (int) $user['id']);
             $this->movementService->afterCitizenUpdated($before, $row, $input, (int) $user['id']);
             $row = $this->citizens->find((int) $id) ?: $row;
+            if (array_key_exists('phone', $input)) {
+                $this->citizens->syncHeadPhoneToHousehold($row, (int) $user['id']);
+            }
             $this->audit($user, 'citizen', 'update', 'Cập nhật nhân khẩu', $id, ['before' => $before, 'after' => $row]);
             $db->commit();
         } catch (\Throwable $e) {
@@ -279,6 +291,10 @@ final class PersonController extends BaseController
                     'before' => [$field => $before[$field] ?? null],
                     'after' => [$field => $value],
                 ]);
+            }
+            if ($field === 'phone') {
+                $before['phone'] = $value;
+                $this->citizens->syncHeadPhoneToHousehold($before, (int) $user['id']);
             }
             $db->commit();
         } catch (\Throwable $e) {

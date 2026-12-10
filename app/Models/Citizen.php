@@ -288,6 +288,35 @@ final class Citizen extends BaseModel
             $this->withTenant(['id' => $id, 'value' => $value, 'user' => $userId]));
     }
 
+    public function syncHeadPhoneToHousehold(array $citizen, int $userId): void
+    {
+        $phone = trim((string) ($citizen['phone'] ?? ''));
+        if ($phone === '' || ($citizen['relationship'] ?? '') !== HouseholdRelationPolicy::HEAD) return;
+
+        $household = $this->statistics()->householdCondition('households');
+        $current = $this->statistics()->currentCitizenCondition('c');
+        $citizenTenant = $this->tenantWhere('c', 'citizens');
+        $this->execute(
+            "UPDATE households SET phone=:phone, updated_by=:user
+             WHERE id=:household_id AND head_citizen_id=:head_id
+               AND (phone IS NULL OR phone <> :phone) AND $household
+               AND " . $this->tenantWhere('households') . "
+               AND EXISTS (
+                   SELECT 1 FROM citizens c
+                   WHERE c.id=households.head_citizen_id AND c.household_id=households.id
+                     AND c.relationship=:head_relationship AND c.phone=:phone
+                     AND $current AND $citizenTenant
+               )",
+            $this->withTenant([
+                'phone' => $phone,
+                'user' => $userId,
+                'household_id' => (int) $citizen['household_id'],
+                'head_id' => (int) $citizen['id'],
+                'head_relationship' => HouseholdRelationPolicy::HEAD,
+            ])
+        );
+    }
+
     public function findForUpdate(int $id): ?array
     {
         $this->lockCitizenForUpdate($id);
