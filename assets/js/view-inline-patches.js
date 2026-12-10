@@ -75,15 +75,12 @@ let personRequest = 0;
 window.loadPersons = async function loadPersonsAdvanced() {
   const request = ++personRequest;
   const scope = qs('#personResidenceScope');
-  const group = scope?.selectedOptions[0]?.textContent.trim().toLowerCase() || 'thường trú';
   const presence = qs('#personPresenceFilter');
   if (presence) presence.disabled = scope?.value === 'MOVED_OUT';
-  const title = qs('#personListTitle');
   const totalEl = qs('#personTotalCount');
   const rows = qs('#personRows');
   const pager = qs('#personPager');
   const checkAll = qs('#personCheckAll');
-  if (title) title.textContent = 'Danh sách nhân khẩu ' + group;
   if (totalEl) totalEl.textContent = 'Đang tải…';
   if (rows) rows.replaceChildren();
   if (pager) pager.replaceChildren();
