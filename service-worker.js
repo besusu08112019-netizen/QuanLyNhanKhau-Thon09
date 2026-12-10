@@ -1,4 +1,4 @@
-const PWA_VERSION = 'tenant-pwa-v20261211-occupation-12';
+const PWA_VERSION = 'tenant-pwa-v20261211-relationship-catalog-13';
 const APP_BASE_PATH = new URL('./', self.location.href).pathname;
 const TENANT_NAMESPACE = `${self.location.host}${APP_BASE_PATH}`.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'tenant';
 const CACHE_PREFIX = `${TENANT_NAMESPACE}-${PWA_VERSION}`;
@@ -47,7 +47,7 @@ const STATIC_ASSETS = [
   withBase('assets/js/print-framework.min.js'),
   withBase('assets/js/app-platform.min.js?v=poverty-form-binding-1'),
   withBase('assets/js/mobile-component-library.min.js?v=device-mode-20260910T1050'),
-  withBase('assets/js/app.utf8.min.js?v=household-category-summary-1'),
+  withBase('assets/js/app.utf8.min.js?v=20261211-relationship-catalog-13'),
   withBase('assets/js/csrf.min.js'),
   withBase('assets/js/session.min.js'),
   withBase('assets/js/admin.utf8.min.js?v=person-table-action-menu-overlap-20260915-1'),

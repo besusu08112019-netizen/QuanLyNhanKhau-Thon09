@@ -83,6 +83,7 @@ use App\Controllers\WorkTaskController;
 use App\Config\CitizenPolicyDefaults;
 use App\Models\Citizen;
 use App\Policies\AgePolicy;
+use App\Policies\HouseholdRelationPolicy;
 use App\Policies\InsurancePolicy;
 use App\Services\StudentStatusService;
 use App\Services\PlatformBrandingService;
@@ -1450,6 +1451,7 @@ if (!str_starts_with($request->path(), '/api')) {
         exit;
     }
     $tenantSettings = TenantConfig::publicSettings();
+    $tenantSettings['relationshipOptions'] = HouseholdRelationPolicy::standardRelationships();
     $tenantMark = trim((string) ($tenantSettings['hamletName'] ?? ''));
     if ($tenantMark === '') {
         $tenantMark = trim((string) ($tenantSettings['unitName'] ?? ''));

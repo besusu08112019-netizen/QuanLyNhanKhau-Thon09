@@ -879,7 +879,7 @@
   <script charset="utf-8" src="/assets/js/i18n.min.js"></script>
   <script charset="utf-8" src="/assets/js/print-framework.min.js"></script>
   <script charset="utf-8" src="/assets/js/app-platform.min.js?v=poverty-form-binding-1"></script>
-  <script charset="utf-8" src="/assets/js/app.utf8.min.js?v=household-category-summary-1"></script>
+  <script charset="utf-8" src="/assets/js/app.utf8.min.js?v=20261211-relationship-catalog-13"></script>
   <script charset="utf-8" src="/assets/js/csrf.min.js"></script>
   <script charset="utf-8" src="/assets/js/session.min.js"></script>
   <script charset="utf-8" src="/assets/js/admin.utf8.min.js?v=person-table-action-menu-overlap-20260915-1"></script>
