@@ -7,25 +7,32 @@ const model = fs.readFileSync('app/Models/PartyMember.php', 'utf8');
 assert.match(model, /\$badgeDue = \$this->badgeDueCondition\(\)/);
 assert.match(model, /if \(\$badgeDue\) \$where\[\] = \$this->badgeDueCondition\(\)/);
 assert.match(model, /return AgePolicy::yearsSinceSql\('pm\.joined_party_date'\)/);
-assert.match(model, /\$this->partyYearsSql\(\) \. ' AS party_years '/);
-assert.match(js, /Huy hiệu ' \+ num\(r\.party_years\)/);
+assert.match(model, /\$this->partyYearsSql\(\) \. ' AS party_years,/);
+assert.match(js, /Huy hiệu ' \+ num\(row\.party_years\)/);
+assert.match(model, /award\.medal_years=' \. \$this->partyYearsSql\(\)/);
 
 const tools = {};
 const status = { disabled: false };
 const listTitle = { scrollIntoView() {} };
 const actions = new Map();
 let loads = 0;
+const writes = [];
 vm.runInNewContext([
   js.match(/^const state = .*$/m)[0],
   js.match(/^function params\(\) \{[\s\S]*?^\}/m)[0],
   js.match(/^actions\.register\('partyMembers\.badgeDue',[\s\S]*?^\}\);/m)[0],
-  'tools.params = params;',
+  js.slice(js.indexOf('async function saveBadgeReceipt('), js.indexOf('function renderPager(')),
+  'tools.params = params; tools.saveBadgeReceipt = saveBadgeReceipt;',
 ].join('\n'), {
   tools,
   URLSearchParams,
   $: selector => selector === '#partyMemberStatusFilter' ? status : listTitle,
   actions: { register: (key, action) => actions.set(key, action) },
   load: async () => { loads++; },
+  API: '/api/party-members',
+  window: { confirm: () => true },
+  request: async (url, options) => { writes.push([url, options]); return { id: 5 }; },
+  toast() {},
 });
 
 (async () => {
@@ -37,4 +44,18 @@ vm.runInNewContext([
   assert.equal(tools.params().has('badge_due'), false);
   assert.equal(status.disabled, false);
   assert.equal(loads, 2);
+  const form = {
+    dataset: { badgeMember: '5', badgeYears: '40', received: 'false' },
+    reportValidity: () => true,
+    querySelector: () => ({ disabled: false }),
+    elements: { award_date: { value: '2026-11-21' } },
+  };
+  const event = { target: { closest: () => form }, preventDefault() {} };
+  await tools.saveBadgeReceipt(event);
+  form.dataset.received = 'true';
+  await tools.saveBadgeReceipt(event);
+  assert.deepEqual(JSON.parse(JSON.stringify(writes)), [
+    ['/api/party-members/5/badge-receipt', { method: 'PUT', body: { medal_years: 40, received: true, award_date: '2026-11-21' } }],
+    ['/api/party-members/5/badge-receipt', { method: 'PUT', body: { medal_years: 40, received: false } }],
+  ]);
 })().catch(error => { console.error(error); process.exitCode = 1; });

@@ -3,6 +3,7 @@
 namespace App\Controllers;
 
 use App\Core\BaseController;
+use App\Core\Database;
 use App\Models\PartyMember;
 
 final class PartyMemberController extends BaseController
@@ -68,6 +69,36 @@ final class PartyMemberController extends BaseController
         $this->audit($user, 'party_members', 'update', 'Cập nhật hồ sơ Đảng viên', $id, ['before' => $before, 'after' => $row]);
         $this->auditStatusChange($user, $id, $before, $row);
         $this->ok($row);
+    }
+
+    public function saveBadgeReceipt(string $id): void
+    {
+        $user = $this->requirePermission('party_members', 'update');
+        $years = $this->input('medal_years');
+        $received = $this->input('received');
+        $date = $this->input('award_date');
+        if (!is_int($years) || !is_bool($received) || ($received && (
+            !is_string($date) || !preg_match('/^(\d{4})-(\d{2})-(\d{2})$/D', $date, $parts)
+            || !checkdate((int) $parts[2], (int) $parts[3], (int) $parts[1]) || $date > date('Y-m-d')
+        ))) {
+            $this->fail('Vui lòng chọn ngày đã nhận Huy hiệu hợp lệ.', 422);
+        }
+        $db = Database::pdo();
+        $db->beginTransaction();
+        try {
+            $result = $this->members->saveBadgeReceipt((int) $id, $years, $received ? $date : null, (int) $user['id']);
+            $this->audit($user, 'party_members', 'badge_receipt', 'Cập nhật tình trạng nhận Huy hiệu', $id, [
+                'medal_years' => $years,
+                'before' => $result['before'],
+                'award_date' => $result['award_date'],
+            ]);
+            $db->commit();
+        } catch (\Throwable $e) {
+            if ($db->inTransaction()) $db->rollBack();
+            if ($e instanceof \InvalidArgumentException) $this->fail($e->getMessage(), 422);
+            throw $e;
+        }
+        $this->ok(['id' => (int) $id, 'medal_years' => $years, 'award_date' => $result['award_date']]);
     }
 
     public function destroy(string $id): void

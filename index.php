@@ -1115,6 +1115,7 @@ $router->get('/api/party-members/citizen-search', [PartyMemberController::class,
 $router->post('/api/party-members/{id}/restore', [PartyMemberController::class, 'restore']);
 $router->get('/api/party-members/{id}', [PartyMemberController::class, 'show']);
 $router->put('/api/party-members/{id}', [PartyMemberController::class, 'update']);
+$router->put('/api/party-members/{id}/badge-receipt', [PartyMemberController::class, 'saveBadgeReceipt']);
 $router->delete('/api/party-members/{id}', [PartyMemberController::class, 'destroy']);
 $router->get('/api/associations', [AssociationController::class, 'index']);
 $router->post('/api/associations', [AssociationController::class, 'store']);

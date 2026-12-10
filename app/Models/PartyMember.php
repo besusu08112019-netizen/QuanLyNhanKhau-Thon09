@@ -215,6 +215,33 @@ final class PartyMember extends BaseModel
         return $row ? $this->normalize($row) : null;
     }
 
+    public function saveBadgeReceipt(int $id, int $years, ?string $date, int $userId): array
+    {
+        $this->ensureSchema();
+        $params = $this->withTenant(['id' => $id, 'years' => $years]);
+        $member = $this->fetchOne('SELECT pm.id FROM party_members pm WHERE pm.id=:id AND '
+            . $this->tenantWhere('pm', 'party_members') . ' FOR UPDATE', $params);
+        $row = $member ? $this->find($id) : null;
+        if (!$row || !in_array($row['party_status'], self::ACTIVE_PARTY_STATUSES, true)
+            || $row['party_years'] !== $years || $years < AgePolicy::PARTY_BADGE_MIN_YEARS
+            || $years % AgePolicy::PARTY_BADGE_INTERVAL_YEARS !== 0) {
+            throw new \InvalidArgumentException('Mốc Huy hiệu đã thay đổi hoặc hồ sơ không còn thuộc danh sách. Hãy tải lại.');
+        }
+        $where = 'party_member_id=:id AND medal_years=:years AND ' . $this->tenantWhere('party_member_medal_awards');
+        $before = $this->fetchOne('SELECT * FROM party_member_medal_awards WHERE ' . $where, $params);
+        if ($date === null) {
+            $this->execute('DELETE FROM party_member_medal_awards WHERE ' . $where, $params);
+        } else {
+            $this->execute(
+                'INSERT INTO party_member_medal_awards (village_id, party_member_id, medal_years, eligible_date, award_date, created_by, updated_by)
+                 VALUES (:village_id, :id, :years, DATE_ADD(:joined, INTERVAL :years YEAR), :award_date, :user, :user)
+                 ON DUPLICATE KEY UPDATE award_date=VALUES(award_date), updated_by=VALUES(updated_by)',
+                $params + ['joined' => $row['joined_party_date'], 'award_date' => $date, 'user' => $userId]
+            );
+        }
+        return ['before' => $before, 'award_date' => $date];
+    }
+
     public function searchCitizens(string $query, int $limit = 10): array
     {
         $this->ensureSchema();
@@ -390,7 +417,10 @@ final class PartyMember extends BaseModel
             COALESCE(c.date_of_birth, pm.date_of_birth) AS date_of_birth, COALESCE(c.gender, pm.gender) AS gender,
             COALESCE(c.identity_number, pm.identity_number) AS identity_number, COALESCE(c.phone, pm.phone) AS phone,
             c.education_level AS citizen_education_level, h.household_code, COALESCE(h.address, pm.address) AS address, h.area_code, '
-            . $this->partyYearsSql() . ' AS party_years '
+            . $this->partyYearsSql() . ' AS party_years,
+            (SELECT award.award_date FROM party_member_medal_awards award
+             WHERE award.village_id=pm.village_id AND award.party_member_id=pm.id
+               AND award.medal_years=' . $this->partyYearsSql() . ') AS badge_award_date '
             . $this->memberFrom();
     }
 
