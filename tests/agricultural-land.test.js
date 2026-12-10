@@ -96,6 +96,7 @@ assert.match(legacyApp, /module === 'agricultural_land' && action === 'read'/);
 assert.match(legacyApp, /api\\\/agricultural-land/);
 assert.match(navigationPatches, /el\.querySelector&&el\.querySelector\('button, \[data-platform-action\], a\.btn, \.btn'\)/);
 assert.match(landJs, /function validateForm/);
+assert.match(landJs, /function area\(value, unit\) \{\s*return num\(value\) \+ ' ' \+ esc\(unitLabel\(unit\)\)/);
 assert.match(landJs, /state = \{[\s\S]+unit: 'mau'/);
 assert.match(landJs, /payload\.unit = 'mau'/);
 assert.match(landJs, /area: String\(input\.value \|\| '0'\)\.replace/);

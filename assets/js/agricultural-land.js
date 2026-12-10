@@ -24,12 +24,6 @@
     return 'mẫu';
   }
 
-  function decimalText(value) {
-    const text = String(value == null ? '0' : value).replace(',', '.').trim();
-    if (!text || Number.isNaN(Number(text))) return '0';
-    return text.replace(/(?:\.0+|(\.\d*?)0+)$/, '$1');
-  }
-
   function toast(message, type = 'success') {
     if (typeof showToast === 'function') showToast(message, type);
   }
@@ -201,7 +195,7 @@
   }
 
   function area(value, unit) {
-    return decimalText(value) + ' ' + esc(unitLabel(unit));
+    return num(value) + ' ' + esc(unitLabel(unit));
   }
 
   function fallbackText(value) {

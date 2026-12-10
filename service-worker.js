@@ -1,4 +1,4 @@
-const PWA_VERSION = 'tenant-pwa-v20261211-poverty-outside-23';
+const PWA_VERSION = 'tenant-pwa-v20261211-land-area-24';
 const APP_BASE_PATH = new URL('./', self.location.href).pathname;
 const TENANT_NAMESPACE = `${self.location.host}${APP_BASE_PATH}`.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'tenant';
 const CACHE_PREFIX = `${TENANT_NAMESPACE}-${PWA_VERSION}`;
@@ -52,7 +52,7 @@ const STATIC_ASSETS = [
   withBase('assets/js/session.min.js'),
   withBase('assets/js/admin.utf8.min.js?v=person-table-action-menu-overlap-20260915-1'),
   withBase('assets/js/admin-panel.min.js?v=movement-ui-loader-20260910T0545'),
-  withBase('assets/js/agricultural-land.min.js'),
+  withBase('assets/js/agricultural-land.min.js?v=20261211-land-area-24'),
   withBase('assets/js/defense-security.min.js?v=qpan-overview-readonly-20260911T2236'),
   withBase('assets/js/household-selector.min.js?v=household-selector-pilot-20260914-1'),
   withBase('assets/js/household-business.min.js?v=hb-business-utf8-hotfix-20260914-1'),
