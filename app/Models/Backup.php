@@ -13,13 +13,16 @@ final class Backup extends BaseModel
     public function createSqlDump(int $userId): array
     {
         $tables = $this->fetchAll("SHOW FULL TABLES WHERE Table_type = 'BASE TABLE'");
+        $shared = $this->hasOtherTenantRows();
         $body = "SET NAMES utf8mb4;\nSET FOREIGN_KEY_CHECKS=0;\n\n";
         foreach ($tables as $row) {
             $table = array_values($row)[0];
+            $scoped = $this->tenantColumnExists((string) $table);
+            if ($shared && !$scoped) continue;
             $safeTable = str_replace('`', '``', $table);
             $create = $this->fetchOne('SHOW CREATE TABLE `' . $safeTable . '`');
             $body .= "DROP TABLE IF EXISTS `$safeTable`;\n" . ($create['Create Table'] ?? array_values($create)[1]) . ";\n\n";
-            $records = $this->tenantColumnExists((string) $table)
+            $records = $scoped
                 ? $this->fetchAll('SELECT * FROM `' . $safeTable . '` WHERE village_id = :village_id', $this->withTenant())
                 : $this->fetchAll('SELECT * FROM `' . $safeTable . '`');
             foreach ($records as $record) {
@@ -88,6 +91,7 @@ final class Backup extends BaseModel
         $tables = [];
         $definitions = [];
         $tenantColumns = [];
+        $shared = $this->hasOtherTenantRows();
         $tenant = (string) $this->tenantId();
         $literal = <<<'REGEX'
 '(?:[^'\\]++|\\.|'')*+'|NULL
@@ -101,9 +105,6 @@ REGEX;
                     throw new \RuntimeException('Restore requires matching transactional tables');
                 }
                 $tenantColumns[$table] = $this->tenantColumnExists($table);
-                if ($tenantColumns[$table] && $this->fetchOne("SELECT 1 AS found FROM `$table` WHERE village_id IS NULL OR village_id <> :village_id LIMIT 1", $this->withTenant())) {
-                    throw new \RuntimeException('A full restore requires an isolated tenant database');
-                }
                 $tables[$table] = [];
                 continue;
             }
@@ -127,7 +128,21 @@ REGEX;
         if (!$tables || count($tables) !== count($definitions) || !isset($tables['backups'])) {
             throw new \RuntimeException('Incomplete application backup');
         }
-        return $tables;
+        return $shared ? array_intersect_key($tables, array_filter($tenantColumns)) : $tables;
+    }
+
+    private function hasOtherTenantRows(): bool
+    {
+        $tables = $this->fetchAll(
+            "SELECT c.TABLE_NAME FROM INFORMATION_SCHEMA.COLUMNS c
+             INNER JOIN INFORMATION_SCHEMA.TABLES t ON t.TABLE_SCHEMA = c.TABLE_SCHEMA AND t.TABLE_NAME = c.TABLE_NAME
+             WHERE c.TABLE_SCHEMA = DATABASE() AND c.COLUMN_NAME = 'village_id' AND t.TABLE_TYPE = 'BASE TABLE'"
+        );
+        foreach ($tables as $row) {
+            $table = str_replace('`', '``', (string) $row['TABLE_NAME']);
+            if ($this->fetchOne("SELECT 1 AS found FROM `$table` WHERE village_id <> :village_id LIMIT 1", $this->withTenant())) return true;
+        }
+        return false;
     }
 
     private function splitBackupStatements(string $sql): array

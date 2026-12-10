@@ -72,12 +72,14 @@ try {
     $db = new BackupFixtureDatabase('sqlite::memory:', options: [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);
     $db->sqliteCreateFunction('DATABASE', static fn() => 'fixture');
     $db->exec("ATTACH DATABASE ':memory:' AS INFORMATION_SCHEMA;
-        CREATE TABLE INFORMATION_SCHEMA.TABLES (TABLE_SCHEMA TEXT, TABLE_NAME TEXT, ENGINE TEXT);
+        CREATE TABLE INFORMATION_SCHEMA.TABLES (TABLE_SCHEMA TEXT, TABLE_NAME TEXT, ENGINE TEXT, TABLE_TYPE TEXT);
         CREATE TABLE INFORMATION_SCHEMA.COLUMNS (TABLE_SCHEMA TEXT, TABLE_NAME TEXT, COLUMN_NAME TEXT);
-        INSERT INTO INFORMATION_SCHEMA.TABLES VALUES ('fixture','backups','InnoDB'), ('fixture','note','InnoDB');
+        INSERT INTO INFORMATION_SCHEMA.TABLES VALUES ('fixture','backups','InnoDB','BASE TABLE'), ('fixture','note','InnoDB','BASE TABLE'), ('fixture','shared_settings','InnoDB','BASE TABLE');
         INSERT INTO INFORMATION_SCHEMA.COLUMNS VALUES ('fixture','backups','village_id'), ('fixture','note','village_id');
         CREATE TABLE backups (village_id INTEGER, file_name TEXT, file_path TEXT, file_size INTEGER, checksum TEXT, status TEXT, created_by INTEGER, restored_at TEXT, restored_by INTEGER);
         CREATE TABLE note (id INTEGER PRIMARY KEY, village_id INTEGER, text TEXT NOT NULL);
+        CREATE TABLE shared_settings (id INTEGER PRIMARY KEY, text TEXT NOT NULL);
+        INSERT INTO shared_settings VALUES (1,'shared');
         INSERT INTO note VALUES (1,1,'before');");
     (new ReflectionProperty(\App\Core\TenantContext::class, 'current'))->setValue(null, ['id'=>1]);
     $backup = fixture(\App\Models\Backup::class);
@@ -96,6 +98,15 @@ try {
         check($rejected && $db->query('SELECT text FROM note')->fetchColumn() === $message && $db->checks === 1, 'Failed restore changed existing data');
     }
     check(!array_filter($db->commands, static fn($sql) => preg_match('/^DROP TABLE /', $sql)), 'Restore executed table DDL');
+    $db->exec("INSERT INTO note VALUES (2,2,'other tenant'), (3,NULL,'global row')");
+    $legacySharedBackup = signBackup("DROP TABLE IF EXISTS `backups`;\nCREATE TABLE `backups` (id integer);\n"
+        . "DROP TABLE IF EXISTS `note`;\nCREATE TABLE `note` (id integer);\n"
+        . "INSERT INTO `note` (`id`,`village_id`,`text`) VALUES ('1','1','updated');\n"
+        . "DROP TABLE IF EXISTS `shared_settings`;\nCREATE TABLE `shared_settings` (id integer);\n"
+        . "INSERT INTO `shared_settings` (`id`,`text`) VALUES ('1','different');\n");
+    $backup->restoreSql($legacySharedBackup, 7);
+    check($db->query('SELECT text FROM note ORDER BY id')->fetchAll(PDO::FETCH_COLUMN) === ['updated','other tenant','global row'], 'Shared restore changed data outside the tenant');
+    check($db->query('SELECT text FROM shared_settings')->fetchColumn() === 'shared', 'Shared restore changed global settings');
     echo "Report permissions, login limits and backup rollback passed.\n";
 } finally {
     $bucket = BASE_PATH . '/storage/localhost/cache/login-rate-limit.json';
