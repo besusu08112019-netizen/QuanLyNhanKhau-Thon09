@@ -389,7 +389,8 @@ final class PartyMember extends BaseModel
         return 'SELECT pm.*, c.citizen_code, COALESCE(c.full_name, pm.full_name) AS full_name,
             COALESCE(c.date_of_birth, pm.date_of_birth) AS date_of_birth, COALESCE(c.gender, pm.gender) AS gender,
             COALESCE(c.identity_number, pm.identity_number) AS identity_number, COALESCE(c.phone, pm.phone) AS phone,
-            c.education_level AS citizen_education_level, h.household_code, COALESCE(h.address, pm.address) AS address, h.area_code '
+            c.education_level AS citizen_education_level, h.household_code, COALESCE(h.address, pm.address) AS address, h.area_code, '
+            . $this->partyYearsSql() . ' AS party_years '
             . $this->memberFrom();
     }
 
@@ -412,9 +413,14 @@ final class PartyMember extends BaseModel
         return str_replace('c.date_of_birth', 'COALESCE(c.date_of_birth, pm.date_of_birth)', AgePolicy::ageSql('c'));
     }
 
+    private function partyYearsSql(): string
+    {
+        return AgePolicy::yearsSinceSql('pm.joined_party_date');
+    }
+
     private function badgeDueCondition(): string
     {
-        $years = AgePolicy::yearsSinceSql('COALESCE(pm.official_party_date, pm.joined_party_date)');
+        $years = $this->partyYearsSql();
         return "$years >= " . AgePolicy::PARTY_BADGE_MIN_YEARS
             . " AND MOD($years, " . AgePolicy::PARTY_BADGE_INTERVAL_YEARS . ')=0';
     }
@@ -542,6 +548,7 @@ final class PartyMember extends BaseModel
         $row['citizen_id'] = $row['citizen_id'] !== null ? (int) $row['citizen_id'] : null;
         $row['member_source'] = $row['citizen_id'] === null ? 'external' : 'resident';
         $row['age'] = $this->age($row['date_of_birth'] ?? null);
+        $row['party_years'] = isset($row['party_years']) && (int) $row['party_years'] >= 0 ? (int) $row['party_years'] : null;
         $row['member_type_label'] = self::MEMBER_TYPES[$row['member_type'] ?? 'OFFICIAL'] ?? (string) ($row['member_type'] ?? '');
         $row['party_status'] = $this->normalizePartyStatus($row['party_status'] ?? $row['activity_status'] ?? 'ACTIVE');
         $row['party_status_label'] = self::PARTY_STATUS_LABELS[$row['party_status']] ?? (string) $row['party_status'];

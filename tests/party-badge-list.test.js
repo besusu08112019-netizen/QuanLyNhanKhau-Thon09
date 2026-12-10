@@ -6,6 +6,9 @@ const js = fs.readFileSync('assets/js/party-members.min.js', 'utf8');
 const model = fs.readFileSync('app/Models/PartyMember.php', 'utf8');
 assert.match(model, /\$badgeDue = \$this->badgeDueCondition\(\)/);
 assert.match(model, /if \(\$badgeDue\) \$where\[\] = \$this->badgeDueCondition\(\)/);
+assert.match(model, /return AgePolicy::yearsSinceSql\('pm\.joined_party_date'\)/);
+assert.match(model, /\$this->partyYearsSql\(\) \. ' AS party_years '/);
+assert.match(js, /Huy hiệu ' \+ num\(r\.party_years\)/);
 
 const tools = {};
 const status = { disabled: false };

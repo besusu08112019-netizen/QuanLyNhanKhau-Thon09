@@ -902,7 +902,7 @@
   <script charset="utf-8" src="/assets/js/livestock.min.js?v=external-owner-20260914"></script>
   <script charset="utf-8" src="/assets/js/rural-clean-water.min.js"></script>
   <script charset="utf-8" src="/assets/js/defense-security.min.js"></script>
-  <script charset="utf-8" src="/assets/js/party-members.min.js?v=20261211-party-badge-15"></script>
+  <script charset="utf-8" src="/assets/js/party-members.min.js?v=20261211-party-badge-years-16"></script>
   <script charset="utf-8" src="/assets/js/vehicles.min.js"></script>
   <script charset="utf-8" src="/assets/js/contributions.min.js"></script>
   <script charset="utf-8" src="/assets/js/agriculture.min.js"></script>
