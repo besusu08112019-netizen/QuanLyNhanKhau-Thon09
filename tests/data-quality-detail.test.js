@@ -7,6 +7,7 @@ const actions = new Map();
 const host = { innerHTML: '' };
 const dialog = {
   open: false,
+  addEventListener() {},
   showModal() { this.open = true; },
 };
 const selectors = {

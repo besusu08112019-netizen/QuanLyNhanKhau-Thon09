@@ -199,6 +199,41 @@ final class PersonController extends BaseController
         $this->ok($row);
     }
 
+    public function updateHealthInsurance(string $id): void
+    {
+        $user = $this->requirePermission('citizen', 'update');
+        $coverage = $this->input('has_health_insurance');
+        $expiry = $this->input('health_insurance_end_date');
+        if (!in_array($coverage, [0, 1], true)) {
+            $this->fail('Vui lòng chọn có hoặc không có BHYT.', 422);
+        }
+        if ($expiry !== null && ($coverage !== 1 || !is_string($expiry)
+            || !preg_match('/^(\d{4})-(\d{2})-(\d{2})$/D', $expiry, $date)
+            || !checkdate((int) $date[2], (int) $date[3], (int) $date[1]))) {
+            $this->fail('Ngày hết hạn BHYT không hợp lệ.', 422);
+        }
+        $db = Database::pdo();
+        $db->beginTransaction();
+        try {
+            $before = $this->citizens->findForUpdate((int) $id);
+            if (!$before) {
+                $db->rollBack();
+                $this->fail('Không tìm thấy nhân khẩu', 404);
+            }
+            $row = $this->citizens->updateHealthInsurance($before, $coverage, $expiry, (int) $user['id']);
+            if ((int) $row['has_health_insurance'] !== $coverage || ($expiry !== null && $row['health_insurance_end_date'] !== $expiry)) {
+                $db->rollBack();
+                $this->fail('Có hồ sơ BHYT đang áp dụng. Hãy mở hồ sơ nhân khẩu để rà soát trước khi cập nhật.', 409);
+            }
+            $this->audit($user, 'citizen', 'update', 'Cập nhật BHYT', $id, ['before' => $before, 'after' => $row]);
+            $db->commit();
+        } catch (\Throwable $e) {
+            if ($db->inTransaction()) $db->rollBack();
+            throw $e;
+        }
+        $this->ok(['id' => (int) $row['id'], 'has_health_insurance' => (int) $row['has_health_insurance'], 'health_insurance_end_date' => $row['health_insurance_end_date']]);
+    }
+
     public function destroy(string $id): void
     {
         $user = $this->requirePermission('citizen', 'delete');

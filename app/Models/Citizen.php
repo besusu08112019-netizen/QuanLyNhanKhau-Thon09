@@ -260,6 +260,21 @@ final class Citizen extends BaseModel
         }
     }
 
+    public function updateHealthInsurance(array $before, int $coverage, ?string $expiry, int $userId): array
+    {
+        $this->ensureHealthInsuranceSchema();
+        $params = ['id' => (int) $before['id'], 'user' => $userId];
+        $input = ['has_health_insurance' => $coverage];
+        if ($expiry !== null) $input['health_insurance_end_date'] = $expiry;
+        $this->applyHealthInsuranceParams($params, $input, $before, $before['occupation'] ?? null);
+        $columns = ['has_health_insurance', ...$this->activeHealthInsuranceColumns()];
+        $sets = array_map(static fn(string $column): string => "$column=:$column", $columns);
+        $this->execute('UPDATE citizens SET updated_by=:user,' . implode(',', $sets)
+            . ' WHERE id=:id AND ' . $this->tenantWhere('citizens'), $this->withTenant($params));
+        $this->syncHealthInsuranceEligibility($params['id'], $userId);
+        return $this->find($params['id']);
+    }
+
     public function findForUpdate(int $id): ?array
     {
         $this->lockCitizenForUpdate($id);
