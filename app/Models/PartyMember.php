@@ -269,22 +269,63 @@ final class PartyMember extends BaseModel
         $items = [];
         foreach ($awards as $years => $date) {
             $items[$years] = ['medal_years' => $years, 'award_date' => $date, 'automatic' => false];
+            if (!empty($row['joined_party_date']) && $date < $this->badgeAnniversary($row['joined_party_date'], $years)) {
+                $items[$years]['early'] = true;
+            }
         }
         for ($years = AgePolicy::PARTY_BADGE_MIN_YEARS; $years <= ($row['party_years'] ?? 0); $years += AgePolicy::PARTY_BADGE_INTERVAL_YEARS) {
             if (isset($items[$years])) continue;
             $date = null;
             if (!($overrides[$years] ?? false) && in_array($row['party_status'], self::ACTIVE_PARTY_STATUSES, true)) {
-                $joined = new \DateTimeImmutable($row['joined_party_date']);
-                $year = (int) $joined->format('Y') + $years;
-                $month = (int) $joined->format('m');
-                $lastDay = (int) $joined->setDate($year, $month, 1)->format('t');
-                $anniversary = $joined->setDate($year, $month, min((int) $joined->format('d'), $lastDay))->format('Y-m-d');
+                $anniversary = $this->badgeAnniversary($row['joined_party_date'], $years);
                 if ($anniversary < $row['badge_reference_date']) $date = $anniversary;
             }
             $items[$years] = ['medal_years' => $years, 'award_date' => $date, 'automatic' => $date !== null];
         }
+        $currentYears = $row['party_years'];
+        if ($currentYears !== null) {
+            $next = max(AgePolicy::PARTY_BADGE_MIN_YEARS,
+                (intdiv($currentYears, AgePolicy::PARTY_BADGE_INTERVAL_YEARS) + 1) * AgePolicy::PARTY_BADGE_INTERVAL_YEARS);
+            $window = $this->earlyBadgeWindow($row['joined_party_date'], $next);
+            if ($window && $row['badge_reference_date'] >= $window['early_from']) {
+                $items[$next] = ($items[$next] ?? ['medal_years' => $next, 'award_date' => null, 'automatic' => false]) + $window;
+            }
+        }
         ksort($items, SORT_NUMERIC);
         return array_values($items);
+    }
+
+    private function badgeAnniversary(string $date, int $years): string
+    {
+        $start = new \DateTimeImmutable($date);
+        $year = (int) $start->format('Y') + $years;
+        $month = (int) $start->format('m');
+        $lastDay = (int) $start->setDate($year, $month, 1)->format('t');
+        return $start->setDate($year, $month, min((int) $start->format('d'), $lastDay))->format('Y-m-d');
+    }
+
+    private function earlyBadgeWindow(string $joined, int $years): ?array
+    {
+        if ($years < 30 || $years > 95 || $years % 5 !== 0) return null;
+        $anniversary = $this->badgeAnniversary($joined, $years);
+        return [
+            'eligible_date' => $anniversary,
+            'early_from' => $this->badgeAnniversary($anniversary, $years >= 70 ? -2 : -1),
+        ];
+    }
+
+    private function validateBadgeDate(array $row, int $years, ?string $date, bool $alreadyRecorded): void
+    {
+        $anniversary = $this->badgeAnniversary($row['joined_party_date'], $years);
+        if ($date === null) {
+            if ($row['party_years'] >= $years || $alreadyRecorded) return;
+        } elseif ($date >= $anniversary && $row['party_years'] >= $years) {
+            return;
+        } else {
+            $window = $this->earlyBadgeWindow($row['joined_party_date'], $years);
+            if ($window && $date >= $window['early_from'] && $date < $anniversary) return;
+        }
+        throw new \InvalidArgumentException('Ngày nhận nằm ngoài khoảng thời gian được xét tặng sớm của mốc Huy hiệu này.');
     }
 
     public function saveBadgeReceipt(int $id, int $years, ?string $date, int $userId): array
@@ -295,12 +336,13 @@ final class PartyMember extends BaseModel
             . $this->tenantWhere('pm', 'party_members') . ' FOR UPDATE', $params);
         $row = $member ? $this->find($id) : null;
         if (!$row || $row['party_years'] === null
-            || $row['party_years'] < $years || $years < AgePolicy::PARTY_BADGE_MIN_YEARS
+            || $years < AgePolicy::PARTY_BADGE_MIN_YEARS
             || $years % AgePolicy::PARTY_BADGE_INTERVAL_YEARS !== 0) {
             throw new \InvalidArgumentException('Mốc Huy hiệu đã thay đổi hoặc hồ sơ không còn thuộc danh sách. Hãy tải lại.');
         }
         $where = 'party_member_id=:id AND medal_years=:years AND ' . $this->tenantWhere('party_member_medal_awards');
         $before = $this->fetchOne('SELECT * FROM party_member_medal_awards WHERE ' . $where, $params);
+        $this->validateBadgeDate($row, $years, $date, $before !== null);
         if ($date === null) {
             $this->execute('DELETE FROM party_member_medal_awards WHERE ' . $where, $params);
         } else {
