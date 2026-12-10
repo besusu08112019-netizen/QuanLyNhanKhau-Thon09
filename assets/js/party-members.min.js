@@ -2,7 +2,7 @@
 'use strict';
 const $ = (s, r = document) => r.querySelector(s);
 const API = '/api/party-members';
-const state = { page: 1, pageSize: 20, search: '', branch_name: '', member_type: '', party_status: '', party_position: '', gender: '', age_from: '', age_to: '', sort: 'full_name', direction: 'ASC', catalogs: null, suggestions: [] };
+const state = { page: 1, pageSize: 20, search: '', branch_name: '', member_type: '', party_status: '', party_position: '', gender: '', age_from: '', age_to: '', badgeDue: false, sort: 'full_name', direction: 'ASC', catalogs: null, suggestions: [] };
 const labels = { total: 'Tổng số', records: 'hồ sơ', loading: 'Đang tải...', noData: 'Chưa có hồ sơ Đảng viên', permission: 'Tài khoản hiện tại không có quyền thực hiện thao tác này' };
 let platformRegistered = false;
 let listRequest = 0;
@@ -57,6 +57,14 @@ if (!actions?.register) return;
 actions.register('partyMembers.openCreate', () => openForm());
 actions.register('partyMembers.search', () => { collectFilters(); state.page = 1; load(); });
 actions.register('partyMembers.reset', resetFilters);
+actions.register('partyMembers.badgeDue', async () => {
+state.badgeDue = !state.badgeDue;
+state.page = 1;
+const status = $('#partyMemberStatusFilter');
+if (status) status.disabled = state.badgeDue;
+await load();
+if (state.badgeDue) $('#partyMemberListTitle')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+});
 actions.register('partyMembers.sort', context => sortBy(context.dataset.partySort));
 actions.register('partyMembers.page', context => { state.page = Number(context.dataset.page || 1); load(); });
 actions.register('partyMembers.detail', context => openDetail(Number(context.dataset.id || 0)));
@@ -119,7 +127,9 @@ async function renderDashboard() {
 const host = $('#partyMembersDashboard');
 if (!host) return;
 try {
-const data = await request(API + '/dashboard?' + params().toString(), { cacheTtl: 5000 });
+const query = params();
+query.delete('badge_due');
+const data = await request(API + '/dashboard?' + query.toString(), { cacheTtl: 5000 });
 const m = data.metrics || {};
 const cards = [
 ['Tổng Đảng viên', m.total, 'fa-flag', 'red'],
@@ -130,9 +140,15 @@ const cards = [
 ['Đi làm ăn xa', m.away, 'fa-person-walking-luggage', 'gray'],
 ['Miễn sinh hoạt', m.exempt, 'fa-circle-pause', 'orange'],
 ['Chuyển sinh hoạt', m.transferred, 'fa-right-left', 'blue'],
-['Đến kỳ Huy hiệu', m.badge_due, 'fa-award', 'green']
+['Đến kỳ Huy hiệu', m.badge_due, 'fa-award', 'green', 'partyMembers.badgeDue']
 ];
-host.innerHTML = cards.map(c => '<article class="party-kpi-card tone-' + c[3] + '"><span class="app-v2-card-icon party-kpi-icon"><i class="fa-solid ' + c[2] + '"></i></span><div><p>' + esc(c[0]) + '</p><strong>' + num(c[1]) + '</strong></div></article>').join('');
+host.innerHTML = cards.map(([label, count, icon, tone, action]) => {
+const content = '<span class="app-v2-card-icon party-kpi-icon"><i class="fa-solid ' + icon + '"></i></span><div><p>' + esc(label) + '</p><strong>' + num(count) + '</strong></div>';
+const classes = 'party-kpi-card tone-' + tone;
+return action
+? '<button type="button" class="' + classes + ' text-start" data-platform-action="' + action + '" aria-pressed="' + state.badgeDue + '">' + content + '</button>'
+: '<article class="' + classes + '">' + content + '</article>';
+}).join('');
 } catch (_) {
 host.innerHTML = '';
 }
@@ -141,6 +157,8 @@ function renderRows(data) {
 const host = $('#partyMemberRows');
 if (!host) return;
 const items = data.items || [];
+const title = $('#partyMemberListTitle');
+if (title) title.textContent = state.badgeDue ? 'Đảng viên đến kỳ Huy hiệu' : 'Danh sách Đảng viên';
 $('#partyMemberTotalCount') && ($('#partyMemberTotalCount').textContent = labels.total + ': ' + num(data.total || 0) + ' ' + labels.records);
 const typeSummary = $('#partyMemberTypeCounts');
 if (typeSummary) {
@@ -350,13 +368,16 @@ state.age_from = $('#partyMemberAgeFrom')?.value || '';
 state.age_to = $('#partyMemberAgeTo')?.value || '';
 }
 function resetFilters() {
-Object.assign(state, { page: 1, search: '', branch_name: '', member_type: '', party_status: '', party_position: '', gender: '', age_from: '', age_to: '' });
+Object.assign(state, { page: 1, search: '', branch_name: '', member_type: '', party_status: '', party_position: '', gender: '', age_from: '', age_to: '', badgeDue: false });
+const status = $('#partyMemberStatusFilter');
+if (status) status.disabled = false;
 ['partyMemberSearch','partyMemberBranchFilter','partyMemberTypeFilter','partyMemberStatusFilter','partyMemberPositionFilter','partyMemberGenderFilter','partyMemberAgeFrom','partyMemberAgeTo'].forEach(id => { const el = $('#' + id); if (el) el.value = ''; });
 load();
 }
 function params() {
 const p = new URLSearchParams({ page: state.page, pageSize: state.pageSize, sort: state.sort, direction: state.direction });
 ['search','branch_name','member_type','party_status','party_position','gender','age_from','age_to'].forEach(k => { if (state[k]) p.set(k, state[k]); });
+if (state.badgeDue) p.set('badge_due', '1');
 return p;
 }
 function sortBy(key) {

@@ -294,7 +294,7 @@ final class PartyMember extends BaseModel
     {
         $this->ensureSchema();
         [$where, $params] = $this->where($filters, false, true);
-        $partyYearsExpr = AgePolicy::yearsSinceSql('COALESCE(pm.official_party_date, pm.joined_party_date)');
+        $badgeDue = $this->badgeDueCondition();
         $row = $this->fetchOne(
             'SELECT COUNT(*) AS total, ' . self::MEMBER_TYPE_COUNTS_SQL . ",
                 COALESCE(SUM(CASE WHEN COALESCE(c.gender,pm.gender)='Nam' THEN 1 ELSE 0 END),0) AS male,
@@ -302,7 +302,7 @@ final class PartyMember extends BaseModel
                 COALESCE(SUM(CASE WHEN pm.party_status='AWAY' THEN 1 ELSE 0 END),0) AS away,
                 COALESCE(SUM(CASE WHEN pm.party_status='EXEMPT' THEN 1 ELSE 0 END),0) AS exempt,
                 COALESCE(SUM(CASE WHEN pm.party_status='TRANSFERRED' THEN 1 ELSE 0 END),0) AS transferred,
-                COALESCE(SUM(CASE WHEN $partyYearsExpr >= " . AgePolicy::PARTY_BADGE_MIN_YEARS . " AND MOD($partyYearsExpr, " . AgePolicy::PARTY_BADGE_INTERVAL_YEARS . ")=0 THEN 1 ELSE 0 END),0) AS badge_due
+                COALESCE(SUM(CASE WHEN $badgeDue THEN 1 ELSE 0 END),0) AS badge_due
              " . $this->memberFrom() . " $where",
             $params
         ) ?: [];
@@ -412,8 +412,17 @@ final class PartyMember extends BaseModel
         return str_replace('c.date_of_birth', 'COALESCE(c.date_of_birth, pm.date_of_birth)', AgePolicy::ageSql('c'));
     }
 
+    private function badgeDueCondition(): string
+    {
+        $years = AgePolicy::yearsSinceSql('COALESCE(pm.official_party_date, pm.joined_party_date)');
+        return "$years >= " . AgePolicy::PARTY_BADGE_MIN_YEARS
+            . " AND MOD($years, " . AgePolicy::PARTY_BADGE_INTERVAL_YEARS . ')=0';
+    }
+
     private function where(array $filters, bool $withOrder = true, bool $activeOnly = false): array
     {
+        $badgeDue = ($filters['badge_due'] ?? '') === '1';
+        $activeOnly = $activeOnly || $badgeDue;
         $where = ['pm.status <> "DELETED"', '(pm.citizen_id IS NULL OR c.status <> "DELETED")', $this->memberScope()];
         $params = $this->withTenant();
         $search = trim((string) ($filters['search'] ?? $filters['q'] ?? ''));
@@ -435,6 +444,7 @@ final class PartyMember extends BaseModel
         if ($activeOnly || !$this->hasPartyStatusFilter($filters)) {
             $where[] = 'pm.party_status IN ("' . implode('","', self::ACTIVE_PARTY_STATUSES) . '")';
         }
+        if ($badgeDue) $where[] = $this->badgeDueCondition();
         $ageFrom = trim((string) ($filters['age_from'] ?? $filters['ageFrom'] ?? ''));
         if ($ageFrom !== '') { $where[] = $this->memberAgeSql() . ' >= :age_from'; $params['age_from'] = (int) $ageFrom; }
         $ageTo = trim((string) ($filters['age_to'] ?? $filters['ageTo'] ?? ''));

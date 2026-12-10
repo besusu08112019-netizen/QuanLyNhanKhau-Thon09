@@ -112,6 +112,7 @@ final class PartyMemberController extends BaseController
             'gender' => $this->query('gender', ''),
             'age_from' => $this->query('age_from', $this->query('ageFrom', '')),
             'age_to' => $this->query('age_to', $this->query('ageTo', '')),
+            'badge_due' => $this->query('badge_due', ''),
             'sort' => $this->query('sort', 'full_name'),
             'direction' => $this->query('direction', 'ASC'),
         ];
