@@ -536,7 +536,7 @@
           </div>
           <div class="person-quick-filter-grid">
             <div class="person-field"><label>Giới tính</label><select class="form-select" data-person-filter="gender" name="gender"><option value="">Tất cả</option><option value="Nam">Nam</option><option value="Nữ">Nữ</option></select></div>
-            <div class="person-field"><label>Cư trú</label><select class="form-select" data-person-filter="residenceCombined" name="residenceCombined"><option value="">Tất cả</option><option value="PERMANENT">Thường trú</option><option value="TEMPORARY">Tạm trú</option><option value="AWAY">Tạm vắng</option><option value="MOVED_OUT">Đã chuyển đi</option></select></div>
+            <div class="person-field"><label for="personPresenceFilter">Hiện diện</label><select id="personPresenceFilter" class="form-select" data-person-filter="presenceStatus" name="presenceStatus"><option value="">Tất cả</option><option value="AWAY">Tạm vắng</option></select></div>
             <div class="person-field"><label>Tình trạng tạm trú</label><select class="form-select" data-person-filter="temporaryResidenceStatus" name="temporaryResidenceStatus"><option value="">Tất cả</option><option value="ACTIVE">Còn hạn</option><option value="EXPIRING">Sắp hết hạn</option><option value="EXPIRED">Đã hết hạn</option><option value="UNSPECIFIED">Chưa xác định thời hạn</option></select></div>
             <div class="person-field"><label>Đảng viên</label><select class="form-select" data-person-filter="party_member" name="party_member"><option value="">Tất cả</option><option value="1">Có</option><option value="0">Không</option></select></div>
             <div class="person-field"><label>BHYT</label><select class="form-select" data-person-filter="has_health_insurance" name="has_health_insurance"><option value="">T&#7845;t c&#7843;</option><option value="1">C&#243; BHYT</option><option value="0">Ch&#432;a tham gia</option></select></div>
@@ -571,8 +571,8 @@
 
         <div class="content-card person-list-card">
           <div class="person-list-head">
-            <div><h3>Danh sách nhân khẩu</h3><span id="personTotalCount">Tổng số: 0 nhân khẩu</span></div>
-            <div class="d-flex gap-2 align-items-center flex-wrap"><button id="personAddBtn" class="btn btn-success d-none" type="button" data-platform-action="persons.create"><i class="fa-solid fa-plus"></i> Thêm nhân khẩu</button><button id="personBulkDeleteBtn" class="btn btn-outline-danger btn-sm d-none"><i class="fa-solid fa-trash"></i> Xóa đã chọn</button><select id="personPageSize" class="form-select person-page-size"><option>20</option><option>50</option><option>100</option></select></div>
+            <div><h3 id="personListTitle">Danh sách nhân khẩu thường trú</h3><span id="personTotalCount" aria-live="polite"></span></div>
+            <div class="d-flex gap-2 align-items-center flex-wrap"><select id="personResidenceScope" class="form-select w-auto" aria-label="Nhóm nhân khẩu"><option value="PERMANENT" selected>Thường trú</option><option value="TEMPORARY">Tạm trú</option><option value="MOVED_OUT">Đã chuyển đi</option></select><button id="personAddBtn" class="btn btn-success d-none" type="button" data-platform-action="persons.create"><i class="fa-solid fa-plus"></i> Thêm nhân khẩu</button><button id="personBulkDeleteBtn" class="btn btn-outline-danger btn-sm d-none"><i class="fa-solid fa-trash"></i> Xóa đã chọn</button><select id="personPageSize" class="form-select person-page-size"><option>20</option><option>50</option><option>100</option></select></div>
           </div>
           <div class="table-responsive person-table-wrap"><table class="table person-table align-middle mb-0"><colgroup><col class="person-col-select"><col class="person-col-household"><col class="person-col-area"><col class="person-col-code"><col class="person-col-name"><col class="person-col-relationship"><col class="person-col-birth"><col class="person-col-age"><col class="person-col-gender"><col class="person-col-identity"><col class="person-col-residence"><col class="person-col-party"><col class="person-col-bhyt"><col class="person-col-actions"></colgroup><thead><tr><th><input type="checkbox" id="personCheckAll"></th><th>Mã hộ</th><th>Khu vực</th><th>Mã nhân khẩu</th><th>Họ và tên</th><th>Quan hệ</th><th>Ngày sinh</th><th>Tuổi</th><th>Giới tính</th><th>CCCD/Số định danh</th><th>Cư trú</th><th>Đảng viên</th><th>BHYT</th><th class="text-end">Thao tác</th></tr></thead><tbody id="personRows"></tbody></table></div>
           <div id="personPager" class="pager person-pager"></div>
@@ -889,7 +889,7 @@
   <script charset="utf-8" src="/assets/js/sprint8.min.js"></script>
   <script charset="utf-8" src="/assets/js/sprint9.min.js"></script>
   <script charset="utf-8" src="/assets/js/sprint10.min.js"></script>
-  <script charset="utf-8" src="/assets/js/view-inline-patches.min.js?v=birth-year-toast-hotfix-20260915-1"></script>
+  <script charset="utf-8" src="/assets/js/view-inline-patches.min.js?v=person-residence-split-1"></script>
   <script charset="utf-8" src="/assets/js/operation-center.min.js"></script>
   <script charset="utf-8" src="/assets/js/system-admin.min.js"></script>
   <script charset="utf-8" src="/assets/js/report.min.js?v=report-birth-year-filter-20260915-1"></script>

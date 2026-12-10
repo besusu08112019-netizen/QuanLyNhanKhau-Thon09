@@ -1,4 +1,4 @@
-const PWA_VERSION = 'tenant-pwa-v20261027-osm-policy-1';
+const PWA_VERSION = 'tenant-pwa-v20261210-person-residence-1';
 const APP_BASE_PATH = new URL('./', self.location.href).pathname;
 const TENANT_NAMESPACE = `${self.location.host}${APP_BASE_PATH}`.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'tenant';
 const CACHE_PREFIX = `${TENANT_NAMESPACE}-${PWA_VERSION}`;
@@ -59,7 +59,7 @@ const STATIC_ASSETS = [
   withBase('assets/js/livestock.min.js?v=household-selector-pilot-20260914-1'),
   withBase('assets/js/policy-alerts.min.js?v=performance-p0p1-20260913-1'),
   withBase('assets/js/report.min.js?v=temporary-residence-dates-20260916-1'),
-  withBase('assets/js/view-inline-patches.min.js?v=birth-year-toast-hotfix-20260915-1'),
+  withBase('assets/js/view-inline-patches.min.js?v=person-residence-split-1'),
   withBase('assets/js/module-dashboards.min.js?v=bhyt-category-breakdown-20260916-1'),
   withBase('assets/js/pwa.min.js')
 ];
