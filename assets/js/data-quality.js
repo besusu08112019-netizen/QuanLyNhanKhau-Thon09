@@ -72,12 +72,19 @@
   function showDataQualityDetailPanel() {
     const screen = qs('#dataQualityScreen');
     const panel = dataQualityDetailPanel();
-    if (!screen || !panel || !isDataQualityMobileDetailMode()) return;
-    screen.setAttribute('data-data-quality-detail-state', 'open');
-    panel.style.display = 'block';
-    ensureMobileDetailBackControl();
+    if (!screen || !panel) return;
+    const mobile = isDataQualityMobileDetailMode();
+    if (mobile) {
+      screen.setAttribute('data-data-quality-detail-state', 'open');
+      panel.style.display = 'block';
+      ensureMobileDetailBackControl();
+    }
     window.requestAnimationFrame(() => {
       if (typeof panel.scrollIntoView === 'function') panel.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      if (!mobile) {
+        panel.focus({ preventScroll: true });
+        return;
+      }
       const focusTarget = qs('#relationshipReviewFilter', panel) || qs('button, select, input, a[href]', panel);
       if (focusTarget && typeof focusTarget.focus === 'function') focusTarget.focus({ preventScroll: true });
     });
