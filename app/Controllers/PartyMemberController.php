@@ -71,6 +71,14 @@ final class PartyMemberController extends BaseController
         $this->ok($row);
     }
 
+    public function badgeHistory(string $id): void
+    {
+        $this->requirePermission('party_members', 'read');
+        $history = $this->members->badgeHistory((int) $id);
+        if (!$history) $this->fail('Không tìm thấy hồ sơ Đảng viên.', 404);
+        $this->ok($history);
+    }
+
     public function saveBadgeReceipt(string $id): void
     {
         $user = $this->requirePermission('party_members', 'update');

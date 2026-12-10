@@ -215,6 +215,24 @@ final class PartyMember extends BaseModel
         return $row ? $this->normalize($row) : null;
     }
 
+    public function badgeHistory(int $id): ?array
+    {
+        $row = $this->find($id);
+        if (!$row) return null;
+        $awards = $this->fetchAll('SELECT medal_years, award_date FROM party_member_medal_awards WHERE party_member_id=:id AND '
+            . $this->tenantWhere('party_member_medal_awards'), $this->withTenant(['id' => $id]));
+        $milestones = array_column($awards, 'award_date', 'medal_years');
+        for ($years = AgePolicy::PARTY_BADGE_MIN_YEARS; $years <= ($row['party_years'] ?? 0); $years += AgePolicy::PARTY_BADGE_INTERVAL_YEARS) {
+            if (!array_key_exists($years, $milestones)) $milestones[$years] = null;
+        }
+        ksort($milestones, SORT_NUMERIC);
+        $items = [];
+        foreach ($milestones as $years => $date) {
+            $items[] = ['medal_years' => (int) $years, 'award_date' => $date];
+        }
+        return ['id' => $id, 'full_name' => $row['full_name'], 'party_years' => $row['party_years'], 'items' => $items];
+    }
+
     public function saveBadgeReceipt(int $id, int $years, ?string $date, int $userId): array
     {
         $this->ensureSchema();
@@ -222,8 +240,8 @@ final class PartyMember extends BaseModel
         $member = $this->fetchOne('SELECT pm.id FROM party_members pm WHERE pm.id=:id AND '
             . $this->tenantWhere('pm', 'party_members') . ' FOR UPDATE', $params);
         $row = $member ? $this->find($id) : null;
-        if (!$row || !in_array($row['party_status'], self::ACTIVE_PARTY_STATUSES, true)
-            || $row['party_years'] !== $years || $years < AgePolicy::PARTY_BADGE_MIN_YEARS
+        if (!$row || $row['party_years'] === null
+            || $row['party_years'] < $years || $years < AgePolicy::PARTY_BADGE_MIN_YEARS
             || $years % AgePolicy::PARTY_BADGE_INTERVAL_YEARS !== 0) {
             throw new \InvalidArgumentException('Mốc Huy hiệu đã thay đổi hoặc hồ sơ không còn thuộc danh sách. Hãy tải lại.');
         }

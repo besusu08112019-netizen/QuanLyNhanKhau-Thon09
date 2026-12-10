@@ -902,7 +902,14 @@
   <script charset="utf-8" src="/assets/js/livestock.min.js?v=external-owner-20260914"></script>
   <script charset="utf-8" src="/assets/js/rural-clean-water.min.js"></script>
   <script charset="utf-8" src="/assets/js/defense-security.min.js"></script>
-  <script charset="utf-8" src="/assets/js/party-members.min.js?v=20261211-party-badge-count-18"></script>
+  <dialog id="partyBadgeHistory" class="border-0 rounded-4 p-3 shadow" style="width:min(560px, calc(100% - 2rem));max-height:85vh" aria-labelledby="partyBadgeHistoryTitle">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+      <h3 id="partyBadgeHistoryTitle" class="h5 mb-0">Huy hiệu Đảng</h3>
+      <form method="dialog"><button type="submit" class="btn-close" aria-label="Đóng"></button></form>
+    </div>
+    <div id="partyBadgeHistoryBody" aria-live="polite"></div>
+  </dialog>
+  <script charset="utf-8" src="/assets/js/party-members.min.js?v=20261211-party-badge-history-19"></script>
   <script charset="utf-8" src="/assets/js/vehicles.min.js"></script>
   <script charset="utf-8" src="/assets/js/contributions.min.js"></script>
   <script charset="utf-8" src="/assets/js/agriculture.min.js"></script>
