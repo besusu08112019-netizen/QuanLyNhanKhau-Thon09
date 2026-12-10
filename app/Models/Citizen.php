@@ -304,13 +304,28 @@ final class Citizen extends BaseModel
         if ($meritoriousFilter !== null && $meritoriousFilter !== '') {
             $where[] = $this->meritoriousPolicyCondition('c', $this->boolValue($meritoriousFilter) === 1);
         }
-        $extendedColumns = $this->activeExtendedColumns();
-        foreach (['wounded_soldier', 'sick_soldier'] as $column) {
-            if (!in_array($column, $extendedColumns, true) && $this->boolValue($filters[$column] ?? $filters[$this->camel($column)] ?? null) === 1) {
-                $where[] = '0=1';
+        $policyTypes = ['wounded_soldier' => 'WOUNDED_SOLDIER', 'sick_soldier' => 'SICK_SOLDIER'];
+        foreach ($policyTypes as $column => $type) {
+            $value = $filters[$column] ?? $filters[$this->camel($column)] ?? null;
+            if ($value === null || $value === '') continue;
+            $conditions = [];
+            if ($this->columnExists('citizens', $column)) $conditions[] = "COALESCE(c.$column, 0) = 1";
+            if ($this->tableExists('citizen_policy_records') && $this->tableExists('policy_subject_types')) {
+                $recordTenant = $this->tenantWhere('policy_record', 'citizen_policy_records');
+                $typeTenant = $this->tenantWhere('policy_type', 'policy_subject_types');
+                $conditions[] = "EXISTS (
+                    SELECT 1 FROM citizen_policy_records policy_record
+                    INNER JOIN policy_subject_types policy_type ON policy_type.id = policy_record.policy_type_id
+                    WHERE policy_record.citizen_id = c.id AND policy_type.code = '$type'
+                      AND policy_record.status = 'ACTIVE'
+                      AND policy_record.deleted_at IS NULL AND policy_type.deleted_at IS NULL
+                      AND $recordTenant AND $typeTenant
+                )";
             }
+            $condition = $conditions ? '(' . implode(' OR ', $conditions) . ')' : '0=1';
+            $where[] = $this->boolValue($value) ? $condition : 'NOT (' . $condition . ')';
         }
-        foreach ($extendedColumns as $column) {
+        foreach (array_diff($this->activeExtendedColumns(), array_keys($policyTypes)) as $column) {
             $value = $filters[$column] ?? $filters[$this->camel($column)] ?? null;
             if ($value !== null && $value !== '') {
                 if ($column === 'pupil') {
