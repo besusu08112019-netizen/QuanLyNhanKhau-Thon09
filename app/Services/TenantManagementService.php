@@ -229,7 +229,7 @@ final class TenantManagementService
             }
             $data['status'] = $status;
         } elseif ($creating) {
-            $data['status'] = 'READY';
+            $data['status'] = 'CREATING';
         }
 
         return $data;

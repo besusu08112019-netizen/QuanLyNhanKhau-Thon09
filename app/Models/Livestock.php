@@ -102,7 +102,7 @@ final class Livestock extends BaseModel
     public function findByHousehold(int $householdId): array
     {
         $this->ensureSchema();
-        $rows = $this->fetchAll($this->facilitySql('WHERE lf.household_id=:household_id AND lf.status <> "DELETED" AND '.$this->tenantWhere('lf','livestock_facilities'), '') . ' ORDER BY lf.facility_type DESC, lf.id DESC', $this->withTenant(['household_id'=>$householdId]));
+        $rows = $this->fetchAll($this->facilitySql('WHERE lf.owner_type="LOCAL" AND lf.household_id=:household_id AND lf.status <> "DELETED" AND '.$this->tenantWhere('lf','livestock_facilities'), '') . ' ORDER BY lf.facility_type DESC, lf.id DESC', $this->withTenant(['household_id'=>$householdId]));
         return array_map(fn($r)=>$this->normalizeFacility($r), $rows);
     }
     public function searchHouseholds(string $query, int $limit = 10): array
@@ -123,11 +123,11 @@ final class Livestock extends BaseModel
         if ($id && !$this->facilityExists($id)) throw new RuntimeException('Khong tim thay co so chan nuoi');
         if ($id) {
             $facility['id'] = $id;
-            $this->execute('UPDATE livestock_facilities SET household_id=:household_id, owner_name=:owner_name, facility_name=:facility_name, facility_type=:facility_type, location=:location, area_code=:area_code, farming_area_m2=:farming_area_m2, status=:status, note=:note, updated_by=:user WHERE id=:id AND '.$this->tenantWhere('livestock_facilities'), $this->withTenant($facility));
+            $this->execute('UPDATE livestock_facilities SET owner_type=:owner_type, owner_phone=:owner_phone, household_id=:household_id, external_owner_name=:external_owner_name, external_owner_contact=:external_owner_contact, external_owner_address=:external_owner_address, owner_name=:owner_name, facility_name=:facility_name, facility_type=:facility_type, location=:location, area_code=:area_code, farming_area_m2=:farming_area_m2, status=:status, note=:note, updated_by=:user WHERE id=:id AND '.$this->tenantWhere('livestock_facilities'), $this->withTenant($facility));
             $this->replaceGroups($id, $facility['household_id'], $groups, $userId);
             return $this->find($id);
         }
-        $columns = ['household_id','owner_name','facility_name','facility_type','location','area_code','farming_area_m2','status','note','created_by','updated_by'];
+        $columns = ['owner_type','owner_phone','household_id','external_owner_name','external_owner_contact','external_owner_address','owner_name','facility_name','facility_type','location','area_code','farming_area_m2','status','note','created_by','updated_by'];
         $insert = $facility + ['created_by'=>$userId,'updated_by'=>$userId];
         unset($insert['user']);
         $this->addTenantInsert('livestock_facilities', $columns, $insert);
@@ -148,8 +148,8 @@ final class Livestock extends BaseModel
     {
         $this->ensureSchema();
         [$where,$params] = $this->groupWhere($filters);
-        $row = $this->fetchOne("SELECT COUNT(DISTINCT l.household_id) AS livestock_households, COUNT(DISTINCT lf.id) AS facility_total, COUNT(DISTINCT CASE WHEN lf.facility_type='FARM' THEN lf.id END) AS farm_total, COALESCE(SUM(l.quantity),0) AS livestock_total, COALESCE(SUM(CASE WHEN l.animal_type=" . $this->pigSql() . " THEN l.quantity ELSE 0 END),0) AS pig_total, COALESCE(SUM(CASE WHEN l.animal_group='PIG_SOW' THEN l.quantity ELSE 0 END),0) AS pig_sow_total, COALESCE(SUM(CASE WHEN l.animal_group='PIG_MEAT' THEN l.quantity ELSE 0 END),0) AS pig_meat_total, COALESCE(SUM(CASE WHEN l.animal_group='PIGLET' THEN l.quantity ELSE 0 END),0) AS piglet_total, COALESCE(SUM(CASE WHEN l.animal_group='PIG_BOAR' THEN l.quantity ELSE 0 END),0) AS pig_boar_total, COUNT(DISTINCT CASE WHEN l.animal_type=" . $this->pigSql() . " THEN l.household_id END) AS pig_households, COUNT(DISTINCT CASE WHEN l.animal_type=" . $this->pigSql() . " AND lf.facility_type='FARM' THEN lf.id END) AS pig_farms, COALESCE(SUM(CASE WHEN l.animal_type=" . $this->dogSql() . " THEN l.quantity ELSE 0 END),0) AS dog_total, COUNT(DISTINCT CASE WHEN l.animal_type=" . $this->dogSql() . " THEN l.household_id END) AS dog_households, COALESCE(SUM(CASE WHEN l.animal_type=" . $this->dogSql() . " AND l.vaccinated=1 THEN l.quantity ELSE 0 END),0) AS dog_vaccinated_total, COALESCE(SUM(CASE WHEN l.animal_type=" . $this->dogSql() . " AND l.vaccinated=0 THEN l.quantity ELSE 0 END),0) AS dog_unrecorded_vaccination_total, COUNT(DISTINCT CASE WHEN l.vaccinated=1 THEN l.household_id END) AS vaccinated_households, COUNT(DISTINCT CASE WHEN l.disease_status='INFECTED' THEN l.household_id END) AS disease_households FROM livestock l INNER JOIN livestock_facilities lf ON lf.id=l.facility_id INNER JOIN households h ON h.id=lf.household_id $where", $params) ?: [];
-        return array_map('intval', ['livestock_households'=>$row['livestock_households']??0,'facility_total'=>$row['facility_total']??0,'farm_total'=>$row['farm_total']??0,'livestock_total'=>$row['livestock_total']??0,'pig_total'=>$row['pig_total']??0,'pig_sow_total'=>$row['pig_sow_total']??0,'pig_meat_total'=>$row['pig_meat_total']??0,'piglet_total'=>$row['piglet_total']??0,'pig_boar_total'=>$row['pig_boar_total']??0,'pig_households'=>$row['pig_households']??0,'pig_farms'=>$row['pig_farms']??0,'dog_total'=>$row['dog_total']??0,'dog_households'=>$row['dog_households']??0,'dog_vaccinated_total'=>$row['dog_vaccinated_total']??0,'dog_unrecorded_vaccination_total'=>$row['dog_unrecorded_vaccination_total']??0,'vaccinated_households'=>$row['vaccinated_households']??0,'disease_households'=>$row['disease_households']??0]);
+        $row = $this->fetchOne("SELECT COUNT(DISTINCT CASE WHEN lf.owner_type='LOCAL' THEN l.household_id END) AS livestock_households, COUNT(DISTINCT CASE WHEN lf.owner_type='EXTERNAL' THEN lf.id END) AS external_owner_facilities, COUNT(DISTINCT lf.id) AS facility_total, COUNT(DISTINCT CASE WHEN lf.facility_type='FARM' THEN lf.id END) AS farm_total, COALESCE(SUM(l.quantity),0) AS livestock_total, COALESCE(SUM(CASE WHEN l.animal_type=" . $this->pigSql() . " THEN l.quantity ELSE 0 END),0) AS pig_total, COALESCE(SUM(CASE WHEN l.animal_group='PIG_SOW' THEN l.quantity ELSE 0 END),0) AS pig_sow_total, COALESCE(SUM(CASE WHEN l.animal_group='PIG_MEAT' THEN l.quantity ELSE 0 END),0) AS pig_meat_total, COALESCE(SUM(CASE WHEN l.animal_group='PIGLET' THEN l.quantity ELSE 0 END),0) AS piglet_total, COALESCE(SUM(CASE WHEN l.animal_group='PIG_BOAR' THEN l.quantity ELSE 0 END),0) AS pig_boar_total, COUNT(DISTINCT CASE WHEN l.animal_type=" . $this->pigSql() . " AND lf.owner_type='LOCAL' THEN l.household_id END) AS pig_households, COUNT(DISTINCT CASE WHEN l.animal_type=" . $this->pigSql() . " AND lf.facility_type='FARM' THEN lf.id END) AS pig_farms, COALESCE(SUM(CASE WHEN l.animal_type=" . $this->dogSql() . " THEN l.quantity ELSE 0 END),0) AS dog_total, COUNT(DISTINCT CASE WHEN l.animal_type=" . $this->dogSql() . " AND lf.owner_type='LOCAL' THEN l.household_id END) AS dog_households, COALESCE(SUM(CASE WHEN l.animal_type=" . $this->dogSql() . " AND l.vaccinated=1 THEN l.quantity ELSE 0 END),0) AS dog_vaccinated_total, COALESCE(SUM(CASE WHEN l.animal_type=" . $this->dogSql() . " AND l.vaccinated=0 THEN l.quantity ELSE 0 END),0) AS dog_unrecorded_vaccination_total, COUNT(DISTINCT CASE WHEN l.vaccinated=1 AND lf.owner_type='LOCAL' THEN l.household_id END) AS vaccinated_households, COUNT(DISTINCT CASE WHEN l.disease_status='INFECTED' AND lf.owner_type='LOCAL' THEN l.household_id END) AS disease_households FROM livestock l INNER JOIN livestock_facilities lf ON lf.id=l.facility_id LEFT JOIN households h ON h.id=lf.household_id AND ".$this->tenantWhere('h','households')." $where", $params) ?: [];
+        return array_map('intval', ['livestock_households'=>$row['livestock_households']??0,'external_owner_facilities'=>$row['external_owner_facilities']??0,'facility_total'=>$row['facility_total']??0,'farm_total'=>$row['farm_total']??0,'livestock_total'=>$row['livestock_total']??0,'pig_total'=>$row['pig_total']??0,'pig_sow_total'=>$row['pig_sow_total']??0,'pig_meat_total'=>$row['pig_meat_total']??0,'piglet_total'=>$row['piglet_total']??0,'pig_boar_total'=>$row['pig_boar_total']??0,'pig_households'=>$row['pig_households']??0,'pig_farms'=>$row['pig_farms']??0,'dog_total'=>$row['dog_total']??0,'dog_households'=>$row['dog_households']??0,'dog_vaccinated_total'=>$row['dog_vaccinated_total']??0,'dog_unrecorded_vaccination_total'=>$row['dog_unrecorded_vaccination_total']??0,'vaccinated_households'=>$row['vaccinated_households']??0,'disease_households'=>$row['disease_households']??0]);
     }
 
     public function charts(array $filters = []): array
@@ -157,9 +157,9 @@ final class Livestock extends BaseModel
         $this->ensureSchema();
         [$where,$params] = $this->groupWhere($filters);
         return [
-            'types'=>$this->fetchAll("SELECT l.animal_type AS label,COALESCE(SUM(l.quantity),0) AS value FROM livestock l INNER JOIN livestock_facilities lf ON lf.id=l.facility_id INNER JOIN households h ON h.id=lf.household_id $where GROUP BY l.animal_type ORDER BY value DESC,l.animal_type", $params),
-            'groups'=>$this->fetchAll("SELECT COALESCE(NULLIF(l.animal_group,''),'UNCLASSIFIED') AS code,COALESCE(SUM(l.quantity),0) AS value FROM livestock l INNER JOIN livestock_facilities lf ON lf.id=l.facility_id INNER JOIN households h ON h.id=lf.household_id $where GROUP BY code ORDER BY value DESC", $params),
-            'areas'=>$this->fetchAll("SELECT COALESCE(NULLIF(lf.area_code,''),NULLIF(h.area_code,''),'Chua phan khu') AS label,COALESCE(SUM(l.quantity),0) AS value FROM livestock l INNER JOIN livestock_facilities lf ON lf.id=l.facility_id INNER JOIN households h ON h.id=lf.household_id $where GROUP BY label ORDER BY value DESC,label LIMIT 20", $params),
+            'types'=>$this->fetchAll("SELECT l.animal_type AS label,COALESCE(SUM(l.quantity),0) AS value FROM livestock l INNER JOIN livestock_facilities lf ON lf.id=l.facility_id LEFT JOIN households h ON h.id=lf.household_id AND ".$this->tenantWhere('h','households')." $where GROUP BY l.animal_type ORDER BY value DESC,l.animal_type", $params),
+            'groups'=>$this->fetchAll("SELECT COALESCE(NULLIF(l.animal_group,''),'UNCLASSIFIED') AS code,COALESCE(SUM(l.quantity),0) AS value FROM livestock l INNER JOIN livestock_facilities lf ON lf.id=l.facility_id LEFT JOIN households h ON h.id=lf.household_id AND ".$this->tenantWhere('h','households')." $where GROUP BY code ORDER BY value DESC", $params),
+            'areas'=>$this->fetchAll("SELECT COALESCE(NULLIF(lf.area_code,''),NULLIF(h.area_code,''),'Chua phan khu') AS label,COALESCE(SUM(l.quantity),0) AS value FROM livestock l INNER JOIN livestock_facilities lf ON lf.id=l.facility_id LEFT JOIN households h ON h.id=lf.household_id AND ".$this->tenantWhere('h','households')." $where GROUP BY label ORDER BY value DESC,label LIMIT 20", $params),
         ];
     }
 
@@ -167,7 +167,7 @@ final class Livestock extends BaseModel
     {
         $this->ensureSchema();
         [$where,$params] = $this->groupWhere($filters);
-        $rows = $this->fetchAll("SELECT h.id AS household_id,h.household_code,h.head_citizen_name,COUNT(DISTINCT lf.id) AS facility_count,COALESCE(SUM(l.quantity),0) AS livestock_total FROM livestock l INNER JOIN livestock_facilities lf ON lf.id=l.facility_id INNER JOIN households h ON h.id=lf.household_id $where GROUP BY h.id,h.household_code,h.head_citizen_name ORDER BY livestock_total DESC,facility_count DESC LIMIT 10", $params);
+        $rows = $this->fetchAll("SELECT h.id AS household_id,h.household_code,h.head_citizen_name,COUNT(DISTINCT lf.id) AS facility_count,COALESCE(SUM(l.quantity),0) AS livestock_total FROM livestock l INNER JOIN livestock_facilities lf ON lf.id=l.facility_id INNER JOIN households h ON h.id=lf.household_id AND ".$this->tenantWhere('h','households')." $where AND lf.owner_type='LOCAL' GROUP BY h.id,h.household_code,h.head_citizen_name ORDER BY livestock_total DESC,facility_count DESC LIMIT 10", $params);
         return array_map(fn($r)=>['household_id'=>(int)$r['household_id'],'household_code'=>(string)$r['household_code'],'head_citizen_name'=>(string)$r['head_citizen_name'],'facility_count'=>(int)$r['facility_count'],'livestock_total'=>(int)$r['livestock_total']], $rows);
     }
 
@@ -199,7 +199,7 @@ final class Livestock extends BaseModel
     private function facilitySql(string $where, string $having): string
     {
         $detail = "GROUP_CONCAT(CONCAT(l.id, CHAR(31), l.animal_type, CHAR(31), COALESCE(l.animal_group,''), CHAR(31), COALESCE(l.breed,''), CHAR(31), l.quantity, CHAR(31), l.vaccinated, CHAR(31), COALESCE(l.vaccine_date,''), CHAR(31), l.disease_status, CHAR(31), COALESCE(l.barn_area,''), CHAR(31), COALESCE(l.note,'')) ORDER BY l.animal_type,l.animal_group,l.id SEPARATOR 0x1E) AS group_blob";
-        return "SELECT lf.*,h.household_code,h.head_citizen_name,h.phone AS household_phone,h.address AS household_address,h.area_code AS household_area_code,h.latitude,h.longitude,COUNT(l.id) AS group_count,COALESCE(SUM(l.quantity),0) AS total_quantity,COALESCE(SUM(CASE WHEN l.animal_type=" . $this->pigSql() . " THEN l.quantity ELSE 0 END),0) AS pig_total,COALESCE(SUM(CASE WHEN l.animal_group='PIG_SOW' THEN l.quantity ELSE 0 END),0) AS pig_sow_total,COALESCE(SUM(CASE WHEN l.animal_group='PIG_BOAR' THEN l.quantity ELSE 0 END),0) AS pig_boar_total,COALESCE(SUM(CASE WHEN l.animal_group='PIGLET' THEN l.quantity ELSE 0 END),0) AS piglet_total,COALESCE(SUM(CASE WHEN l.animal_group='PIG_MEAT' THEN l.quantity ELSE 0 END),0) AS pig_meat_total,COALESCE(SUM(CASE WHEN l.animal_type=" . $this->dogSql() . " THEN l.quantity ELSE 0 END),0) AS dog_total,COALESCE(SUM(CASE WHEN l.animal_type=" . $this->dogSql() . " AND l.vaccinated=1 THEN l.quantity ELSE 0 END),0) AS dog_vaccinated_total,COALESCE(SUM(CASE WHEN l.animal_type=" . $this->dogSql() . " AND l.vaccinated=0 THEN l.quantity ELSE 0 END),0) AS dog_unrecorded_vaccination_total,GROUP_CONCAT(DISTINCT l.animal_type ORDER BY l.animal_type SEPARATOR ', ') AS animal_types,$detail FROM livestock_facilities lf INNER JOIN households h ON h.id=lf.household_id LEFT JOIN livestock l ON l.facility_id=lf.id AND l.status <> 'DELETED' AND ".$this->tenantWhere('l','livestock')." $where GROUP BY lf.id,lf.village_id,lf.household_id,lf.owner_name,lf.facility_name,lf.facility_type,lf.location,lf.area_code,lf.farming_area_m2,lf.status,lf.note,lf.created_at,lf.updated_at,lf.created_by,lf.updated_by,lf.deleted_at,lf.deleted_by,h.household_code,h.head_citizen_name,h.phone,h.address,h.area_code,h.latitude,h.longitude $having";
+        return "SELECT lf.*,h.household_code,h.head_citizen_name,h.phone AS household_phone,h.address AS household_address,h.area_code AS household_area_code,h.latitude,h.longitude,COUNT(l.id) AS group_count,COALESCE(SUM(l.quantity),0) AS total_quantity,COALESCE(SUM(CASE WHEN l.animal_type=" . $this->pigSql() . " THEN l.quantity ELSE 0 END),0) AS pig_total,COALESCE(SUM(CASE WHEN l.animal_group='PIG_SOW' THEN l.quantity ELSE 0 END),0) AS pig_sow_total,COALESCE(SUM(CASE WHEN l.animal_group='PIG_BOAR' THEN l.quantity ELSE 0 END),0) AS pig_boar_total,COALESCE(SUM(CASE WHEN l.animal_group='PIGLET' THEN l.quantity ELSE 0 END),0) AS piglet_total,COALESCE(SUM(CASE WHEN l.animal_group='PIG_MEAT' THEN l.quantity ELSE 0 END),0) AS pig_meat_total,COALESCE(SUM(CASE WHEN l.animal_type=" . $this->dogSql() . " THEN l.quantity ELSE 0 END),0) AS dog_total,COALESCE(SUM(CASE WHEN l.animal_type=" . $this->dogSql() . " AND l.vaccinated=1 THEN l.quantity ELSE 0 END),0) AS dog_vaccinated_total,COALESCE(SUM(CASE WHEN l.animal_type=" . $this->dogSql() . " AND l.vaccinated=0 THEN l.quantity ELSE 0 END),0) AS dog_unrecorded_vaccination_total,GROUP_CONCAT(DISTINCT l.animal_type ORDER BY l.animal_type SEPARATOR ', ') AS animal_types,$detail FROM livestock_facilities lf LEFT JOIN households h ON h.id=lf.household_id AND ".$this->tenantWhere('h','households')." LEFT JOIN livestock l ON l.facility_id=lf.id AND l.status <> 'DELETED' AND ".$this->tenantWhere('l','livestock')." $where GROUP BY lf.id,lf.village_id,lf.owner_type,lf.household_id,lf.external_owner_name,lf.external_owner_contact,lf.external_owner_address,lf.owner_name,lf.facility_name,lf.facility_type,lf.location,lf.area_code,lf.farming_area_m2,lf.status,lf.note,lf.created_at,lf.updated_at,lf.created_by,lf.updated_by,lf.deleted_at,lf.deleted_by,h.household_code,h.head_citizen_name,h.phone,h.address,h.area_code,h.latitude,h.longitude $having";
     }
 
     private function facilityWhere(array $filters): array
@@ -216,16 +216,18 @@ final class Livestock extends BaseModel
 
     private function facilityBaseWhere(array $filters): array
     {
-        $where = ['lf.status <> "DELETED"',$this->tenantWhere('lf','livestock_facilities'),$this->tenantWhere('h','households'),'h.status NOT IN ("DELETED","ENDED","MERGED","TRANSFERRED_OUT","MOVED_OUT","INACTIVE")'];
+        $where = ['lf.status <> "DELETED"',$this->tenantWhere('lf','livestock_facilities'),"((lf.owner_type='LOCAL' AND h.id IS NOT NULL AND h.status NOT IN ('DELETED','ENDED','MERGED','TRANSFERRED_OUT','MOVED_OUT','INACTIVE')) OR lf.owner_type='EXTERNAL')"];
         $params = $this->withTenant();
         $search = trim((string)($filters['search'] ?? $filters['q'] ?? ''));
-        if ($search !== '') { $params['search']='%'.mb_strtolower($search,'UTF-8').'%'; $where[]='(LOWER(h.household_code) LIKE :search OR LOWER(h.head_citizen_name) LIKE :search OR LOWER(h.address) LIKE :search OR LOWER(lf.owner_name) LIKE :search OR LOWER(lf.facility_name) LIKE :search OR LOWER(lf.location) LIKE :search)'; }
+        if ($search !== '') { $params['search']='%'.mb_strtolower($search,'UTF-8').'%'; $where[]='(LOWER(h.household_code) LIKE :search OR LOWER(h.head_citizen_name) LIKE :search OR LOWER(h.address) LIKE :search OR LOWER(lf.owner_name) LIKE :search OR LOWER(lf.external_owner_name) LIKE :search OR LOWER(lf.external_owner_contact) LIKE :search OR LOWER(lf.facility_name) LIKE :search OR LOWER(lf.location) LIKE :search)'; }
         $facilityType = strtoupper(trim((string)($filters['facility_type'] ?? $filters['facilityType'] ?? '')));
         if ($facilityType !== '') { $where[]='lf.facility_type=:facility_type'; $params['facility_type']=$facilityType; }
         $status = strtoupper(trim((string)($filters['status'] ?? '')));
         if ($status !== '') { $where[]='lf.status=:status'; $params['status']=$status; }
+        $ownerType = strtoupper(trim((string)($filters['owner_type'] ?? $filters['ownerType'] ?? '')));
+        if (in_array($ownerType, ['LOCAL','EXTERNAL'], true)) { $where[]='lf.owner_type=:owner_type'; $params['owner_type']=$ownerType; }
         $householdId = (int)($filters['household_id'] ?? $filters['householdId'] ?? 0);
-        if ($householdId > 0) { $where[]='lf.household_id=:household_id'; $params['household_id']=$householdId; }
+        if ($householdId > 0) { $where[]='lf.owner_type="LOCAL" AND lf.household_id=:household_id'; $params['household_id']=$householdId; }
         $area = trim((string)($filters['area_code'] ?? $filters['areaCode'] ?? ''));
         if ($area !== '') { $where[]='(lf.area_code=:area_code OR ((lf.area_code IS NULL OR lf.area_code="") AND h.area_code=:area_code))'; $params['area_code']=$area; }
         $animalType = trim((string)($filters['animal_type'] ?? $filters['animalType'] ?? ''));
@@ -248,15 +250,25 @@ final class Livestock extends BaseModel
 
     private function facilityParams(array $data, int $userId): array
     {
+        $ownerType = strtoupper(trim((string)($data['owner_type'] ?? $data['ownerType'] ?? 'LOCAL')));
+        if (!in_array($ownerType, ['LOCAL','EXTERNAL'], true)) $ownerType = 'LOCAL';
         $householdId = (int)($data['household_id'] ?? $data['householdId'] ?? 0);
-        if ($householdId <= 0) throw new RuntimeException('Ho gia dinh la bat buoc');
-        $household = $this->fetchOne('SELECT id,head_citizen_name,address,area_code FROM households h WHERE h.id=:id AND '.$this->tenantWhere('h','households').' AND h.status NOT IN ("DELETED","ENDED","MERGED","TRANSFERRED_OUT","MOVED_OUT","INACTIVE")', $this->withTenant(['id'=>$householdId]));
-        if (!$household) throw new RuntimeException('Khong tim thay ho gia dinh');
+        $household = null;
+        if ($ownerType === 'LOCAL') {
+            if ($householdId <= 0) throw new RuntimeException('Ho gia dinh la bat buoc');
+            $household = $this->fetchOne('SELECT id,head_citizen_name,address,area_code FROM households h WHERE h.id=:id AND '.$this->tenantWhere('h','households').' AND h.status NOT IN ("DELETED","ENDED","MERGED","TRANSFERRED_OUT","MOVED_OUT","INACTIVE")', $this->withTenant(['id'=>$householdId]));
+            if (!$household) throw new RuntimeException('Khong tim thay ho gia dinh');
+        } else {
+            $householdId = 0;
+        }
+        $externalName = trim((string)($data['external_owner_name'] ?? $data['externalOwnerName'] ?? $data['owner_name'] ?? $data['ownerName'] ?? ''));
+        if ($ownerType === 'EXTERNAL' && $externalName === '') throw new RuntimeException('Ten chu the ben ngoai la bat buoc');
         $type = strtoupper(trim((string)($data['facility_type'] ?? $data['facilityType'] ?? 'HOUSEHOLD')));
         if (!isset(self::FACILITY_TYPES[$type])) $type='HOUSEHOLD';
         $status = strtoupper(trim((string)($data['status'] ?? 'ACTIVE')));
         if (!isset(self::STATUS_LABELS[$status]) || $status === 'DELETED') $status='ACTIVE';
-        return ['household_id'=>$householdId,'owner_name'=>trim((string)($data['owner_name'] ?? $data['ownerName'] ?? $household['head_citizen_name'] ?? '')) ?: null,'facility_name'=>trim((string)($data['facility_name'] ?? $data['facilityName'] ?? '')) ?: null,'facility_type'=>$type,'location'=>trim((string)($data['location'] ?? $data['address'] ?? $household['address'] ?? '')) ?: null,'area_code'=>trim((string)($data['area_code'] ?? $data['areaCode'] ?? $household['area_code'] ?? '')) ?: null,'farming_area_m2'=>$this->nullableDecimal($data['farming_area_m2'] ?? $data['farmingAreaM2'] ?? null),'status'=>$status,'note'=>trim((string)($data['facility_note'] ?? $data['facilityNote'] ?? $data['note'] ?? '')) ?: null,'user'=>$userId];
+        $externalPhone = trim((string)($data['owner_phone'] ?? $data['ownerPhone'] ?? $data['external_owner_contact'] ?? $data['externalOwnerContact'] ?? $data['phone'] ?? '')) ?: null;
+        return ['owner_type'=>$ownerType,'owner_phone'=>$ownerType === 'EXTERNAL' ? $externalPhone : null,'household_id'=>$ownerType === 'LOCAL' ? $householdId : null,'external_owner_name'=>$ownerType === 'EXTERNAL' ? $externalName : null,'external_owner_contact'=>$ownerType === 'EXTERNAL' ? $externalPhone : null,'external_owner_address'=>$ownerType === 'EXTERNAL' ? (trim((string)($data['external_owner_address'] ?? $data['externalOwnerAddress'] ?? $data['address'] ?? '')) ?: null) : null,'owner_name'=>trim((string)($data['owner_name'] ?? $data['ownerName'] ?? $externalName ?: ($household['head_citizen_name'] ?? ''))) ?: null,'facility_name'=>trim((string)($data['facility_name'] ?? $data['facilityName'] ?? '')) ?: null,'facility_type'=>$type,'location'=>trim((string)($data['location'] ?? $data['address'] ?? ($household['address'] ?? ''))) ?: null,'area_code'=>trim((string)($data['area_code'] ?? $data['areaCode'] ?? ($household['area_code'] ?? ''))) ?: null,'farming_area_m2'=>$this->nullableDecimal($data['farming_area_m2'] ?? $data['farmingAreaM2'] ?? null),'status'=>$status,'note'=>trim((string)($data['facility_note'] ?? $data['facilityNote'] ?? $data['note'] ?? '')) ?: null,'user'=>$userId];
     }
 
     private function groupParamsList(array $data, ?int $facilityId = null): array
@@ -287,7 +299,7 @@ final class Livestock extends BaseModel
         if (!$out) throw new RuntimeException('Can nhap it nhat mot nhom vat nuoi');
         return $out;
     }
-    private function replaceGroups(int $facilityId, int $householdId, array $groups, int $userId): void
+    private function replaceGroups(int $facilityId, ?int $householdId, array $groups, int $userId): void
     {
         $this->execute('UPDATE livestock SET status="DELETED", deleted_at=NOW(), deleted_by=:user, updated_by=:user WHERE facility_id=:facility_id AND '.$this->tenantWhere('livestock'), $this->withTenant(['facility_id'=>$facilityId,'user'=>$userId]));
         foreach ($groups as $group) {
@@ -307,7 +319,7 @@ final class Livestock extends BaseModel
     private function normalizeFacility(array $row): array
     {
         $groups = $this->parseGroupBlob((string)($row['group_blob'] ?? ''));
-        return ['id'=>(int)$row['id'],'facility_id'=>(int)$row['id'],'household_id'=>(int)$row['household_id'],'household_code'=>(string)($row['household_code'] ?? ''),'head_citizen_name'=>(string)($row['head_citizen_name'] ?? ''),'owner_name'=>(string)($row['owner_name'] ?? $row['head_citizen_name'] ?? ''),'facility_name'=>(string)($row['facility_name'] ?? ''),'facility_type'=>(string)($row['facility_type'] ?? 'HOUSEHOLD'),'facility_type_label'=>self::FACILITY_TYPES[$row['facility_type'] ?? 'HOUSEHOLD'] ?? "H\u{1ED9} ch\u{0103}n nu\u{00F4}i",'location'=>(string)($row['location'] ?? $row['household_address'] ?? ''),'address'=>(string)($row['household_address'] ?? ''),'phone'=>(string)($row['household_phone'] ?? ''),'area_code'=>(string)($row['area_code'] ?: ($row['household_area_code'] ?? '')),'farming_area_m2'=>$row['farming_area_m2']!==null&&$row['farming_area_m2']!==''?(float)$row['farming_area_m2']:null,'animal_types'=>array_values(array_unique(array_map(fn($g)=>$g['animal_type'],$groups))),'animal_summary'=>$this->animalSummary($groups),'group_summary'=>implode('; ',array_map(fn($g)=>$g['group_label'].': '.$g['quantity'],$groups)),'group_count'=>(int)($row['group_count'] ?? count($groups)),'total_quantity'=>(int)($row['total_quantity'] ?? array_sum(array_column($groups,'quantity'))),'quantity'=>(int)($row['total_quantity'] ?? 0),'pig_total'=>(int)($row['pig_total'] ?? 0),'pig_sow_total'=>(int)($row['pig_sow_total'] ?? 0),'pig_boar_total'=>(int)($row['pig_boar_total'] ?? 0),'piglet_total'=>(int)($row['piglet_total'] ?? 0),'pig_meat_total'=>(int)($row['pig_meat_total'] ?? 0),'dog_total'=>(int)($row['dog_total'] ?? 0),'dog_vaccinated_total'=>(int)($row['dog_vaccinated_total'] ?? 0),'dog_unrecorded_vaccination_total'=>(int)($row['dog_unrecorded_vaccination_total'] ?? 0),'status'=>(string)($row['status'] ?? 'ACTIVE'),'status_label'=>self::STATUS_LABELS[$row['status'] ?? 'ACTIVE'] ?? "\u{0110}ang ho\u{1EA1}t \u{0111}\u{1ED9}ng",'note'=>(string)($row['note'] ?? ''),'latitude'=>$row['latitude']!==null&&$row['latitude']!==''?(float)$row['latitude']:null,'longitude'=>$row['longitude']!==null&&$row['longitude']!==''?(float)$row['longitude']:null,'created_at'=>$row['created_at'] ?? null,'updated_at'=>$row['updated_at'] ?? null,'groups'=>$groups];
+        return ['id'=>(int)$row['id'],'facility_id'=>(int)$row['id'],'owner_type'=>(string)($row['owner_type'] ?? 'LOCAL'),'is_external_owner'=>(string)($row['owner_type'] ?? 'LOCAL') === 'EXTERNAL','owner_phone'=>(string)($row['owner_phone'] ?? $row['external_owner_contact'] ?? ''),'household_id'=>$row['household_id'] !== null ? (int)$row['household_id'] : null,'household_code'=>(string)($row['household_code'] ?? ''),'head_citizen_name'=>(string)($row['head_citizen_name'] ?? ''),'external_owner_name'=>(string)($row['external_owner_name'] ?? ''),'external_owner_contact'=>(string)($row['external_owner_contact'] ?? $row['owner_phone'] ?? ''),'external_owner_address'=>(string)($row['external_owner_address'] ?? ''),'owner_name'=>(string)($row['owner_name'] ?? $row['external_owner_name'] ?? $row['head_citizen_name'] ?? ''),'facility_name'=>(string)($row['facility_name'] ?? ''),'facility_type'=>(string)($row['facility_type'] ?? 'HOUSEHOLD'),'facility_type_label'=>self::FACILITY_TYPES[$row['facility_type'] ?? 'HOUSEHOLD'] ?? "H\u{1ED9} ch\u{0103}n nu\u{00F4}i",'location'=>(string)($row['location'] ?? $row['external_owner_address'] ?? $row['household_address'] ?? ''),'address'=>(string)($row['external_owner_address'] ?? $row['household_address'] ?? ''),'phone'=>(string)($row['owner_phone'] ?? $row['external_owner_contact'] ?? $row['household_phone'] ?? ''),'area_code'=>(string)($row['area_code'] ?: ($row['household_area_code'] ?? '')),'farming_area_m2'=>$row['farming_area_m2']!==null&&$row['farming_area_m2']!==''?(float)$row['farming_area_m2']:null,'animal_types'=>array_values(array_unique(array_map(fn($g)=>$g['animal_type'],$groups))),'animal_summary'=>$this->animalSummary($groups),'group_summary'=>implode('; ',array_map(fn($g)=>$g['group_label'].': '.$g['quantity'],$groups)),'group_count'=>(int)($row['group_count'] ?? count($groups)),'total_quantity'=>(int)($row['total_quantity'] ?? array_sum(array_column($groups,'quantity'))),'quantity'=>(int)($row['total_quantity'] ?? 0),'pig_total'=>(int)($row['pig_total'] ?? 0),'pig_sow_total'=>(int)($row['pig_sow_total'] ?? 0),'pig_boar_total'=>(int)($row['pig_boar_total'] ?? 0),'piglet_total'=>(int)($row['piglet_total'] ?? 0),'pig_meat_total'=>(int)($row['pig_meat_total'] ?? 0),'dog_total'=>(int)($row['dog_total'] ?? 0),'dog_vaccinated_total'=>(int)($row['dog_vaccinated_total'] ?? 0),'dog_unrecorded_vaccination_total'=>(int)($row['dog_unrecorded_vaccination_total'] ?? 0),'status'=>(string)($row['status'] ?? 'ACTIVE'),'status_label'=>self::STATUS_LABELS[$row['status'] ?? 'ACTIVE'] ?? "\u{0110}ang ho\u{1EA1}t \u{0111}\u{1ED9}ng",'note'=>(string)($row['note'] ?? ''),'latitude'=>$row['latitude']!==null&&$row['latitude']!==''?(float)$row['latitude']:null,'longitude'=>$row['longitude']!==null&&$row['longitude']!==''?(float)$row['longitude']:null,'created_at'=>$row['created_at'] ?? null,'updated_at'=>$row['updated_at'] ?? null,'groups'=>$groups];
     }
 
     private function parseGroupBlob(string $blob): array
@@ -358,7 +370,12 @@ final class Livestock extends BaseModel
             'livestock_facilities' => [
                 'id' => 'bigint(20) unsigned|NO|NULL|auto_increment',
                 'village_id' => 'bigint(20) unsigned|YES|NULL|',
-                'household_id' => 'bigint(20) unsigned|NO|NULL|',
+                'owner_type' => "enum('local','external')|NO|LOCAL|",
+                'owner_phone' => 'varchar(120)|YES|NULL|',
+                'household_id' => 'bigint(20) unsigned|YES|NULL|',
+                'external_owner_name' => 'varchar(180)|YES|NULL|',
+                'external_owner_contact' => 'varchar(120)|YES|NULL|',
+                'external_owner_address' => 'varchar(255)|YES|NULL|',
                 'owner_name' => 'varchar(160)|YES|NULL|',
                 'facility_name' => 'varchar(180)|YES|NULL|',
                 'facility_type' => "enum('household','small_farm','farm')|NO|HOUSEHOLD|",
@@ -378,7 +395,7 @@ final class Livestock extends BaseModel
                 'id' => 'bigint(20) unsigned|NO|NULL|auto_increment',
                 'village_id' => 'bigint(20) unsigned|NO|1|',
                 'facility_id' => 'bigint(20) unsigned|YES|NULL|',
-                'household_id' => 'bigint(20) unsigned|NO|NULL|',
+                'household_id' => 'bigint(20) unsigned|YES|NULL|',
                 'animal_type' => 'varchar(80)|NO|NULL|',
                 'animal_group' => 'varchar(80)|YES|NULL|',
                 'breed' => 'varchar(120)|YES|NULL|',
@@ -405,6 +422,7 @@ final class Livestock extends BaseModel
         return [
             'livestock_facilities' => [
                 'idx_livestock_facility_village' => ['village_id'],
+                'idx_livestock_facility_owner_type' => ['owner_type'],
                 'idx_livestock_facility_household' => ['household_id'],
                 'idx_livestock_facility_type' => ['facility_type'],
                 'idx_livestock_facility_status' => ['status'],

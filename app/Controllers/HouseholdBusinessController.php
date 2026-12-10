@@ -35,6 +35,7 @@ final class HouseholdBusinessController extends BaseController
             'license' => $this->query('license', ''),
             'tax' => $this->query('tax', ''),
             'located' => $this->query('located', ''),
+            'owner_type' => $this->query('owner_type', $this->query('ownerType', '')),
             'sort' => $this->query('sort', 'household_code'),
             'direction' => $this->query('direction', 'ASC'),
         ]));
@@ -57,7 +58,7 @@ final class HouseholdBusinessController extends BaseController
     {
         $this->requirePermission('household_business', 'read');
         $row = $this->businesses->find((int) $id);
-        if (!$row) $this->fail('Không tìm thấy thông tin hộ sản xuất/kinh doanh', 404);
+        if (!$row) $this->fail('Khong tim thay thong tin ho san xuat/kinh doanh', 404);
         $row['members'] = $this->businesses->members((int) $row['household_id']);
         $row['files'] = $this->businesses->files((int) $row['id']);
         $this->ok($row);
@@ -76,7 +77,10 @@ final class HouseholdBusinessController extends BaseController
     {
         $user = $this->requirePermission('household_business', 'create');
         $input = (array) $this->input();
-        $this->requireInputFields($input, ['household_id' => 'Hộ gia đình', 'business_type' => 'Loại hình']);
+        $ownerType = strtoupper(trim((string) ($input['owner_type'] ?? $input['ownerType'] ?? 'LOCAL')));
+        $required = ['business_type' => 'Loại hình'];
+        if ($ownerType !== 'EXTERNAL') $required['household_id'] = 'Hộ gia đình';
+        $this->requireInputFields($input, $required);
         $row = $this->businesses->upsert($input, (int) $user['id']);
         $action = $this->auditAction($row['business_type']);
         $this->audit($user, 'household_business', 'create', $action, $row['id'], ['before' => null, 'after' => $row]);
@@ -201,6 +205,7 @@ final class HouseholdBusinessController extends BaseController
             'license' => $this->query('license', ''),
             'tax' => $this->query('tax', ''),
             'located' => $this->query('located', ''),
+            'owner_type' => $this->query('owner_type', $this->query('ownerType', '')),
         ];
         $this->ok(['metrics' => $this->businesses->dashboard($filters), 'charts' => $this->businesses->charts($filters)]);
     }

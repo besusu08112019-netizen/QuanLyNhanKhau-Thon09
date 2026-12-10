@@ -67,7 +67,7 @@
     const main = document.querySelector('.main-area');
     if (!main || document.querySelector('#movementsScreen')) return;
     main.insertAdjacentHTML('beforeend', `
-      <section id="temporaryResidenceScreen" class="screen"><div class="admin-heading"><div><h3>Tạm trú</h3><p>Danh sách nhân khẩu có trạng thái cư trú tạm trú.</p></div></div><div id="temporaryResidenceRows" class="content-card table-responsive"></div></section>
+      <section id="temporaryResidenceScreen" class="screen"><div class="admin-heading"><div><h3>Tạm trú</h3><p>Danh sách nhân khẩu có trạng thái cư trú tạm trú.</p></div><button id="temporaryHouseholdRegister" class="btn btn-primary" type="button" data-platform-action="admin.temporary.register">+ Tạm trú cả hộ</button></div><div class="btn-group mb-3" role="group" aria-label="Chế độ xem tạm trú"><button id="temporaryByCitizen" class="btn btn-primary" type="button" data-platform-action="admin.temporary.view" data-view="citizen">Theo nhân khẩu</button><button id="temporaryByHousehold" class="btn btn-outline-primary" type="button" data-platform-action="admin.temporary.view" data-view="household">Theo hộ</button></div><div id="temporaryResidenceRows" class="content-card table-responsive"></div></section>
       <section id="temporaryAbsenceScreen" class="screen"><div class="admin-heading"><div><h3>Tạm vắng</h3></div></div><div id="temporaryAbsenceRows" class="content-card table-responsive"></div></section>
       <section id="movementsScreen" class="screen"><div class="toolbar"><input id="movementSearch" class="form-control" placeholder="Tìm nhân khẩu, CCCD, mã hộ, lý do"><select id="movementType" class="form-select w-auto"><option value="">Tất cả biến động</option><option value="BIRTH">Sinh</option><option value="DEATH">Tử</option><option value="MOVE_IN">Chuyển đến</option><option value="MOVE_OUT">Chuyển đi</option><option value="TEMPORARY_RESIDENCE">Tạm trú</option><option value="TEMPORARY_ABSENCE">Tạm vắng</option></select><button id="movementAddBtn" class="btn btn-primary" data-platform-action="admin.movement.add"><i class="fa-solid fa-plus"></i> Thêm biến động</button></div><div class="content-card table-responsive"><table class="table table-hover data-table mb-0"><thead><tr><th>Ngày</th><th>Loại</th><th>Nhân khẩu</th><th>CCCD</th><th>Mã hộ</th><th>Lý do</th><th></th></tr></thead><tbody id="movementRows"></tbody></table></div><div id="movementPager" class="pager"></div></section>
       <section id="exportExcelScreen" class="screen"><div class="admin-heading"><div><h3>Export Excel</h3><p>Xuất dữ liệu báo cáo, hộ dân và nhân khẩu ra Excel.</p></div></div><div class="content-card action-grid"><button class="btn btn-success" data-platform-action="admin.report.export" data-report-type="summary"><i class="fa-solid fa-file-excel"></i> Báo cáo tổng hợp</button><button class="btn btn-success" data-platform-action="admin.report.export" data-report-type="household"><i class="fa-solid fa-file-excel"></i> Danh sách hộ dân</button><button class="btn btn-success" data-platform-action="admin.report.export" data-report-type="population"><i class="fa-solid fa-file-excel"></i> Danh sách nhân khẩu</button></div></section>
@@ -77,7 +77,7 @@
 
       <section id="appearanceScreen" class="screen"><form id="appearanceForm" class="content-card"><div class="admin-heading"><div><h3>Cấu hình giao diện</h3><p>Quản lý logo, ảnh nền, nội dung giới thiệu và thông tin hiển thị trên trang đăng nhập.</p></div><button class="btn btn-primary" type="submit"><i class="fa-solid fa-floppy-disk"></i> Lưu cấu hình</button></div><div class="row g-4"><div class="col-lg-4"><h4 class="section-title">Logo</h4><div id="appearanceLogoPreview" class="appearance-media-preview mb-2"><span class="text-muted">Logo mặc định</span></div><input name="logoUrl" class="form-control mb-2" placeholder="Logo URL"><input id="appearanceLogoFile" type="file" class="form-control mb-2" accept=".png,.jpg,.jpeg,.svg,.webp,image/png,image/jpeg,image/svg+xml,image/webp"><div class="d-flex gap-2 flex-wrap"><button class="btn btn-outline-primary btn-sm" type="button" data-platform-action="admin.appearance.upload" data-appearance-upload="logo">Tải logo</button><button class="btn btn-outline-danger btn-sm" type="button" data-platform-action="admin.appearance.clear" data-appearance-field="logoUrl">Xóa logo</button><button class="btn btn-outline-secondary btn-sm" type="button" data-platform-action="admin.appearance.default" data-appearance-field="logoUrl">Mặc định</button></div></div><div class="col-lg-8"><h4 class="section-title">Ảnh nền</h4><div id="appearanceBackgroundPreview" class="appearance-background-list mb-2"></div><input name="backgroundImages" class="form-control mb-2" placeholder="URL ảnh nền"><input id="appearanceBackgroundFiles" type="file" class="form-control mb-2" accept=".png,.jpg,.jpeg,.svg,.webp,image/png,image/jpeg,image/svg+xml,image/webp"><div class="row g-2"><div class="col-sm-4"><label class="form-label">Thời gian chuyển ảnh (ms)</label><input name="backgroundInterval" type="number" min="2500" step="500" class="form-control" value="6000"></div><div class="col-sm-8 d-flex align-items-end gap-2 flex-wrap"><button class="btn btn-outline-primary btn-sm" type="button" data-platform-action="admin.appearance.upload" data-appearance-upload="background">Tải ảnh nền</button><button class="btn btn-outline-danger btn-sm" type="button" data-platform-action="admin.appearance.clear" data-appearance-field="backgroundImages">Xóa ảnh nền</button><button class="btn btn-outline-secondary btn-sm" type="button" data-platform-action="admin.appearance.default" data-appearance-field="backgroundImages">Dùng mặc định</button></div></div></div><div class="col-12"><h4 class="section-title">Thông tin hệ thống</h4><div class="row g-3"><div class="col-md-4"><label class="form-label">Tên hệ thống</label><input name="systemName" class="form-control"></div><div class="col-md-4"><label class="form-label">Tên thôn</label><input name="hamletName" class="form-control"></div><div class="col-md-4"><label class="form-label">Tên xã</label><input name="communeName" class="form-control"></div><div class="col-md-8"><label class="form-label">Khẩu hiệu</label><input name="slogan" class="form-control"></div><div class="col-md-4"><label class="form-label">Phiên bản phần mềm</label><input name="softwareVersion" class="form-control"></div><div class="col-md-6"><label class="form-label">Địa chỉ</label><input name="address" class="form-control"></div><div class="col-md-3"><label class="form-label">Điện thoại</label><input name="phone" class="form-control"></div><div class="col-md-3"><label class="form-label">Email</label><input name="email" type="email" class="form-control"></div><div class="col-md-6"><label class="form-label">Website</label><input name="website" class="form-control"></div><div class="col-md-6"><label class="form-label">Copyright</label><input name="copyright" class="form-control"></div></div></div><div class="col-12"><h4 class="section-title">Giới thiệu</h4><div class="row g-3"><div class="col-md-6"><label class="form-label">Tiêu đề giới thiệu</label><input name="introTitle" class="form-control"></div><div class="col-md-6"><label class="form-label">Tiêu đề lịch sử</label><input name="historyTitle" class="form-control"></div><div class="col-12"><label class="form-label">Ảnh minh họa</label><div id="appearanceIntroPreview" class="appearance-media-preview mb-2"><span class="text-muted">Chưa chọn ảnh</span></div><input name="introImageUrl" class="form-control mb-2" placeholder="URL ảnh minh họa"><input id="appearanceIntroFile" type="file" class="form-control mb-2" accept=".png,.jpg,.jpeg,.svg,.webp,image/png,image/jpeg,image/svg+xml,image/webp"><div class="d-flex gap-2 flex-wrap"><button class="btn btn-outline-primary btn-sm" type="button" data-platform-action="admin.appearance.upload" data-appearance-upload="intro">Tải ảnh minh họa</button><button class="btn btn-outline-danger btn-sm" type="button" data-platform-action="admin.appearance.clear" data-appearance-field="introImageUrl">Xóa ảnh</button></div></div><div class="col-12"><label class="form-label">Lịch sử hình thành</label><div class="rich-toolbar"><button class="btn btn-light btn-sm" type="button" data-platform-action="admin.rich.command" data-rich-command="bold"><i class="fa-solid fa-bold"></i></button><button class="btn btn-light btn-sm" type="button" data-platform-action="admin.rich.command" data-rich-command="italic"><i class="fa-solid fa-italic"></i></button><button class="btn btn-light btn-sm" type="button" data-platform-action="admin.rich.command" data-rich-command="insertUnorderedList"><i class="fa-solid fa-list-ul"></i></button></div><div id="hamletHistoryEditor" class="rich-editor" contenteditable="true" data-rich-target="hamletHistory"></div><textarea name="hamletHistory" class="d-none"></textarea></div><div class="col-12"><label class="form-label">Nội dung giới thiệu bổ sung</label><div id="introductionEditor" class="rich-editor" contenteditable="true" data-rich-target="introduction"></div><textarea name="introduction" class="d-none"></textarea></div></div></div></div></form></section>
       <section id="restoreScreen" class="screen"><form id="restoreForm" class="content-card"><label class="form-label">Chọn file SQL cần khôi phục</label><input name="file" type="file" class="form-control mb-3" accept=".sql"><label class="form-label">Hoặc dán nội dung SQL</label><textarea name="sql" class="form-control font-monospace" rows="14"></textarea><div class="text-end mt-3"><button class="btn btn-danger" type="submit"><i class="fa-solid fa-rotate-left"></i> Khôi phục dữ liệu</button></div></form></section>
-      <div class="modal fade" id="movementModal" tabindex="-1" aria-hidden="true"><div class="modal-dialog modal-lg"><form id="movementForm" class="modal-content"><div class="modal-header"><h5 class="modal-title">Biến động nhân khẩu</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button></div><div class="modal-body"><input type="hidden" name="id"><input type="hidden" name="citizenId"><div class="row g-3"><div class="col-md-4 position-relative"><label class="form-label" for="movementCitizenSearch">Nh&#226;n kh&#7849;u</label><input id="movementCitizenSearch" class="form-control" autocomplete="off" placeholder="T&#236;m h&#7885; t&#234;n, m&#227; NK, CCCD..." required><div id="movementCitizenSuggestions" class="list-group position-absolute w-100 shadow d-none" style="z-index:1060;max-height:260px;overflow:auto"></div><div id="movementCitizenSelected" class="form-text"></div></div><div class="col-md-4"><label class="form-label">Loại biến động</label><select name="type" class="form-select"><option value="BIRTH">Sinh</option><option value="DEATH">Tử</option><option value="MOVE_IN">Chuyển đến</option><option value="MOVE_OUT">Chuyển đi</option><option value="TEMPORARY_RESIDENCE">Tạm trú</option><option value="TEMPORARY_ABSENCE">Tạm vắng</option><option value="OTHER">Khác</option></select></div><div class="col-md-4"><label class="form-label">Ngày hiệu lực</label><input name="effectiveDate" type="date" class="form-control" required></div><div class="col-md-6"><label class="form-label">Từ địa chỉ</label><input name="fromAddress" class="form-control"></div><div class="col-md-6"><label class="form-label">Đến địa chỉ</label><input name="toAddress" class="form-control"></div><div class="col-md-6"><label class="form-label">Số giấy tờ</label><input name="documentNumber" class="form-control"></div><div class="col-md-6"><label class="form-label">Lý do</label><input name="reason" class="form-control"></div><div class="col-12"><label class="form-label">Ghi chú</label><textarea name="note" class="form-control" rows="2"></textarea></div></div></div><div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Hủy</button><button class="btn btn-primary" type="submit">Lưu</button></div></form></div></div>`);
+      <div class="modal fade" id="movementModal" tabindex="-1" aria-hidden="true"><div class="modal-dialog modal-lg"><form id="movementForm" class="modal-content"><div class="modal-header"><h5 class="modal-title">Biến động nhân khẩu</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button></div><div class="modal-body"><input type="hidden" name="id"><input type="hidden" name="citizenId"><div class="row g-3"><div class="col-md-4 position-relative"><label class="form-label" for="movementCitizenSearch">Nh&#226;n kh&#7849;u</label><input id="movementCitizenSearch" class="form-control" autocomplete="off" placeholder="T&#236;m h&#7885; t&#234;n, m&#227; NK, CCCD..." required><div id="movementCitizenSuggestions" class="list-group position-absolute w-100 shadow d-none" style="z-index:1060;max-height:260px;overflow:auto"></div><div id="movementCitizenSelected" class="form-text"></div></div><div class="col-md-4"><label class="form-label">Loại biến động</label><select name="type" class="form-select"><option value="BIRTH">Sinh</option><option value="DEATH">Tử</option><option value="MOVE_IN">Chuyển đến</option><option value="MOVE_OUT">Chuyển đi</option><option value="TEMPORARY_RESIDENCE">Tạm trú</option><option value="TEMPORARY_ABSENCE">Tạm vắng</option><option value="OTHER">Khác</option></select></div><div class="col-md-4"><label class="form-label">Ngày hiệu lực</label><input name="effectiveDate" type="text" inputmode="numeric" placeholder="dd/mm/yyyy" data-vn-date="1" class="form-control" required></div><div class="col-md-6"><label class="form-label">Từ địa chỉ</label><input name="fromAddress" class="form-control"></div><div class="col-md-6"><label class="form-label">Đến địa chỉ</label><input name="toAddress" class="form-control"></div><div class="col-md-6"><label class="form-label">Số giấy tờ</label><input name="documentNumber" class="form-control"></div><div class="col-md-6"><label class="form-label">Lý do</label><input name="reason" class="form-control"></div><div class="col-12"><label class="form-label">Ghi chú</label><textarea name="note" class="form-control" rows="2"></textarea></div></div></div><div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Hủy</button><button class="btn btn-primary" type="submit">Lưu</button></div></form></div></div>`);
     App.movements = { page: 1, pageSize: 20, search: '', type: '' };
     registerModal('movementModal');
     registerMovementPlatformActions();
@@ -85,6 +85,7 @@
     document.querySelector('#movementType').addEventListener('change', () => { App.movements.type = document.querySelector('#movementType').value; App.movements.page = 1; loadMovements(); });
     document.querySelector('#movementForm').addEventListener('submit', saveMovement);
     bindMovementCitizenPicker();
+    bindTemporaryHouseholdUi();
     document.querySelector('#settingsForm').addEventListener('submit', saveSettings);
     document.querySelector('#appearanceForm').addEventListener('submit', saveAppearanceSettings);
     bindAppearanceControls();
@@ -103,7 +104,7 @@
       }
       return;
     }
-    if (screen === 'temporaryResidence') loadPresenceList('TEMPORARY', '#temporaryResidenceRows');
+    if (screen === 'temporaryResidence') loadTemporaryResidenceView();
     if (screen === 'temporaryAbsence') loadPresenceList('AWAY', '#temporaryAbsenceRows');
     if (screen === 'movements') loadMovements();
     if (screen === 'permissions') loadPermissions();
@@ -111,7 +112,7 @@
     if (screen === 'appearance') loadAppearanceSettings();
   }
 
-  window.loadTemporaryResidence = () => loadPresenceList('TEMPORARY', '#temporaryResidenceRows');
+  window.loadTemporaryResidence = () => loadTemporaryResidenceView();
   window.loadTemporaryAbsence = () => loadPresenceList('AWAY', '#temporaryAbsenceRows');
   window.loadMovements = loadMovements;
   window.loadPermissions = loadPermissions;
@@ -130,6 +131,15 @@
     actions.register('admin.theme.toggle', () => toggleTheme());
     actions.register('admin.movement.add', () => window.openMovementForm());
     actions.register('admin.movement.selectCitizen', context => selectMovementCitizen(context.dataset || {}));
+    actions.register('admin.temporary.register', () => openTemporaryHouseholdDialog('register'));
+    actions.register('admin.temporary.view', context => setTemporaryResidenceView(context.dataset.view));
+    actions.register('admin.temporary.members', context => document.querySelector(`[data-temporary-members="${Number(context.dataset.householdId || 0)}"]`)?.classList.toggle('d-none'));
+    actions.register('admin.temporary.extend', context => openTemporaryHouseholdDialog('extend', Number(context.dataset.householdId || 0)));
+    actions.register('admin.temporary.edit', context => openTemporaryHouseholdDialog('register', Number(context.dataset.householdId || 0)));
+    actions.register('admin.temporary.searchHouseholds', () => searchTemporaryHouseholds());
+    actions.register('admin.temporary.selectAll', () => document.querySelectorAll('#temporaryHouseholdForm [name="citizen_ids[]"]').forEach(box => box.checked = true));
+    actions.register('admin.temporary.selectNone', () => document.querySelectorAll('#temporaryHouseholdForm [name="citizen_ids[]"]').forEach(box => box.checked = false));
+    actions.register('admin.temporary.preview', () => previewTemporaryHousehold());
     actions.register('admin.permissions.save', () => savePermissions());
     actions.register('admin.report.export', context => downloadAdminReport(context.dataset.reportType || context.dataset.export));
     actions.register('admin.report.print', context => printAdminReport(context.dataset.reportType || context.dataset.print));
@@ -283,10 +293,133 @@
     document.querySelector('#dashboardScreen .row.g-3.mt-1').insertAdjacentHTML('beforeend', `<div class="col-lg-4"><div class="content-card"><h3 class="section-title">${title}</h3><div id="${id}" class="chart-list"></div></div></div>`);
   }
 
+  let temporaryResidenceView = 'citizen';
+  let temporaryHouseholdDraft = null;
+
+  function bindTemporaryHouseholdUi() {
+    const screen = document.querySelector('#temporaryResidenceScreen');
+    if (!screen || screen.dataset.householdBound === '1') return;
+    screen.dataset.householdBound = '1';
+  }
+
+  function setTemporaryResidenceView(view) {
+    temporaryResidenceView = view === 'household' ? 'household' : 'citizen';
+    document.querySelector('#temporaryByCitizen')?.classList.toggle('btn-primary', temporaryResidenceView === 'citizen');
+    document.querySelector('#temporaryByCitizen')?.classList.toggle('btn-outline-primary', temporaryResidenceView !== 'citizen');
+    document.querySelector('#temporaryByHousehold')?.classList.toggle('btn-primary', temporaryResidenceView === 'household');
+    document.querySelector('#temporaryByHousehold')?.classList.toggle('btn-outline-primary', temporaryResidenceView !== 'household');
+    loadTemporaryResidenceView();
+  }
+
+  function loadTemporaryResidenceView() {
+    return temporaryResidenceView === 'household' ? loadTemporaryHouseholds() : loadPresenceList('TEMPORARY', '#temporaryResidenceRows');
+  }
+
+  async function loadTemporaryHouseholds() {
+    const data = await api('/api/temporary-residence/households?page=1&pageSize=100', { cacheTtl: 0 });
+    const rows = (data.items || []).map(row => {
+      const range = row.has_mixed_dates ? 'Nhiều thời hạn' : `${temporaryResidenceDate(row.common_start_date)} → ${temporaryResidenceDate(row.common_end_date)}`;
+      const members = (row.members || []).map(member => `<div class="d-flex justify-content-between gap-3 py-1"><span>${escapeHtml(member.full_name || '')}</span><span>${escapeHtml(temporaryResidenceDate(member.temporary_residence_start_date))} → ${escapeHtml(temporaryResidenceDate(member.temporary_residence_end_date))}</span></div>`).join('');
+      return `<tr><td>${escapeHtml(row.household_code || '')}</td><td>${escapeHtml(row.head_citizen_name || '')}</td><td>${Number(row.temporary_member_count || 0)} người</td><td>${escapeHtml(range)}</td><td>${escapeHtml(temporaryResidenceStatus(row))}</td><td class="text-end"><button class="btn btn-sm btn-outline-primary" data-platform-action="admin.temporary.members" data-household-id="${Number(row.household_id)}">Xem thành viên</button> <button class="btn btn-sm btn-outline-success" data-platform-action="admin.temporary.extend" data-household-id="${Number(row.household_id)}">Gia hạn cả hộ</button> <button class="btn btn-sm btn-outline-secondary" data-platform-action="admin.temporary.edit" data-household-id="${Number(row.household_id)}">Chỉnh sửa</button></td></tr><tr class="d-none" data-temporary-members="${Number(row.household_id)}"><td colspan="6"><div class="temporary-member-stack">${members}</div></td></tr>`;
+    }).join('') || '<tr><td colspan="6" class="text-center text-muted py-3">Không có dữ liệu</td></tr>';
+    document.querySelector('#temporaryResidenceRows').innerHTML = `<table class="table table-hover data-table mb-0"><thead><tr><th>Mã hộ</th><th>Chủ hộ</th><th>Số người tạm trú</th><th>Thời hạn</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>${rows}</tbody></table>`;
+  }
+
+  async function openTemporaryHouseholdDialog(mode, householdId = 0) {
+    if (!document.querySelector('#temporaryHouseholdModal')) {
+      document.body.insertAdjacentHTML('beforeend', `<div class="modal fade" id="temporaryHouseholdModal" tabindex="-1"><div class="modal-dialog modal-xl modal-dialog-scrollable"><form id="temporaryHouseholdForm" class="modal-content"><div class="modal-header"><h5 class="modal-title"></h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body"><div id="temporaryHouseholdPicker"><label class="form-label">Hộ gia đình</label><div class="input-group mb-3"><input id="temporaryHouseholdSearch" class="form-control" placeholder="Tìm mã hộ hoặc chủ hộ"><button class="btn btn-outline-primary" type="button" id="temporaryHouseholdSearchButton" data-platform-action="admin.temporary.searchHouseholds">Tìm</button></div><select name="household_id" class="form-select mb-3" required></select></div><div class="row g-3 mb-3"><div class="col-md-6 temporary-register-only"><label class="form-label">Ngày bắt đầu tạm trú</label><input name="start_date" class="form-control" placeholder="DD/MM/YYYY"></div><div class="col-md-6"><label class="form-label">Ngày hết hạn mới</label><input name="end_date" class="form-control" placeholder="DD/MM/YYYY"></div></div><div class="d-flex gap-2 mb-2"><button id="temporarySelectAll" type="button" class="btn btn-sm btn-outline-secondary" data-platform-action="admin.temporary.selectAll">Chọn tất cả</button><button id="temporarySelectNone" type="button" class="btn btn-sm btn-outline-secondary" data-platform-action="admin.temporary.selectNone">Bỏ chọn tất cả</button></div><div id="temporaryHouseholdMembers"></div><div id="temporaryHouseholdPreview" class="alert alert-warning d-none mt-3"></div></div><div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Hủy</button><button id="temporaryPreviewButton" type="button" class="btn btn-primary" data-platform-action="admin.temporary.preview">Xem trước</button><button id="temporarySubmitButton" type="submit" class="btn btn-success d-none">Xác nhận</button></div></form></div></div>`);
+      bindTemporaryHouseholdModal();
+      registerModal('temporaryHouseholdModal');
+    }
+    const form = document.querySelector('#temporaryHouseholdForm');
+    form.reset(); form.dataset.mode = mode; temporaryHouseholdDraft = null;
+    form.querySelector('.modal-title').textContent = mode === 'extend' ? 'Gia hạn cả hộ' : 'Đăng ký tạm trú cả hộ';
+    form.querySelector('.temporary-register-only').classList.toggle('d-none', mode === 'extend');
+    form.querySelector('#temporaryHouseholdPicker').classList.toggle('d-none', mode === 'extend' || Boolean(householdId));
+    form.elements.household_id.required = !householdId && mode !== 'extend';
+    form.querySelector('#temporarySubmitButton').classList.add('d-none');
+    form.querySelector('#temporaryHouseholdPreview').classList.add('d-none');
+    if (householdId) await loadTemporaryHouseholdMembers(householdId, mode);
+    openModal('temporaryHouseholdModal');
+  }
+
+  function bindTemporaryHouseholdModal() {
+    const form = document.querySelector('#temporaryHouseholdForm');
+    form.elements.household_id.addEventListener('change', () => loadTemporaryHouseholdMembers(Number(form.elements.household_id.value), form.dataset.mode));
+    form.addEventListener('submit', submitTemporaryHousehold);
+  }
+
+  async function searchTemporaryHouseholds() {
+    const form = document.querySelector('#temporaryHouseholdForm');
+    const q = form.querySelector('#temporaryHouseholdSearch').value.trim();
+    const data = await api('/api/temporary-residence/households?' + new URLSearchParams({ q }), { cacheTtl: 0 });
+    form.elements.household_id.innerHTML = '<option value="">Chọn hộ gia đình</option>' + (data.items || []).map(row => `<option value="${Number(row.id)}">${escapeHtml(row.household_code || '')} – ${escapeHtml(row.head_citizen_name || '')}</option>`).join('');
+  }
+
+  async function loadTemporaryHouseholdMembers(householdId, mode) {
+    const form = document.querySelector('#temporaryHouseholdForm');
+    const household = await api(`/api/temporary-residence/household/${householdId}`, { cacheTtl: 0 });
+    form.dataset.householdId = String(householdId); form.dataset.householdCode = household.household_code || '';
+    const members = (household.members || []).filter(row => mode !== 'extend' || row.residency_status === 'TEMPORARY');
+    form.querySelector('#temporaryHouseholdMembers').innerHTML = members.map(row => {
+      const existing = row.residency_status === 'TEMPORARY';
+      const warning = existing ? `<div class="small text-warning">Nhân khẩu này đã có thông tin tạm trú: ${temporaryResidenceDate(row.temporary_residence_start_date)} → ${temporaryResidenceDate(row.temporary_residence_end_date)}</div>` : '';
+      const nullConfirm = mode === 'extend' && !row.temporary_residence_end_date ? '<label class="small"><input type="checkbox" data-null-end-confirm> Xác nhận gán ngày hết hạn đang chưa xác định</label>' : '';
+      return `<div class="temporary-member-card border rounded p-2 mb-2"><label class="d-flex gap-2"><input type="checkbox" name="citizen_ids[]" value="${Number(row.id)}" checked><span><strong>${escapeHtml(row.full_name || '')}</strong><br><small>${escapeHtml(row.relationship || '')} · ${escapeHtml(row.residency_status || '')}</small>${warning}${nullConfirm}</span></label><input type="hidden" data-member-json value="${escapeHtml(JSON.stringify(row))}">${existing && mode === 'register' ? '<label class="small mt-1"><input type="checkbox" data-overwrite-confirm> Cho phép cập nhật người này</label>' : ''}</div>`;
+    }).join('') || '<div class="text-muted">Không có thành viên đủ điều kiện.</div>';
+  }
+
+  function vnDateToIso(value) {
+    const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(String(value || '').trim());
+    if (!match) return '';
+    const iso = `${match[3]}-${match[2]}-${match[1]}`;
+    const date = new Date(Number(match[3]), Number(match[2]) - 1, Number(match[1]));
+    return date.getFullYear() === Number(match[3]) && date.getMonth() === Number(match[2]) - 1 && date.getDate() === Number(match[1]) ? iso : '';
+  }
+
+  function buildTemporaryHouseholdDraft() {
+    const form = document.querySelector('#temporaryHouseholdForm');
+    const mode = form.dataset.mode; const selected = [...form.querySelectorAll('[name="citizen_ids[]"]:checked')];
+    if (!selected.length) throw new Error('Vui lòng chọn ít nhất một nhân khẩu.');
+    const cards = selected.map(box => box.closest('.temporary-member-card'));
+    const members = cards.map(card => JSON.parse(card.querySelector('[data-member-json]').value));
+    const start = mode === 'register' ? vnDateToIso(form.elements.start_date.value) : null;
+    const endRaw = form.elements.end_date.value.trim(); const end = endRaw ? vnDateToIso(endRaw) : null;
+    if (mode === 'register' && !start) throw new Error('Ngày bắt đầu không hợp lệ.');
+    if (endRaw && !end) throw new Error('Ngày hết hạn không hợp lệ.');
+    if (start && end && end < start) throw new Error('Ngày hết hạn phải từ ngày bắt đầu trở đi.');
+    if (mode === 'extend' && !end) throw new Error('Vui lòng nhập ngày hết hạn mới.');
+    const overwriteIds = cards.filter(card => card.querySelector('[data-overwrite-confirm]')?.checked).map(card => Number(card.querySelector('[name="citizen_ids[]"]').value));
+    const existingWithoutConfirmation = members.filter(row => row.residency_status === 'TEMPORARY' && mode === 'register' && !overwriteIds.includes(Number(row.id)));
+    if (existingWithoutConfirmation.length) throw new Error('Phải xác nhận cập nhật từng nhân khẩu đã có thông tin tạm trú.');
+    const assignNull = cards.filter(card => card.querySelector('[data-null-end-confirm]')?.checked).map(card => Number(card.querySelector('[name="citizen_ids[]"]').value));
+    if (mode === 'extend' && members.some(row => !row.temporary_residence_end_date && !assignNull.includes(Number(row.id)))) throw new Error('Phải xác nhận rõ việc gán ngày hết hạn cho nhân khẩu đang có thời hạn chưa xác định.');
+    return { mode, household_id: Number(form.dataset.householdId || form.elements.household_id.value), citizen_ids: members.map(row => Number(row.id)), start_date: start, end_date: end, overwrite_citizen_ids: overwriteIds, assign_null_end_citizen_ids: assignNull, expected: members.map(row => mode === 'extend' ? { citizen_id: Number(row.id), expected_end_date: row.temporary_residence_end_date || null } : { citizen_id: Number(row.id), expected_residency_status: row.residency_status || null, expected_start_date: row.temporary_residence_start_date || null, expected_end_date: row.temporary_residence_end_date || null }), members };
+  }
+
+  function previewTemporaryHousehold() {
+    try {
+      temporaryHouseholdDraft = buildTemporaryHouseholdDraft();
+      const form = document.querySelector('#temporaryHouseholdForm');
+      const preview = form.querySelector('#temporaryHouseholdPreview');
+      preview.innerHTML = `<strong>Hộ: ${escapeHtml(form.dataset.householdCode || '')}</strong><br>Số người được ${temporaryHouseholdDraft.mode === 'extend' ? 'gia hạn' : 'đăng ký'}: ${temporaryHouseholdDraft.citizen_ids.length}<br>${temporaryHouseholdDraft.start_date ? `Ngày tạm trú: ${temporaryResidenceDate(temporaryHouseholdDraft.start_date)}<br>` : ''}Ngày hết hạn: ${temporaryResidenceDate(temporaryHouseholdDraft.end_date)}<ol class="mb-0 mt-2">${temporaryHouseholdDraft.members.map(row => `<li>${escapeHtml(row.full_name || '')}</li>`).join('')}</ol><strong>Thao tác sẽ cập nhật trạng thái tạm trú cho ${temporaryHouseholdDraft.citizen_ids.length} nhân khẩu.</strong>`;
+      preview.classList.remove('d-none'); form.querySelector('#temporarySubmitButton').classList.remove('d-none');
+    } catch (error) { window.alert(error.message); }
+  }
+
+  async function submitTemporaryHousehold(event) {
+    event.preventDefault(); if (!temporaryHouseholdDraft) return previewTemporaryHousehold();
+    const draft = temporaryHouseholdDraft; const endpoint = draft.mode === 'extend' ? '/api/temporary-residence/household/extend' : '/api/temporary-residence/household';
+    try {
+      await api(endpoint, { method: 'POST', body: draft });
+      closeModal('temporaryHouseholdModal'); temporaryHouseholdDraft = null; await loadTemporaryResidenceView();
+    } catch (error) { window.alert(error.message || 'Không thể cập nhật tạm trú cả hộ. Vui lòng tải lại dữ liệu xem trước.'); }
+  }
+
   async function loadPresenceList(value, selector) {
     const endpoint = value === 'TEMPORARY' ? '/api/temporary-residence' : '/api/temporary-absence';
     const data = await fetchAllPresenceRows(endpoint);
-    document.querySelector(selector).innerHTML = personMiniTable(data.items);
+    document.querySelector(selector).innerHTML = personMiniTable(data.items, value);
   }
 
   async function fetchAllPresenceRows(endpoint) {
@@ -307,15 +440,38 @@
     return { items, total };
   }
 
-  function personMiniTable(items) {
+  function temporaryResidenceDate(value) {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value || '').slice(0, 10));
+    return match ? `${match[3]}/${match[2]}/${match[1]}` : 'Chưa xác định';
+  }
+
+  function temporaryResidenceStatus(row) {
+    const status = String(row.status || row.temporary_residence_status || '').toUpperCase();
+    if (status === 'EXPIRED') return 'Hết hạn';
+    if (status === 'ACTIVE') return 'Còn hiệu lực';
+    const endDate = String(row.temporary_residence_end_date || '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(endDate)) return 'Còn hiệu lực';
+    const now = new Date();
+    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    return endDate < today ? 'Hết hạn' : 'Còn hiệu lực';
+  }
+
+  function personMiniTable(items, value) {
+    const temporary = value === 'TEMPORARY';
     const rowsWithActions = items.map(row => {
       const id = Number(row.id || 0);
       const buttons = [
         `<button class="btn btn-sm btn-outline-primary" type="button" data-platform-action="persons.detail" data-id="${id}" aria-label="Chi tiet"><i class="fa-solid fa-eye"></i></button>`,
       ].filter(Boolean).join(' ');
-      return `<tr><td>${escapeHtml(row.household_code || '')}</td><td>${escapeHtml(row.full_name || '')}</td><td>${formatDate(row.date_of_birth)}</td><td>${escapeHtml(row.identity_number || '')}</td><td>${escapeHtml(row.phone || '')}</td><td class="text-end">${buttons}</td></tr>`;
-    }).join('');
-    return `<table class="table table-hover data-table mb-0"><thead><tr><th>M&#227; h&#7897;</th><th>H&#7885; t&#234;n</th><th>Ng&#224;y sinh</th><th>CCCD</th><th>S&#7889; &#273;i&#7879;n tho&#7841;i</th><th></th></tr></thead><tbody>${rowsWithActions}</tbody></table>`;
+      const temporaryCells = temporary
+        ? `<td>${escapeHtml(temporaryResidenceDate(row.temporary_residence_start_date))}</td><td>${escapeHtml(temporaryResidenceDate(row.temporary_residence_end_date))}</td><td>${escapeHtml(temporaryResidenceStatus(row))}</td>`
+        : '';
+      return `<tr><td>${escapeHtml(row.household_code || '')}</td><td>${escapeHtml(row.full_name || '')}</td><td>${formatDate(row.date_of_birth)}</td><td>${escapeHtml(row.identity_number || row.citizen_id_number || '')}</td><td>${escapeHtml(row.phone || '')}</td>${temporaryCells}<td class="text-end">${buttons}</td></tr>`;
+    }).join('') || `<tr><td colspan="${temporary ? 9 : 6}" class="text-center text-muted py-3">Kh&#244;ng c&#243; d&#7919; li&#7879;u</td></tr>`;
+    const temporaryHeaders = temporary
+      ? '<th>Ng&#224;y t&#7841;m tr&#250;</th><th>Ng&#224;y h&#7871;t h&#7841;n</th><th>Tr&#7841;ng th&#225;i</th>'
+      : '';
+    return `<table class="table table-hover data-table mb-0"><thead><tr><th>M&#227; h&#7897;</th><th>H&#7885; t&#234;n</th><th>Ng&#224;y sinh</th><th>CCCD</th><th>S&#7889; &#273;i&#7879;n tho&#7841;i</th>${temporaryHeaders}<th>Thao t&#225;c</th></tr></thead><tbody>${rowsWithActions}</tbody></table>`;
   }
 
   function bindMovementCitizenPicker() {

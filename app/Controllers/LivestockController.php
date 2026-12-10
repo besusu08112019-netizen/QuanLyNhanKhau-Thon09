@@ -57,7 +57,8 @@ final class LivestockController extends BaseController
     {
         $user = $this->requirePermission('livestock', 'create');
         $input = (array) $this->input();
-        $this->requireInputFields($input, ['household_id' => 'Hộ gia đình']);
+        $ownerType = strtoupper(trim((string) ($input['owner_type'] ?? $input['ownerType'] ?? 'LOCAL')));
+        if ($ownerType !== 'EXTERNAL') $this->requireInputFields($input, ['household_id' => 'Hộ gia đình']);
         $row = $this->livestock->upsert($input, (int) $user['id']);
         $this->audit($user, 'livestock', 'create', 'Thêm cơ sở chăn nuôi', $row['id'], ['before' => null, 'after' => $row]);
         $this->ok($row);
@@ -102,6 +103,7 @@ final class LivestockController extends BaseController
             'disease_status' => $this->query('disease_status', $this->query('diseaseStatus', '')),
             'status' => $this->query('status', ''),
             'area_code' => $this->query('area_code', $this->query('areaCode', '')),
+            'owner_type' => $this->query('owner_type', $this->query('ownerType', '')),
             'has_pig_sow' => $this->query('has_pig_sow', $this->query('hasPigSow', '')),
             'has_pig_meat' => $this->query('has_pig_meat', $this->query('hasPigMeat', '')),
             'has_piglet' => $this->query('has_piglet', $this->query('hasPiglet', '')),

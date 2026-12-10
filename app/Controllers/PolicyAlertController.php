@@ -31,7 +31,11 @@ final class PolicyAlertController extends BaseController
     {
         $user = $this->requirePermission('citizen', 'update');
         $input = (array) $this->input();
-        $row = $this->alerts->mark((int) $citizenId, (string) ($input['alert_key'] ?? $input['type'] ?? ''), (string) ($input['status'] ?? ''), (int) $user['id'], (string) ($input['note'] ?? ''), (string) ($input['result_status'] ?? $input['resultStatus'] ?? ''));
+        $payload = (array) ($input['result_payload'] ?? $input['resultPayload'] ?? []);
+        if (isset($input['health_insurance_group']) || isset($input['healthInsuranceGroup'])) {
+            $payload['health_insurance_group'] = $input['health_insurance_group'] ?? $input['healthInsuranceGroup'];
+        }
+        $row = $this->alerts->mark((int) $citizenId, (string) ($input['alert_key'] ?? $input['type'] ?? ''), (string) ($input['status'] ?? ''), (int) $user['id'], (string) ($input['note'] ?? ''), (string) ($input['result_status'] ?? $input['resultStatus'] ?? ''), $payload);
         $this->audit($user, 'citizen', 'policy_alert', 'Cap nhat canh bao chinh sach', $citizenId, ['after' => $row]);
         $this->ok($row);
     }

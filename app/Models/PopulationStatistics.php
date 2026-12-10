@@ -10,6 +10,11 @@ use App\Services\StudentStatusService;
 
 final class PopulationStatistics extends BaseModel
 {
+    private const AGE_70_BHYT_REVIEW_ALERT_KEYS = [
+        'age_70',
+        'age_70_health_insurance_missing',
+    ];
+
     private const CITIZEN_FLAG_COLUMNS = [
         'has_health_insurance',
         'party_member',
@@ -63,16 +68,6 @@ final class PopulationStatistics extends BaseModel
     public function householdCondition(string $alias = 'h'): string
     {
         return $this->currentHouseholdCondition($alias);
-    }
-
-    /** Only households with a current, explicitly assigned head count in statistics. */
-    public function statisticalHouseholdCondition(string $alias = 'h'): string
-    {
-        $head = \App\Policies\HouseholdRelationPolicy::HEAD;
-        return $this->currentHouseholdCondition($alias)
-            . ' AND EXISTS (SELECT 1 FROM citizens shc WHERE shc.household_id = ' . $alias . '.id'
-            . ' AND shc.relationship = ' . $this->db->quote($head)
-            . ' AND ' . $this->currentCitizenCondition('shc') . ')';
     }
 
     public function historicalHouseholdCondition(string $alias = 'h'): string
@@ -143,17 +138,37 @@ final class PopulationStatistics extends BaseModel
     {
         $temporaryResidence = $this->currentTemporaryResidenceCount();
         $temporaryAbsence = $this->currentTemporaryAbsenceCount();
+        $temporaryExpiry = $this->temporaryResidenceExpiryCounts();
         return [
             'temporary_residence_count' => $temporaryResidence,
             'temporary_absence_count' => $temporaryAbsence,
             'temporary_count' => $temporaryResidence,
             'away_count' => $temporaryAbsence,
+            'temporary_residence_expiring_count' => $temporaryExpiry['expiring'],
+            'temporary_residence_expired_count' => $temporaryExpiry['expired'],
+            'temporary_residence_unspecified_count' => $temporaryExpiry['unspecified'],
+        ];
+    }
+
+    private function temporaryResidenceExpiryCounts(): array
+    {
+        $empty = ['expiring' => 0, 'expired' => 0, 'unspecified' => 0];
+        if (!$this->columnExists('citizens', 'temporary_residence_end_date')) return $empty;
+        $where = $this->temporaryResidenceCitizenCondition('c') . ' AND ' . $this->householdCondition('h');
+        $row = $this->fetchOne(
+            "SELECT COALESCE(SUM(CASE WHEN c.temporary_residence_end_date >= CURDATE() AND c.temporary_residence_end_date <= DATE_ADD(CURDATE(), INTERVAL 30 DAY) THEN 1 ELSE 0 END),0) AS expiring, COALESCE(SUM(CASE WHEN c.temporary_residence_end_date < CURDATE() THEN 1 ELSE 0 END),0) AS expired, COALESCE(SUM(CASE WHEN c.temporary_residence_end_date IS NULL THEN 1 ELSE 0 END),0) AS unspecified FROM citizens c INNER JOIN households h ON h.id=c.household_id WHERE $where",
+            $this->withTenant()
+        ) ?: [];
+        return [
+            'expiring' => (int) ($row['expiring'] ?? 0),
+            'expired' => (int) ($row['expired'] ?? 0),
+            'unspecified' => (int) ($row['unspecified'] ?? 0),
         ];
     }
 
     public function counts(): array
     {
-        $householdWhere = $this->statisticalHouseholdCondition('h');
+        $householdWhere = $this->householdCondition('h');
         $citizenWhere = $this->citizenCondition('c') . ' AND ' . $this->householdCondition('h');
 
         $households = $this->fetchOne("SELECT COUNT(*) AS total FROM households h WHERE $householdWhere") ?: [];
@@ -167,7 +182,7 @@ final class PopulationStatistics extends BaseModel
 
     public function metrics(array $filters = []): array
     {
-        [$householdWhere, $householdParams] = $this->householdWhere($filters, true);
+        [$householdWhere, $householdParams] = $this->householdWhere($filters);
         [$citizenWhere, $citizenParams] = $this->citizenWhere($filters);
 
         $meritoriousHouseholdExpr = $this->meritoriousHouseholdExists('h');
@@ -201,6 +216,9 @@ final class PopulationStatistics extends BaseModel
             'temporary_absence_count' => $temporaryAbsence,
             'temporary_count' => $temporaryResidence,
             'away_count' => $temporaryAbsence,
+            'temporary_residence_expiring_count' => $temporaryStatusCounts['temporary_residence_expiring_count'] ?? 0,
+            'temporary_residence_expired_count' => $temporaryStatusCounts['temporary_residence_expired_count'] ?? 0,
+            'temporary_residence_unspecified_count' => $temporaryStatusCounts['temporary_residence_unspecified_count'] ?? 0,
             'poor_households' => $householdCategories['poor_households'],
             'near_poor_households' => $householdCategories['near_poor_households'],
             'medium_households' => $householdCategories['medium_households'],
@@ -235,6 +253,7 @@ final class PopulationStatistics extends BaseModel
         $metrics['working_age_percent'] = round($metrics['working_age_count'] * 100 / $totalCitizens, 2);
 
         $healthInsurance = $this->healthInsuranceStats($filters);
+        $healthInsuranceExpiry = $this->healthInsuranceExpiryStats($filters);
         $metrics['health_insurance_total'] = $healthInsurance['total'];
         $metrics['health_insurance_count'] = $healthInsurance['insured'];
         $metrics['health_insurance_covered_count'] = $healthInsurance['insured'];
@@ -242,14 +261,28 @@ final class PopulationStatistics extends BaseModel
         $metrics['health_insurance_uninsured_count'] = $healthInsurance['uninsured'];
         $metrics['health_insurance_coverage_percent'] = $healthInsurance['coverage_percent'];
         $metrics['health_insurance_percent'] = $healthInsurance['coverage_percent'];
+        $metrics['health_insurance_expiring_30_count'] = $healthInsuranceExpiry['expiring_30'];
+        $metrics['health_insurance_expiring_15_count'] = $healthInsuranceExpiry['expiring_15'];
+        $metrics['health_insurance_expires_today_count'] = $healthInsuranceExpiry['expires_today'];
+        $metrics['health_insurance_expired_count'] = $healthInsuranceExpiry['expired'];
+        $metrics['health_insurance_unknown_expiry_count'] = $healthInsuranceExpiry['unknown'];
+        $metrics['health_insurance_missing_expiry_count'] = $healthInsuranceExpiry['unknown'];
+        $metrics['health_insurance_indefinite_count'] = $healthInsuranceExpiry['indefinite'] ?? 0;
 
         $age70HealthInsurance = $this->age70HealthInsuranceStats($filters);
+        $age70HealthInsuranceReview = $this->age70HealthInsuranceReviewStats($filters);
         $metrics['age_70_plus_count'] = $age70HealthInsurance['total'];
         $metrics['age_70_plus_health_insurance_count'] = $age70HealthInsurance['insured'];
         $metrics['age_70_plus_without_health_insurance_count'] = $age70HealthInsurance['uninsured'];
+        $metrics['age_70_plus_policy_review_pending_count'] = $age70HealthInsurance['pending_review'];
         $metrics['elderly_health_insurance_count'] = $age70HealthInsurance['insured'];
         $metrics['elderly_health_insurance_missing_count'] = $age70HealthInsurance['uninsured'];
+        $metrics['elderly_health_insurance_review_count'] = $age70HealthInsurance['pending_review'];
         $metrics['age_70_plus_health_insurance_percent'] = $age70HealthInsurance['coverage_percent'];
+        $metrics['age_70_plus_receiving_health_insurance_count'] = $age70HealthInsuranceReview['receiving'];
+        $metrics['age_70_plus_not_receiving_health_insurance_count'] = $age70HealthInsuranceReview['not_receiving'];
+        $metrics['age_70_plus_health_insurance_review_pending_count'] = $age70HealthInsuranceReview['pending'];
+        $metrics['age_70_plus_health_insurance_review_unclassified_count'] = $age70HealthInsuranceReview['unclassified'];
 
         $age75SocialAssistance = $this->age75SocialAssistanceStats($filters);
         $metrics['age_75_plus_count'] = $age75SocialAssistance['total'];
@@ -265,23 +298,54 @@ final class PopulationStatistics extends BaseModel
     public function healthInsuranceStats(array $filters = []): array
     {
         [$where, $params] = $this->citizenWhere($filters);
-        $hasColumn = $this->columnExists('citizens', 'has_health_insurance');
-        $endColumn = $this->columnExists('citizens', 'health_insurance_end_date');
-        $hasExpr = InsurancePolicy::enrolledConditionSql('c', $hasColumn);
-        $effectiveExpr = InsurancePolicy::effectiveConditionSql('c', $hasColumn, $endColumn);
-        $row = $this->fetchOne("SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN $hasExpr THEN 1 ELSE 0 END),0) AS enrolled, COALESCE(SUM(CASE WHEN $effectiveExpr THEN 1 ELSE 0 END),0) AS effective FROM citizens c INNER JOIN households h ON h.id = c.household_id $where", $params) ?: [];
+        $actualExpr = $this->actualHealthInsuranceCoverageExists('c');
+        $row = $this->fetchOne("SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN $actualExpr THEN 1 ELSE 0 END),0) AS actual FROM citizens c INNER JOIN households h ON h.id = c.household_id $where", $params) ?: [];
         $total = (int) ($row['total'] ?? 0);
-        $enrolled = (int) ($row['enrolled'] ?? 0);
-        $effective = (int) ($row['effective'] ?? 0);
+        $actual = (int) ($row['actual'] ?? 0);
         return [
             'total' => $total,
-            'insured' => $effective,
-            'enrolled' => $enrolled,
-            'effective' => $effective,
-            'uninsured' => max(0, $total - $enrolled),
-            'coverage_percent' => $total > 0 ? round($effective * 100 / $total, 2) : 0,
+            'insured' => $actual,
+            'enrolled' => $actual,
+            'effective' => $actual,
+            'uninsured' => max(0, $total - $actual),
+            'coverage_percent' => $total > 0 ? round($actual * 100 / $total, 2) : 0,
         ];
     }
+    public function healthInsuranceExpiryStats(array $filters = []): array
+    {
+        [$where, $params] = $this->citizenWhere($filters);
+        $hasColumn = $this->columnExists('citizens', 'has_health_insurance');
+        $endColumn = $this->columnExists('citizens', 'health_insurance_end_date');
+        if (!$hasColumn || !$endColumn) {
+            return ['expiring_30' => 0, 'expiring_15' => 0, 'expires_today' => 0, 'expired' => 0, 'unknown' => 0, 'indefinite' => 0];
+        }
+        $expiring30 = InsurancePolicy::expiryFilterConditionSql('expiring_30', 'c', true, true) ?? '0=1';
+        $expiring15 = InsurancePolicy::expiryFilterConditionSql('expiring_15', 'c', true, true) ?? '0=1';
+        $expiresToday = InsurancePolicy::expiryFilterConditionSql('expires_today', 'c', true, true) ?? '0=1';
+        $expired = InsurancePolicy::expiryFilterConditionSql('expired', 'c', true, true) ?? '0=1';
+        $unknown = $this->actualHealthInsuranceCoverageExists('c') . ' AND c.health_insurance_end_date IS NULL';
+        $indefinite = InsurancePolicy::expiryFilterConditionSql('indefinite', 'c', true, true) ?? '0=1';
+        $row = $this->fetchOne(
+            "SELECT"
+            . " COALESCE(SUM(CASE WHEN $expiring30 THEN 1 ELSE 0 END),0) AS expiring_30,"
+            . " COALESCE(SUM(CASE WHEN $expiring15 THEN 1 ELSE 0 END),0) AS expiring_15,"
+            . " COALESCE(SUM(CASE WHEN $expiresToday THEN 1 ELSE 0 END),0) AS expires_today,"
+            . " COALESCE(SUM(CASE WHEN $expired THEN 1 ELSE 0 END),0) AS expired,"
+            . " COALESCE(SUM(CASE WHEN $unknown THEN 1 ELSE 0 END),0) AS unknown,"
+            . " COALESCE(SUM(CASE WHEN $indefinite THEN 1 ELSE 0 END),0) AS indefinite"
+            . " FROM citizens c INNER JOIN households h ON h.id = c.household_id $where",
+            $params
+        ) ?: [];
+        return [
+            'expiring_30' => (int) ($row['expiring_30'] ?? 0),
+            'expiring_15' => (int) ($row['expiring_15'] ?? 0),
+            'expires_today' => (int) ($row['expires_today'] ?? 0),
+            'expired' => (int) ($row['expired'] ?? 0),
+            'unknown' => (int) ($row['unknown'] ?? 0),
+            'indefinite' => (int) ($row['indefinite'] ?? 0),
+        ];
+    }
+
     public function age70HealthInsuranceStats(array $filters = []): array
     {
         [$where, $params] = $this->citizenWhere($filters);
@@ -289,20 +353,51 @@ final class PopulationStatistics extends BaseModel
         $endColumn = $this->columnExists('citizens', 'health_insurance_end_date');
         $ageExpr = AgePolicy::ageSql('c') . ' >= ' . AgePolicy::BHYT_DEFAULT_AGE;
         $effectiveExpr = InsurancePolicy::effectiveConditionSql('c', $hasColumn, $endColumn);
-        $row = $this->fetchOne("SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN $effectiveExpr THEN 1 ELSE 0 END),0) AS insured FROM citizens c INNER JOIN households h ON h.id = c.household_id $where AND $ageExpr", $params) ?: [];
+        $completedReview = $this->tableExists('policy_alert_reviews') && $this->columnExists('policy_alert_reviews', 'result_status')
+            ? 'EXISTS (SELECT 1 FROM policy_alert_reviews par WHERE par.citizen_id=c.id AND par.alert_key="age_70" AND par.result_status IN ("RECEIVING_HEALTH_INSURANCE","NOT_RECEIVING_HEALTH_INSURANCE") AND ' . $this->tenantLiteral('policy_alert_reviews', 'par') . ')'
+            : '0=1';
+        $row = $this->fetchOne("SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN $effectiveExpr THEN 1 ELSE 0 END),0) AS insured, COALESCE(SUM(CASE WHEN NOT ($completedReview) THEN 1 ELSE 0 END),0) AS pending_review FROM citizens c INNER JOIN households h ON h.id = c.household_id $where AND $ageExpr", $params) ?: [];
         $total = (int) ($row['total'] ?? 0);
         $insured = (int) ($row['insured'] ?? 0);
         return [
             'total' => $total,
             'insured' => $insured,
             'uninsured' => max(0, $total - $insured),
+            'pending_review' => (int) ($row['pending_review'] ?? 0),
             'coverage_percent' => $total > 0 ? round($insured * 100 / $total, 2) : 0,
+        ];
+    }
+
+    public function age70HealthInsuranceReviewStats(array $filters = []): array
+    {
+        [$where, $params] = $this->citizenWhere($filters);
+        $ageExpr = AgePolicy::ageSql('c') . ' >= ' . AgePolicy::BHYT_DEFAULT_AGE;
+        $receivingExpr = $this->healthInsuranceReviewResultExists('c', ['RECEIVING_HEALTH_INSURANCE']);
+        $notReceivingExpr = $this->healthInsuranceReviewResultExists('c', ['NOT_RECEIVING_HEALTH_INSURANCE']);
+        $completedExpr = $this->healthInsuranceReviewResultExists('c', ['RECEIVING_HEALTH_INSURANCE', 'NOT_RECEIVING_HEALTH_INSURANCE']);
+        $knownResultExpr = $this->healthInsuranceReviewAnyResultExists('c');
+        $row = $this->fetchOne(
+            "SELECT COUNT(*) AS total,"
+            . " COALESCE(SUM(CASE WHEN $receivingExpr THEN 1 ELSE 0 END),0) AS receiving,"
+            . " COALESCE(SUM(CASE WHEN $notReceivingExpr THEN 1 ELSE 0 END),0) AS not_receiving,"
+            . " COALESCE(SUM(CASE WHEN NOT ($knownResultExpr) THEN 1 ELSE 0 END),0) AS pending,"
+            . " COALESCE(SUM(CASE WHEN $knownResultExpr AND NOT ($completedExpr) THEN 1 ELSE 0 END),0) AS unclassified"
+            . " FROM citizens c INNER JOIN households h ON h.id = c.household_id $where AND $ageExpr",
+            $params
+        ) ?: [];
+
+        return [
+            'total' => (int) ($row['total'] ?? 0),
+            'receiving' => (int) ($row['receiving'] ?? 0),
+            'not_receiving' => (int) ($row['not_receiving'] ?? 0),
+            'pending' => (int) ($row['pending'] ?? 0),
+            'unclassified' => (int) ($row['unclassified'] ?? 0),
         ];
     }
 
     private function householdCategoryCounts(array $filters): array
     {
-        [$where, $params] = $this->householdWhere($filters, true);
+        [$where, $params] = $this->householdWhere($filters);
         $select = (new HouseholdCategoryService())->countsSelect('h');
         $row = $this->fetchOne("SELECT $select FROM households h $where", $params) ?: [];
         return [
@@ -347,6 +442,35 @@ final class PopulationStatistics extends BaseModel
         return 'EXISTS (SELECT 1 FROM policy_alert_reviews par WHERE par.citizen_id = ' . $alias . '.id AND par.alert_key="age_75_social_assistance_legacy_missing_record" AND par.result_status IN ("RECEIVING_SOCIAL_ASSISTANCE","ELIGIBLE_NOT_RECEIVING","NOT_ELIGIBLE") AND ' . $this->tenantLiteral('policy_alert_reviews', 'par') . ')';
     }
 
+    private function healthInsuranceReviewResultExists(string $alias, array $resultStatuses): string
+    {
+        if (!$this->tableExists('policy_alert_reviews') || !$this->columnExists('policy_alert_reviews', 'result_status')) return '0=1';
+        $statuses = array_values(array_filter(array_map(static fn($value) => preg_replace('/[^A-Z_]/', '', strtoupper((string) $value)), $resultStatuses)));
+        if (!$statuses) return '0=1';
+        $statusSql = '"' . implode('","', $statuses) . '"';
+        return 'EXISTS (SELECT 1 FROM policy_alert_reviews par WHERE par.citizen_id = ' . $alias . '.id AND par.alert_key IN ("' . implode('","', self::AGE_70_BHYT_REVIEW_ALERT_KEYS) . '") AND par.result_status IN (' . $statusSql . ') AND ' . $this->tenantLiteral('policy_alert_reviews', 'par') . ')';
+    }
+
+    private function healthInsuranceReviewAnyResultExists(string $alias): string
+    {
+        if (!$this->tableExists('policy_alert_reviews') || !$this->columnExists('policy_alert_reviews', 'result_status')) return '0=1';
+        return 'EXISTS (SELECT 1 FROM policy_alert_reviews par WHERE par.citizen_id = ' . $alias . '.id AND par.alert_key IN ("' . implode('","', self::AGE_70_BHYT_REVIEW_ALERT_KEYS) . '") AND COALESCE(par.result_status,"") <> "" AND ' . $this->tenantLiteral('policy_alert_reviews', 'par') . ')';
+    }
+
+    private function actualHealthInsuranceCoverageExists(string $alias): string
+    {
+        $record = $this->tableExists('citizen_health_insurance_records')
+            ? 'EXISTS (SELECT 1 FROM citizen_health_insurance_records hir WHERE hir.citizen_id = ' . $alias . '.id AND hir.status="ACTIVE" AND hir.deleted_at IS NULL AND hir.effective_from <= CURDATE() AND (hir.effective_to IS NULL OR hir.effective_to >= CURDATE()) AND hir.insurance_source IN ("POLICY_RECORD","MANUAL","HOUSEHOLD_MEDIUM") AND ' . $this->tenantLiteral('citizen_health_insurance_records', 'hir') . ')'
+            : '0=1';
+        $legacy = 'COALESCE(' . $alias . '.has_health_insurance,0)=1 AND NULLIF(TRIM(COALESCE(' . $alias . '.health_insurance_group,"")),"") IS NOT NULL'
+            . ' AND LOWER(COALESCE(' . $alias . '.health_insurance_group,"")) NOT LIKE "%cao tu%"'
+            . ' AND LOWER(COALESCE(' . $alias . '.health_insurance_group,"")) NOT LIKE "%70%"'
+            . ' AND LOWER(COALESCE(' . $alias . '.health_insurance_group,"")) NOT LIKE "%hoc sinh%"'
+            . ' AND LOWER(COALESCE(' . $alias . '.health_insurance_group,"")) NOT LIKE "%học sinh%"'
+            . ' AND LOWER(COALESCE(' . $alias . '.health_insurance_group,"")) NOT LIKE "%trung b%"';
+        return '(' . $record . ' OR (' . $legacy . '))';
+    }
+
     private function notDeletedCondition(string $table, string $alias): string
     {
         $conditions = [];
@@ -362,10 +486,10 @@ final class PopulationStatistics extends BaseModel
         return $conditions ? implode(' AND ', $conditions) : '1=1';
     }
 
-    private function householdWhere(array $filters, bool $statistical = false): array
+    private function householdWhere(array $filters): array
     {
         $filters = $this->normalizeFilters($filters);
-        $where = [$statistical ? $this->statisticalHouseholdCondition('h') : $this->householdCondition('h')];
+        $where = [$this->householdCondition('h')];
         $params = [];
         if ($filters['householdStatus']) {
             $status = $this->residenceStatus($filters['householdStatus']);

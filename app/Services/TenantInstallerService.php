@@ -13,6 +13,10 @@ final class TenantInstallerService
     private const STEPS = [
         'validate_input',
         'check_domain',
+        'prepare_cpanel_database',
+        'prepare_cpanel_user',
+        'prepare_cpanel_privileges',
+        'verify_cpanel_state',
         'check_database_connection',
         'verify_database_ready',
         'initialize_database',
@@ -23,6 +27,7 @@ final class TenantInstallerService
         'write_config',
         'create_storage',
         'health_check',
+        'activation_gate',
         'mark_ready',
     ];
 
@@ -37,9 +42,13 @@ final class TenantInstallerService
     ];
 
     private ?PDO $db = null;
+    private TenantProvisioningVerifier $verifier;
+    private CpanelMysqlProvisioningService $cpanel;
 
     public function __construct(private ControlCenterAuditService $audit)
     {
+        $this->verifier = new TenantProvisioningVerifier();
+        $this->cpanel = new CpanelMysqlProvisioningService();
     }
 
     public function start(array $input, array $actor): array
@@ -57,7 +66,7 @@ final class TenantInstallerService
         $registryId = $this->upsertRegistryVillage($data, 'CREATING');
         $stmt = $this->db()->prepare(
             'INSERT INTO tenant_install_jobs (village_id, code, status, current_step, input_json, created_by)
-             VALUES (:village_id, :code, "CREATING", "validate_input", :input_json, :created_by)'
+             VALUES (:village_id, :code, "CREATING", "PENDING", :input_json, :created_by)'
         );
         $stmt->execute([
             'village_id' => $registryId,
@@ -95,9 +104,12 @@ final class TenantInstallerService
                 $details = $this->executeDryRunStep($step, $data);
                 $this->finishStep($jobId, $step, 'DONE', $details['message'] ?? 'OK', $details, $actor);
             } catch (Throwable $e) {
-                $this->finishStep($jobId, $step, 'FAILED', $e->getMessage(), ['type' => get_class($e)], $actor);
-                $this->failJob($jobId, $step, 'DRY_RUN_FAILED', $e->getMessage());
-                $this->writeInstallerAudit($jobId, $actor, $step, 'dry_run.failed', 'ERROR', $e->getMessage());
+                $message = (string) $this->verifier->redactForDiagnostics($e->getMessage());
+                $details = $e instanceof TenantProvisioningVerificationException || $e instanceof CpanelMysqlProvisioningException ? $e->details() : ['type' => get_class($e)];
+                $code = $this->provisioningErrorCode($e, 'DRY_RUN_FAILED');
+                $this->finishStep($jobId, $step, 'FAILED', $message, $details, $actor);
+                $this->failJob($jobId, $step, $code, $message);
+                $this->writeInstallerAudit($jobId, $actor, $step, 'dry_run.failed', 'ERROR', $message);
                 return $this->status($jobId);
             }
         }
@@ -117,10 +129,17 @@ final class TenantInstallerService
             return ['message' => 'Dữ liệu đơn vị hợp lệ'];
         });
 
-        if ($data !== null) {
+        if ($data !== null && $this->cpanel->enabled($data)) {
+            $this->addPreflightItem($items, 'cpanel_provisioning_plan', 'cPanel provisioning plan', fn () => $this->preflightCpanelProvisioning($data));
+        }
+
+        if ($data !== null && !$this->cpanel->enabled($data)) {
             $this->addPreflightItem($items, 'database_connection', 'Cơ sở dữ liệu kết nối được', fn () => $this->preflightDatabaseConnection($data));
             $this->addPreflightItem($items, 'database_empty', 'Cơ sở dữ liệu rỗng', fn () => $this->preflightDatabaseEmpty($data));
             $this->addPreflightItem($items, 'database_privileges', 'Người dùng có quyền', fn () => $this->preflightDatabasePrivileges($data));
+        }
+
+        if ($data !== null) {
             $this->addPreflightItem($items, 'tenant_code_available', 'Mã đơn vị chưa tồn tại', fn () => $this->preflightTenantCodeAvailable($data));
             $this->addPreflightItem($items, 'registry_valid', 'Registry hợp lệ', fn () => $this->preflightRegistry());
             $this->addPreflightItem($items, 'source_writable', 'Mã nguồn có quyền ghi', fn () => $this->preflightWritable(BASE_PATH, 'Thư mục mã nguồn không có quyền ghi'));
@@ -255,14 +274,17 @@ final class TenantInstallerService
                 $this->waitingManual($jobId, $step, $e);
                 return $this->status($jobId);
             } catch (Throwable $e) {
-                $this->finishStep($jobId, $step, 'FAILED', $e->getMessage(), ['type' => get_class($e)], $actor);
-                $this->failJob($jobId, $step, 'STEP_FAILED', $e->getMessage());
-                $this->audit->write($actor, 'tenant_install.failed', $this->jobVillageId($jobId), 'Khởi tạo đơn vị lỗi', ['job_id' => $jobId, 'step' => $step, 'error' => $e->getMessage()], 'ERROR');
+                $message = (string) $this->verifier->redactForDiagnostics($e->getMessage());
+                $details = $e instanceof TenantProvisioningVerificationException || $e instanceof CpanelMysqlProvisioningException ? $e->details() : ['type' => get_class($e)];
+                $code = $this->provisioningErrorCode($e, 'STEP_FAILED');
+                $this->finishStep($jobId, $step, 'FAILED', $message, $details, $actor);
+                $this->failJob($jobId, $step, $code, $message);
+                $this->audit->write($actor, 'tenant_install.failed', $this->jobVillageId($jobId), 'Khởi tạo đơn vị lỗi', ['job_id' => $jobId, 'step' => $step, 'error' => $message], 'ERROR');
                 return $this->status($jobId);
             }
         }
 
-        $this->db()->prepare('UPDATE tenant_install_jobs SET status="READY", current_step="complete", progress_percent=100, finished_at=NOW() WHERE id=:id')->execute(['id' => $jobId]);
+        $this->db()->prepare('UPDATE tenant_install_jobs SET status="READY", current_step="READY", progress_percent=100, finished_at=NOW() WHERE id=:id')->execute(['id' => $jobId]);
         $this->audit->write($actor, 'tenant_install.ready', $this->jobVillageId($jobId), 'Khởi tạo đơn vị hoàn tất', ['job_id' => $jobId]);
         return $this->status($jobId);
     }
@@ -272,6 +294,10 @@ final class TenantInstallerService
         return match ($step) {
             'validate_input' => ['message' => 'Dữ liệu hợp lệ'],
             'check_domain' => $this->checkDomain($input),
+            'prepare_cpanel_database' => $this->prepareCpanelDatabase($input),
+            'prepare_cpanel_user' => $this->prepareCpanelUser($input),
+            'prepare_cpanel_privileges' => $this->prepareCpanelPrivileges($input),
+            'verify_cpanel_state' => $this->verifyCpanelState($input),
             'check_database_connection' => $this->checkDatabaseConnection($input),
             'verify_database_ready' => $this->verifyDatabaseReady($input),
             'initialize_database' => $this->initializeDatabase($input),
@@ -282,7 +308,8 @@ final class TenantInstallerService
             'write_config' => $this->writeConfig($input),
             'create_storage' => $this->createStorage($input),
             'health_check' => $this->healthCheck($input),
-            'mark_ready' => $this->markReady($jobId),
+            'activation_gate' => $this->activationGate($jobId, $input),
+            'mark_ready' => $this->markReady($jobId, $input),
             default => throw new RuntimeException('Step không hợp lệ: ' . $step),
         };
     }
@@ -329,6 +356,12 @@ final class TenantInstallerService
             'database_username' => $username,
             'database_password' => (string) ($input['database_password'] ?? $input['db_password'] ?? ''),
             'database_charset' => $charset,
+            'cpanel_auto_provision' => $this->truthy($input['cpanel_auto_provision'] ?? $input['cpanelAutoProvision'] ?? false),
+            'cpanel_account_prefix' => trim((string) ($input['cpanel_account_prefix'] ?? $input['cpanelAccountPrefix'] ?? getenv('CPANEL_ACCOUNT_PREFIX') ?: getenv('CPANEL_USER') ?: '')),
+            'cpanel_host' => trim((string) ($input['cpanel_host'] ?? $input['cpanelHost'] ?? getenv('CPANEL_HOST') ?: '')),
+            'cpanel_port' => (int) ($input['cpanel_port'] ?? $input['cpanelPort'] ?? getenv('CPANEL_PORT') ?: 2083),
+            'cpanel_username' => trim((string) ($input['cpanel_username'] ?? $input['cpanelUsername'] ?? getenv('CPANEL_USERNAME') ?: getenv('CPANEL_USER') ?: '')),
+            'cpanel_token' => (string) (getenv('CPANEL_API_TOKEN') ?: ''),
             'admin_email' => strtolower(trim((string) ($input['admin_email'] ?? ('admin@' . $domain)))),
             'admin_username' => $this->adminUsername((string) ($input['admin_username'] ?? $input['admin_email'] ?? ('admin@' . $domain))),
             'admin_name' => trim((string) ($input['admin_name'] ?? 'Quản trị ' . $name)),
@@ -361,8 +394,27 @@ final class TenantInstallerService
 
     private function checkDatabaseConnection(array $input): array
     {
-        $this->tenantPdo($input)->query('SELECT 1');
-        return ['message' => 'Kết nối cơ sở dữ liệu đơn vị thành công'];
+        return $this->verifier->verifyDatabaseIdentity($input, fn (array $data): PDO => $this->tenantPdo($data));
+    }
+
+    private function prepareCpanelDatabase(array $input): array
+    {
+        return $this->cpanel->ensureDatabase($input);
+    }
+
+    private function prepareCpanelUser(array $input): array
+    {
+        return $this->cpanel->ensureUser($input);
+    }
+
+    private function prepareCpanelPrivileges(array $input): array
+    {
+        return $this->cpanel->ensureAssociationAndPrivileges($input);
+    }
+
+    private function verifyCpanelState(array $input): array
+    {
+        return $this->cpanel->verify($input);
     }
 
     private function verifyDatabaseReady(array $input): array
@@ -508,8 +560,7 @@ final class TenantInstallerService
 
     private function healthCheck(array $input): array
     {
-        $this->tenantPdo($input)->query('SELECT COUNT(*) FROM users');
-        return ['message' => 'Kiểm tra sức khỏe cơ sở dữ liệu thành công'];
+        return $this->verifier->verifyApplicationBootstrap($input, fn (array $data): PDO => $this->tenantPdo($data));
     }
 
     private function executeDryRunStep(string $step, array $input): array
@@ -517,6 +568,10 @@ final class TenantInstallerService
         return match ($step) {
             'validate_input' => ['message' => 'Dữ liệu hợp lệ'],
             'check_domain' => $this->checkDomain($input),
+            'prepare_cpanel_database' => $this->prepareCpanelDatabase($input),
+            'prepare_cpanel_user' => $this->prepareCpanelUser($input),
+            'prepare_cpanel_privileges' => $this->prepareCpanelPrivileges($input),
+            'verify_cpanel_state' => $this->verifyCpanelState($input),
             'check_database_connection' => $this->preflightDatabaseConnection($input),
             'check_database_empty' => $this->preflightDatabaseEmpty($input),
             'check_database_privileges' => $this->preflightDatabasePrivileges($input),
@@ -539,11 +594,12 @@ final class TenantInstallerService
                 'details' => $this->redact(is_array($details) ? $details : []),
             ];
         } catch (Throwable $e) {
+            $message = (string) $this->verifier->redactForDiagnostics($e->getMessage());
             $items[] = [
                 'key' => $key,
                 'label' => $label,
                 'status' => 'FAIL',
-                'message' => $e->getMessage(),
+                'message' => $message,
                 'fix' => $this->preflightFix($key),
                 'details' => null,
             ];
@@ -552,8 +608,19 @@ final class TenantInstallerService
 
     private function preflightDatabaseConnection(array $input): array
     {
-        $this->tenantPdo($input)->query('SELECT 1');
-        return ['message' => 'Kết nối cơ sở dữ liệu đơn vị thành công'];
+        return $this->verifier->verifyDatabaseIdentity($input, fn (array $data): PDO => $this->tenantPdo($data));
+    }
+
+    private function preflightCpanelProvisioning(array $input): array
+    {
+        $this->cpanel->validateTrustedContext($input);
+        return [
+            'message' => 'cPanel provisioning can prepare DB/user/grants before tenant DB connection',
+            'database' => $input['database_name'],
+            'username' => $input['database_username'],
+            'autoProvision' => true,
+            'privileges' => CpanelMysqlProvisioningService::REQUIRED_PRIVILEGES,
+        ];
     }
 
     private function preflightDatabaseEmpty(array $input): array
@@ -648,8 +715,32 @@ final class TenantInstallerService
         };
     }
 
-    private function markReady(int $jobId): array
+    private function activationGate(int $jobId, array $input): array
     {
+        $registry = null;
+        $villageId = $this->jobVillageId($jobId);
+        if ($villageId > 0) {
+            $stmt = $this->db()->prepare('SELECT code, domain, subdomain, database_name, database_host, database_charset, status FROM villages WHERE id=:id LIMIT 1');
+            $stmt->execute(['id' => $villageId]);
+            $registry = $stmt->fetch() ?: null;
+        }
+
+        $gates = [
+            'databaseIdentity' => $this->verifier->verifyDatabaseIdentity($input, fn (array $data): PDO => $this->tenantPdo($data)),
+            'schema' => $this->verifier->verifySchema($input, fn (array $data): PDO => $this->tenantPdo($data)),
+            'seed' => $this->verifier->verifySeed($input, fn (array $data): PDO => $this->tenantPdo($data)),
+            'tenantIdentity' => $this->verifier->verifyTenantIdentity($input, fn (array $data): PDO => $this->tenantPdo($data)),
+            'permissionBaseline' => $this->verifier->verifyPermissionBaseline($input, fn (array $data): PDO => $this->tenantPdo($data)),
+            'applicationBootstrap' => $this->verifier->verifyApplicationBootstrap($input, fn (array $data): PDO => $this->tenantPdo($data)),
+            'envRegistryConsistency' => $this->verifier->verifyEnvRegistryConsistency($input, $registry),
+        ];
+
+        return ['message' => 'Activation gate passed', 'gates' => $gates];
+    }
+
+    private function markReady(int $jobId, array $input): array
+    {
+        $this->activationGate($jobId, $input);
         $villageId = $this->jobVillageId($jobId);
         if ($villageId > 0) {
             $this->db()->prepare(
@@ -854,7 +945,7 @@ final class TenantInstallerService
     private function startStep(int $jobId, string $step, int $index, int $totalSteps, array $actor): void
     {
         $percent = (int) floor(($index / max(1, $totalSteps)) * 100);
-        $this->db()->prepare('UPDATE tenant_install_jobs SET current_step=:step, progress_percent=:percent, status="CREATING" WHERE id=:id')->execute(['id' => $jobId, 'step' => $step, 'percent' => $percent]);
+        $this->db()->prepare('UPDATE tenant_install_jobs SET current_step=:step, progress_percent=:percent, status="CREATING" WHERE id=:id')->execute(['id' => $jobId, 'step' => $this->provisioningStateForStep($step), 'percent' => $percent]);
         $this->db()->prepare(
             'INSERT INTO tenant_install_job_steps (job_id, step_key, status, attempts, started_at)
              VALUES (:job_id,:step,"RUNNING",1,NOW())
@@ -891,6 +982,7 @@ final class TenantInstallerService
 
     private function failJob(int $jobId, string $step, string $code, string $message): void
     {
+        $message = (string) $this->verifier->redactForDiagnostics($message);
         $villageId = $this->jobVillageId($jobId);
         if ($villageId > 0) {
             $this->db()->prepare('UPDATE villages SET status="FAILED", last_error=:error WHERE id=:id')->execute(['id' => $villageId, 'error' => substr($message, 0, 255)]);
@@ -983,14 +1075,38 @@ final class TenantInstallerService
 
     private function redact(array $value): array
     {
-        foreach ($value as $key => $item) {
-            if (preg_match('/password|secret|token/i', (string) $key)) {
-                $value[$key] = '[REDACTED]';
-            } elseif (is_array($item)) {
-                $value[$key] = $this->redact($item);
-            }
+        return (array) $this->verifier->redactForDiagnostics($value);
+    }
+
+    private function provisioningStateForStep(string $step): string
+    {
+        return match ($step) {
+            'validate_input', 'check_domain' => 'PENDING',
+            'prepare_cpanel_database', 'prepare_cpanel_user', 'prepare_cpanel_privileges', 'verify_cpanel_state' => 'DB_PREPARING',
+            'check_database_connection' => 'DB_ACCESS_VERIFYING',
+            'verify_database_ready', 'initialize_database' => 'DB_PREPARING',
+            'import_schema' => 'SCHEMA_INSTALLING',
+            'import_seed' => 'SEEDING',
+            'create_tenant_record', 'create_admin', 'write_config', 'create_storage', 'health_check', 'activation_gate' => 'VERIFYING',
+            'mark_ready' => 'READY',
+            default => $step,
+        };
+    }
+
+    private function provisioningErrorCode(Throwable $e, string $fallback): string
+    {
+        if ($e instanceof TenantProvisioningVerificationException) {
+            return $e->verificationCode();
         }
-        return $value;
+        if ($e instanceof CpanelMysqlProvisioningException) {
+            return $e->provisioningCode();
+        }
+        return $fallback;
+    }
+
+    private function truthy(mixed $value): bool
+    {
+        return in_array(strtolower((string) $value), ['1', 'true', 'yes', 'on'], true);
     }
 
     private function markAllPendingRolledBack(int $jobId): void

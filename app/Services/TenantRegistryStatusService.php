@@ -7,7 +7,7 @@ use PDO;
 use PDOException;
 use Throwable;
 
-final class TenantRegistryStatusService
+final class TenantRegistryStatusService implements TenantRuntimeStatusProvider
 {
     private ?PDO $db = null;
     private ?array $villageColumns = null;
@@ -87,6 +87,61 @@ final class TenantRegistryStatusService
         ]);
         $row = $stmt->fetch();
         return $row ?: null;
+    }
+
+    public function platformMaintenance(): array
+    {
+        try {
+            $stmt = $this->db()->prepare(
+                "SELECT setting_key, setting_value, setting_type, updated_at FROM platform_settings WHERE setting_key IN ('maintenance.platform_enabled','maintenance.start_at','maintenance.expected_end_at','maintenance.message','maintenance_notice.enabled','maintenance_notice.title','maintenance_notice.start_at','maintenance_notice.expected_end_at','maintenance_notice.message')"
+            );
+            $stmt->execute();
+            $result = ['enabled' => false, 'title' => 'Hệ thống đang bảo trì', 'startAt' => '', 'expectedEndAt' => '', 'message' => ''];
+            $legacy = [];
+            foreach ($stmt->fetchAll() ?: [] as $row) {
+                $key = (string) ($row['setting_key'] ?? '');
+                if ($key === 'maintenance.platform_enabled') $result['enabled'] = filter_var((string) ($row['setting_value'] ?? ''), FILTER_VALIDATE_BOOLEAN);
+                elseif (str_starts_with($key, 'maintenance_notice.')) {
+                    $field = substr($key, strlen('maintenance_notice.'));
+                    $map = ['title' => 'title', 'start_at' => 'startAt', 'expected_end_at' => 'expectedEndAt', 'message' => 'message'];
+                    if (isset($map[$field])) $result[$map[$field]] = trim((string) ($row['setting_value'] ?? ''));
+                } elseif (str_starts_with($key, 'maintenance.')) $legacy[$key] = trim((string) ($row['setting_value'] ?? ''));
+            }
+            if ($result['startAt'] === '') $result['startAt'] = $legacy['maintenance.start_at'] ?? '';
+            if ($result['expectedEndAt'] === '') $result['expectedEndAt'] = $legacy['maintenance.expected_end_at'] ?? '';
+            if ($result['message'] === '') $result['message'] = $legacy['maintenance.message'] ?? '';
+            return $result;
+        } catch (Throwable $e) {
+            error_log('[PLATFORM_MAINTENANCE_CHECK_FAILED] ' . json_encode([
+                'sqlstate' => $e instanceof PDOException ? ($e->errorInfo[0] ?? $e->getCode()) : $e->getCode(),
+                'code' => (string) $e->getCode(),
+            ], JSON_UNESCAPED_SLASHES));
+            return ['enabled' => false, 'startAt' => '', 'expectedEndAt' => '', 'message' => ''];
+        }
+    }
+
+    public function maintenanceNotice(): array
+    {
+        try {
+            $stmt = $this->db()->prepare("SELECT setting_key, setting_value, updated_at FROM platform_settings WHERE setting_key IN ('maintenance_notice.enabled','maintenance_notice.title','maintenance_notice.start_at','maintenance_notice.expected_end_at','maintenance_notice.message')");
+            $stmt->execute();
+            $notice = ['enabled' => false, 'title' => 'Thông báo bảo trì', 'startAt' => '', 'expectedEndAt' => '', 'message' => '', 'version' => ''];
+            $versionParts = [];
+            $map = ['maintenance_notice.title' => 'title', 'maintenance_notice.start_at' => 'startAt', 'maintenance_notice.expected_end_at' => 'expectedEndAt', 'maintenance_notice.message' => 'message'];
+            foreach ($stmt->fetchAll() ?: [] as $row) {
+                $key = (string) ($row['setting_key'] ?? '');
+                $value = (string) ($row['setting_value'] ?? '');
+                if ($key === 'maintenance_notice.enabled') $notice['enabled'] = filter_var($value, FILTER_VALIDATE_BOOLEAN);
+                elseif (isset($map[$key])) $notice[$map[$key]] = trim($value);
+                $versionParts[] = $key . '=' . $value . '@' . (string) ($row['updated_at'] ?? '');
+            }
+            sort($versionParts);
+            $notice['version'] = substr(hash('sha256', implode('|', $versionParts)), 0, 16);
+            return $notice;
+        } catch (Throwable $e) {
+            error_log('[MAINTENANCE_NOTICE_CHECK_FAILED] ' . $e->getMessage());
+            return ['enabled' => false, 'title' => 'Thông báo bảo trì', 'startAt' => '', 'expectedEndAt' => '', 'message' => '', 'version' => ''];
+        }
     }
 
     private function columnSql(string $column): string

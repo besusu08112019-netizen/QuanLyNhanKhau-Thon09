@@ -64,7 +64,9 @@ final class DefenseSecurityController extends BaseController
     {
         $user = $this->requirePermission('defense_security', $id ? 'update' : 'create');
         $input = (array) $this->input();
-        $this->requireInputFields($input, ['citizen_id' => 'Nhân khẩu']);
+        if (in_array($type, ['nvqs', 'militia', 'security_force', 'security_record'], true)) {
+            $this->requireInputFields($input, ['citizen_id' => 'Nhân khẩu']);
+        }
         try {
             $before = null;
             if ($type === 'nvqs') { $before = $id ? $this->defense->findNvqs($id) : null; $row = $this->defense->saveNvqs($input, (int) $user['id'], $id); }

@@ -12,6 +12,8 @@ final class Dashboard extends BaseModel
 {
     private ?PopulationStatistics $statistics = null;
     private ?HouseholdCategoryService $categoryService = null;
+    private array $summaryMemo = [];
+    private array $tableExistsMemo = [];
 
     private const MERITORIOUS_POLICY_COLUMNS = [
         'martyr_relative',
@@ -58,8 +60,10 @@ final class Dashboard extends BaseModel
     {
         $errors = [];
         $metrics = $this->safeWidget('metrics', fn() => $this->metrics($filters), $this->defaultMetrics(), $errors);
-        $businessDashboard = $this->safeWidget('household_business.dashboard', fn() => (new \App\Models\HouseholdBusiness())->dashboard(), ['production_households' => 0, 'business_households' => 0, 'production_business_households' => 0, 'business_worker_total' => 0], $errors);
+        $businessModel = new \App\Models\HouseholdBusiness();
+        $businessDashboard = $this->safeWidget('household_business.dashboard', fn() => $businessModel->dashboard(), ['production_households' => 0, 'business_households' => 0, 'production_business_households' => 0, 'business_worker_total' => 0], $errors);
         $metrics = array_merge($metrics, $businessDashboard);
+        $businessCharts = $this->safeWidget('household_business.charts', fn() => $businessModel->charts(), ['types' => [], 'sectors' => [], 'statuses' => []], $errors);
         $charts = [
             'population' => $this->safeWidget('charts.population', fn() => $this->populationChart($filters), [], $errors),
             'households' => $this->safeWidget('charts.households', fn() => $this->householdChart($filters), [], $errors),
@@ -78,9 +82,9 @@ final class Dashboard extends BaseModel
             'gpsProgress' => $this->safeWidget('charts.gpsProgress', fn() => $this->gpsProgressChart($filters), [], $errors),
             'profileProgress' => $this->safeWidget('charts.profileProgress', fn() => $this->profileProgressChart($filters), [], $errors),
             'healthInsurance' => $this->safeWidget('charts.healthInsurance', fn() => $this->healthInsuranceChart($filters), [], $errors),
-            'businessTypes' => $this->safeWidget('charts.businessTypes', fn() => (new \App\Models\HouseholdBusiness())->charts()['types'] ?? [], [], $errors),
-            'businessSectors' => $this->safeWidget('charts.businessSectors', fn() => (new \App\Models\HouseholdBusiness())->charts()['sectors'] ?? [], [], $errors),
-            'businessStatuses' => $this->safeWidget('charts.businessStatuses', fn() => (new \App\Models\HouseholdBusiness())->charts()['statuses'] ?? [], [], $errors),
+            'businessTypes' => $businessCharts['types'] ?? [],
+            'businessSectors' => $businessCharts['sectors'] ?? [],
+            'businessStatuses' => $businessCharts['statuses'] ?? [],
         ];
 
         $payload = [
@@ -172,6 +176,11 @@ final class Dashboard extends BaseModel
             'health_insurance_uninsured_count' => 0,
             'health_insurance_coverage_percent' => 0,
             'health_insurance_percent' => 0,
+            'health_insurance_expiring_30_count' => 0,
+            'health_insurance_expiring_15_count' => 0,
+            'health_insurance_expires_today_count' => 0,
+            'health_insurance_expired_count' => 0,
+            'health_insurance_unknown_expiry_count' => 0,
             'elderly_health_insurance_count' => 0,
             'elderly_health_insurance_missing_count' => 0,
             'elderly_social_assistance_count' => 0,
@@ -424,6 +433,7 @@ final class Dashboard extends BaseModel
 
     private function gisSummary(array $filters): array
     {
+        return $this->memo('gisSummary', $filters, function () use ($filters) {
         [$where, $params] = $this->householdWhere($filters);
         $hasLat = $this->columnExists('households', 'latitude');
         $hasLng = $this->columnExists('households', 'longitude');
@@ -445,10 +455,12 @@ final class Dashboard extends BaseModel
             'activeMarkers' => $located,
             'heatmapReady' => $located > 0,
         ];
+        });
     }
 
     private function profileSummary(array $filters): array
     {
+        return $this->memo('profileSummary', $filters, function () use ($filters) {
         [$householdWhere, $householdParams] = $this->householdWhere($filters);
         [$citizenWhere, $citizenParams] = $this->citizenWhere($filters);
         $citizenTotal = (int) (($this->fetchOne("SELECT COUNT(*) AS total FROM citizens c INNER JOIN households h ON h.id = c.household_id $citizenWhere", $citizenParams) ?: [])['total'] ?? 0);
@@ -465,6 +477,7 @@ final class Dashboard extends BaseModel
             'householdMissingPhoto' => max(0, $householdTotal - $householdWithPhoto),
             'householdMissingDocuments' => max(0, $householdTotal - $householdWithFiles),
         ];
+        });
     }
 
     private function tasks(array $filters): array
@@ -482,7 +495,7 @@ final class Dashboard extends BaseModel
 
     private function householdReviewCounts(array $filters): array
     {
-        return $this->statistics()->householdReviewCounts($filters);
+        return $this->memo('householdReviewCounts', $filters, fn() => $this->statistics()->householdReviewCounts($filters));
     }
 
     private function gpsProgressChart(array $filters): array
@@ -505,11 +518,13 @@ final class Dashboard extends BaseModel
 
     private function missingGpsCount(array $filters): int
     {
+        return $this->memo('missingGpsCount', $filters, function () use ($filters) {
         [$where, $params] = $this->householdWhere($filters);
         if (!$this->columnExists('households', 'latitude') || !$this->columnExists('households', 'longitude')) {
             return (int) (($this->fetchOne("SELECT COUNT(*) AS total FROM households h $where", $params) ?: [])['total'] ?? 0);
         }
         return (int) (($this->fetchOne("SELECT COUNT(*) AS total FROM households h $where AND (h.latitude IS NULL OR h.latitude = '' OR h.longitude IS NULL OR h.longitude = '')", $params) ?: [])['total'] ?? 0);
+        });
     }
 
     private function missingCitizenFieldCount(array $filters, string $column): int
@@ -686,25 +701,24 @@ final class Dashboard extends BaseModel
     {
         $m = $this->metrics($filters);
         $kpis = [
-            $this->kpi('Tổng nhân khẩu', $m['total_citizens'] ?? 0, 'người', 'fa-users', 'blue'),
-            $this->kpi('Nam', $m['male_count'] ?? 0, 'người', 'fa-mars', 'cyan'),
-            $this->kpi('Nữ', $m['female_count'] ?? 0, 'người', 'fa-venus', 'pink'),
-            $this->kpi('Trẻ em', $m['children_count'] ?? 0, 'người', 'fa-child-reaching', 'green'),
-            $this->kpi('Người cao tuổi', $m['elderly_count'] ?? 0, 'người', 'fa-person-cane', 'purple'),
-            $this->kpi('Tạm trú', $m['temporary_residence_count'] ?? $m['temporary_count'] ?? 0, 'người', 'fa-location-dot', 'orange'),
-            $this->kpi('Tạm vắng', $m['temporary_absence_count'] ?? $m['away_count'] ?? 0, 'người', 'fa-person-walking-arrow-right', 'pink'),
-            $this->kpi('BHYT', $m['health_insurance_count'] ?? 0, 'người', 'fa-notes-medical', 'green'),
-            $this->kpi('70+ có BHYT', $m['age_70_plus_health_insurance_count'] ?? $m['elderly_health_insurance_count'] ?? 0, 'người', 'fa-shield-heart', 'green', ['action' => 'policyAlerts.open', 'alertType' => 'age_70_health_insurance_effective', 'alertStatus' => '']),
-            $this->kpi('75+ hưởng BTXH', $m['age_75_plus_social_assistance_count'] ?? $m['elderly_social_assistance_count'] ?? 0, 'người', 'fa-hand-holding-heart', 'orange'),
+            $this->populationPersonKpi('population_total', 'Tổng nhân khẩu', $m['total_citizens'] ?? 0, 'fa-users', 'blue', []),
+            $this->populationPersonKpi('gender_male', 'Nam', $m['male_count'] ?? 0, 'fa-mars', 'cyan', ['gender' => 'Nam']),
+            $this->populationPersonKpi('gender_female', 'Nữ', $m['female_count'] ?? 0, 'fa-venus', 'pink', ['gender' => 'Nữ']),
+            $this->populationPersonKpi('children', 'Trẻ em', $m['children_count'] ?? 0, 'fa-child-reaching', 'green', ['ageTo' => 15]),
+            $this->populationPersonKpi('elderly', 'Người cao tuổi', $m['elderly_count'] ?? 0, 'fa-person-cane', 'purple', ['ageFrom' => 60]),
+            $this->populationPersonKpi('temporary_residence', 'Tạm trú', $m['temporary_residence_count'] ?? $m['temporary_count'] ?? 0, 'fa-location-dot', 'orange', ['residencyStatus' => 'TEMPORARY']),
+            $this->populationPersonKpi('temporary_residence_expiring', 'Tạm trú sắp hết hạn', $m['temporary_residence_expiring_count'] ?? 0, 'fa-calendar-check', 'warning', ['residencyStatus' => 'TEMPORARY', 'temporaryResidenceStatus' => 'EXPIRING']),
+            $this->populationPersonKpi('temporary_residence_expired', 'Tạm trú đã hết hạn', $m['temporary_residence_expired_count'] ?? 0, 'fa-calendar-xmark', 'danger', ['residencyStatus' => 'TEMPORARY', 'temporaryResidenceStatus' => 'EXPIRED']),
+            $this->populationPersonKpi('temporary_absence', 'Tạm vắng', $m['temporary_absence_count'] ?? $m['away_count'] ?? 0, 'fa-person-walking-arrow-right', 'pink', ['presenceStatus' => 'AWAY']),
+            $this->populationPersonKpi('health_insurance_actual', 'BHYT', $m['health_insurance_count'] ?? 0, 'fa-notes-medical', 'green', ['healthInsuranceActual' => 1]),
+            $this->populationPersonKpi('health_insurance_expiring_30', 'BHYT sắp hết hạn', $m['health_insurance_expiring_30_count'] ?? 0, 'fa-clock', 'warning', ['healthInsuranceExpiry' => 'expiring_30']),
+            $this->populationPersonKpi('health_insurance_expired', 'BHYT đã hết hạn', $m['health_insurance_expired_count'] ?? 0, 'fa-triangle-exclamation', 'danger', ['healthInsuranceExpiry' => 'expired']),
+            $this->populationPersonKpi('health_insurance_missing_expiry', 'Thiếu ngày hết hạn', $m['health_insurance_missing_expiry_count'] ?? $m['health_insurance_unknown_expiry_count'] ?? 0, 'fa-calendar-xmark', 'warning', ['healthInsuranceExpiry' => 'missing_expiry']),
+            $this->populationPersonKpi('age_70_receiving_health_insurance', '70+ đang hưởng BHYT', $m['age_70_plus_receiving_health_insurance_count'] ?? 0, 'fa-shield-heart', 'green', ['ageFrom' => AgePolicy::BHYT_DEFAULT_AGE, 'policyReviewAlert' => 'age_70', 'policyReviewResult' => 'RECEIVING_HEALTH_INSURANCE']),
+            $this->populationPersonKpi('age_75_receiving_social_assistance', '75+ hưởng BTXH', $m['age_75_plus_social_assistance_count'] ?? $m['elderly_social_assistance_count'] ?? 0, 'fa-hand-holding-heart', 'orange', ['ageFrom' => AgePolicy::SOCIAL_ALLOWANCE_DEFAULT_AGE, 'socialAssistanceReceiving' => 1]),
         ];
         if ((int) ($m['gender_other_count'] ?? 0) > 0) {
-            $kpis[] = $this->kpi('Giới tính khác', $m['gender_other_count'], 'người', 'fa-venus-mars', 'cyan');
-        }
-        if ((int) ($m['age_70_plus_without_health_insurance_count'] ?? $m['elderly_health_insurance_missing_count'] ?? 0) > 0) {
-            $kpis[] = $this->kpi('70+ cần rà soát BHYT', $m['age_70_plus_without_health_insurance_count'] ?? $m['elderly_health_insurance_missing_count'], 'người', 'fa-triangle-exclamation', 'orange', ['action' => 'policyAlerts.open', 'alertType' => 'age_70_health_insurance_missing', 'alertStatus' => '']);
-        }
-        if ((int) ($m['age_75_plus_without_social_assistance_record_count'] ?? $m['elderly_social_assistance_review_count'] ?? 0) > 0) {
-            $kpis[] = $this->kpi("Ng\u{01B0}\u{1EDD}i t\u{1EEB} 75 tu\u{1ED5}i c\u{1EA7}n r\u{00E0} so\u{00E1}t BTXH", $m['age_75_plus_without_social_assistance_record_count'] ?? $m['elderly_social_assistance_review_count'], "ng\u{01B0}\u{1EDD}i", 'fa-triangle-exclamation', 'orange', ['action' => 'policyAlerts.open', 'alertType' => 'age_75_social_assistance_legacy_missing_record', 'alertStatus' => 'pending']);
+            $kpis[] = $this->populationPersonKpi('gender_other', 'Giới tính khác', $m['gender_other_count'], 'fa-venus-mars', 'cyan', ['gender' => 'Khác']);
         }
         return [
             'module' => 'population',
@@ -715,6 +729,10 @@ final class Dashboard extends BaseModel
                 'age_70_plus_count' => (int) ($m['age_70_plus_count'] ?? 0),
                 'age_70_plus_health_insurance_count' => (int) ($m['age_70_plus_health_insurance_count'] ?? 0),
                 'age_70_plus_without_health_insurance_count' => (int) ($m['age_70_plus_without_health_insurance_count'] ?? 0),
+                'age_70_plus_receiving_health_insurance_count' => (int) ($m['age_70_plus_receiving_health_insurance_count'] ?? 0),
+                'age_70_plus_not_receiving_health_insurance_count' => (int) ($m['age_70_plus_not_receiving_health_insurance_count'] ?? 0),
+                'age_70_plus_health_insurance_review_pending_count' => (int) ($m['age_70_plus_health_insurance_review_pending_count'] ?? 0),
+                'age_70_plus_health_insurance_review_unclassified_count' => (int) ($m['age_70_plus_health_insurance_review_unclassified_count'] ?? 0),
                 'age_75_plus_count' => (int) ($m['age_75_plus_count'] ?? 0),
                 'age_75_plus_social_assistance_count' => (int) ($m['age_75_plus_social_assistance_count'] ?? 0),
                 'age_75_plus_without_social_assistance_record_count' => (int) ($m['age_75_plus_without_social_assistance_record_count'] ?? 0),
@@ -817,6 +835,16 @@ final class Dashboard extends BaseModel
         return array_merge(['label'=>$label,'value'=>(float) $value,'unit'=>$unit,'icon'=>$icon,'tone'=>$tone], $extra);
     }
 
+    private function populationPersonKpi(string $key, string $label, mixed $value, string $icon, string $tone, array $filters): array
+    {
+        return $this->kpi($label, $value, 'người', $icon, $tone, [
+            'key' => $key,
+            'action' => 'populationKpi.detail',
+            'detailTitle' => $label,
+            'detailFilters' => $filters,
+        ]);
+    }
+
     private function emptyDomainDashboard(string $module, string $title, array $cards, array $chartKeys): array
     {
         $tones = ['green','blue','orange','cyan','purple','pink'];
@@ -877,7 +905,7 @@ final class Dashboard extends BaseModel
     private function householdWhere(array $filters): array
     {
         $filters = $this->normalizeFilters($filters);
-        $where = [$this->statistics()->statisticalHouseholdCondition('h')];
+        $where = [$this->activeHouseholdCondition('h')];
         $params = [];
         if ($filters['householdStatus']) { if (in_array($filters['householdStatus'], ['resident', 'away_for_work', 'settled_elsewhere', 'partial', 'inactive', 'outside'], true)) { $where[] = $this->residenceStatusSql('h') . ' = :household_status'; $params['household_status'] = $filters['householdStatus']; } else { $where[] = 'h.status = :household_status'; $params['household_status'] = $filters['householdStatus']; } }
         if ($filters['residenceStatus']) { $where[] = $this->residenceStatusSql('h') . ' = :residence_status'; $params['residence_status'] = $filters['residenceStatus'] === 'outside' ? 'settled_elsewhere' : $filters['residenceStatus']; }
@@ -1010,8 +1038,19 @@ final class Dashboard extends BaseModel
 
     private function tableExists(string $table): bool
     {
+        $key = $this->databaseName() . '.' . $table;
+        if (array_key_exists($key, $this->tableExistsMemo)) return $this->tableExistsMemo[$key];
         $row = $this->fetchOne('SELECT COUNT(*) AS total FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :table', ['table' => $table]);
-        return (int) ($row['total'] ?? 0) > 0;
+        return $this->tableExistsMemo[$key] = (int) ($row['total'] ?? 0) > 0;
+    }
+
+    private function memo(string $scope, array $filters, callable $resolver): mixed
+    {
+        $key = $scope . ':' . md5(json_encode($this->normalizeFilters($filters), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '');
+        if (!array_key_exists($key, $this->summaryMemo)) {
+            $this->summaryMemo[$key] = $resolver();
+        }
+        return $this->summaryMemo[$key];
     }
 
     private function tenantLiteral(string $table, string $alias = ''): string

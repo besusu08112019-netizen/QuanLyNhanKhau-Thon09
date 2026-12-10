@@ -108,13 +108,13 @@ final class PlatformSettingsRepository
                 $missing[] = 'column ' . $name;
                 continue;
             }
-            if (strtolower((string) $column['COLUMN_TYPE']) !== $expected['type']) {
+            if (!$this->columnTypeMatches((string) $column['COLUMN_TYPE'], $expected['type'])) {
                 $missing[] = 'column ' . $name . ' type';
             }
             if ((string) $column['IS_NULLABLE'] !== $expected['nullable']) {
                 $missing[] = 'column ' . $name . ' nullability';
             }
-            if (isset($expected['default']) && (string) ($column['COLUMN_DEFAULT'] ?? '') !== $expected['default']) {
+            if (isset($expected['default']) && !$this->columnDefaultMatches($column['COLUMN_DEFAULT'] ?? null, $expected['default'])) {
                 $missing[] = 'column ' . $name . ' default';
             }
             if (isset($expected['extra']) && !str_contains(strtolower((string) $column['EXTRA']), $expected['extra'])) {
@@ -204,6 +204,20 @@ final class PlatformSettingsRepository
         $index = $indexes[$name] ?? null;
         if (!$index) return false;
         return $index['nonUnique'] === $nonUnique && ($index['columns'] ?? []) === $columns;
+    }
+
+    private function columnTypeMatches(string $actual, string $expected): bool
+    {
+        $actual = strtolower(trim($actual));
+        $expected = strtolower(trim($expected));
+        if ($actual === $expected) return true;
+        return preg_replace('/\(\d+\)/', '', $actual) === preg_replace('/\(\d+\)/', '', $expected);
+    }
+
+    private function columnDefaultMatches(mixed $actual, string $expected): bool
+    {
+        if ($actual === null) return $expected === '';
+        return trim((string) $actual, "'\"") === $expected;
     }
 
     private function countRows(string $table): int

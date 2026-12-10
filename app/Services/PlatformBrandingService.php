@@ -9,6 +9,8 @@ use Throwable;
 
 final class PlatformBrandingService
 {
+    public const CONTROL_CENTER_LOGIN_BACKGROUND_FALLBACK = '/assets/images/control-center-login-hero.webp';
+
     public const ASSETS = [
         'control_center_logo' => [
             'key' => 'branding.control_center_logo',
@@ -39,6 +41,14 @@ final class PlatformBrandingService
             'folder' => 'default-login-background',
             'prefix' => 'login-background',
             'maxBytes' => 5242880,
+            'extensions' => ['png', 'jpg', 'jpeg', 'webp'],
+            'mimes' => ['image/png', 'image/jpeg', 'image/webp'],
+        ],
+        'control_center_login_background' => [
+            'key' => 'branding.control_center_login_background',
+            'folder' => 'control-center-login-background',
+            'prefix' => 'control-center-login-background',
+            'maxBytes' => 2097152,
             'extensions' => ['png', 'jpg', 'jpeg', 'webp'],
             'mimes' => ['image/png', 'image/jpeg', 'image/webp'],
         ],
@@ -77,7 +87,7 @@ final class PlatformBrandingService
             $branding[$type] = [
                 'type' => $type,
                 'configured' => $stored !== '',
-                'url' => $stored !== '' ? $this->publicUrl($type, $stored) : '',
+                'url' => $stored !== '' ? $this->publicUrl($type, $stored) : ($type === 'control_center_login_background' ? self::CONTROL_CENTER_LOGIN_BACKGROUND_FALLBACK : ''),
                 'stored' => $stored,
             ];
         }
@@ -91,7 +101,7 @@ final class PlatformBrandingService
             $branding[$type] = [
                 'type' => $type,
                 'configured' => false,
-                'url' => '',
+                'url' => $type === 'control_center_login_background' ? self::CONTROL_CENTER_LOGIN_BACKGROUND_FALLBACK : '',
                 'stored' => '',
             ];
         }
@@ -113,10 +123,27 @@ final class PlatformBrandingService
         return is_array($asset) ? (string) ($asset['url'] ?? '') : '';
     }
 
+    public function controlCenterLoginBackgroundUrl(): string
+    {
+        $asset = $this->publicBranding()['control_center_login_background'] ?? null;
+        $stored = is_array($asset) ? (string) ($asset['stored'] ?? '') : '';
+        if ($stored === '') {
+            return self::CONTROL_CENTER_LOGIN_BACKGROUND_FALLBACK;
+        }
+
+        try {
+            $this->resolveAssetPath('control_center_login_background', basename($stored));
+            return $this->publicUrl('control_center_login_background', $stored);
+        } catch (Throwable $e) {
+            error_log('[CONTROL_CENTER_LOGIN_BACKGROUND_FALLBACK] configured asset unavailable');
+            return self::CONTROL_CENTER_LOGIN_BACKGROUND_FALLBACK;
+        }
+    }
+
     public function storeUploadedAsset(string $type, array $file): array
     {
         $definition = $this->definition($type);
-        $inspection = $this->inspectImage($file, $definition);
+        $inspection = $this->inspectImage($file, $definition, $type);
         $dir = $this->assetRoot() . '/' . $definition['folder'];
         $this->ensureSafeDirectory($dir);
         $name = $definition['prefix'] . '-' . date('YmdHis') . '-' . bin2hex(random_bytes(6)) . '.' . $inspection['extension'];
@@ -134,6 +161,9 @@ final class PlatformBrandingService
             'size' => (int) $file['size'],
             'width' => $inspection['width'],
             'height' => $inspection['height'],
+            'warnings' => $type === 'control_center_login_background' && $inspection['width'] < 1600
+                ? ['Khuyến nghị dùng ảnh rộng tối thiểu 1600px để hiển thị tốt trên desktop.']
+                : [],
         ];
     }
 
@@ -147,10 +177,13 @@ final class PlatformBrandingService
         $path = $this->assetRoot() . '/' . $definition['folder'] . '/' . $name;
         $base = realpath($this->assetRoot());
         $real = realpath($path);
-        if (!$base || !$real || strpos($real, $base) !== 0 || !is_file($real)) {
+        if (!$base || !$real || strpos($real, $base) !== 0 || !is_file($real) || !is_readable($real)) {
             throw new InvalidArgumentException('Không tìm thấy asset');
         }
         $mime = $this->mimeType($real);
+        if (!in_array($mime, $definition['mimes'], true)) {
+            throw new InvalidArgumentException('MIME asset không hợp lệ');
+        }
         return ['path' => $real, 'mime' => $mime, 'mtime' => filemtime($real) ?: time()];
     }
 
@@ -178,14 +211,28 @@ final class PlatformBrandingService
         return self::ASSETS[$type];
     }
 
-    private function inspectImage(array $file, array $definition): array
+    private function inspectImage(array $file, array $definition, string $type): array
     {
-        if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK || !is_uploaded_file((string) ($file['tmp_name'] ?? ''))) {
-            throw new InvalidArgumentException('Vui lòng chọn file ảnh hợp lệ');
+        $isLoginBackground = $type === 'control_center_login_background';
+        $uploadError = (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE);
+        if ($uploadError !== UPLOAD_ERR_OK) {
+            if ($uploadError === UPLOAD_ERR_NO_FILE) {
+                throw new InvalidArgumentException($isLoginBackground ? 'Vui lòng chọn ảnh nền.' : 'Vui lòng chọn file ảnh hợp lệ');
+            }
+            if (in_array($uploadError, [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true)) {
+                throw new InvalidArgumentException($isLoginBackground ? 'Ảnh không được vượt quá 2 MB.' : 'Dung lượng ảnh không hợp lệ');
+            }
+            throw new InvalidArgumentException($isLoginBackground ? 'Không thể tải ảnh nền lên. Vui lòng thử lại.' : 'Không thể tải ảnh lên. Vui lòng thử lại.');
+        }
+        if (!is_uploaded_file((string) ($file['tmp_name'] ?? ''))) {
+            throw new InvalidArgumentException($isLoginBackground ? 'Không thể tải ảnh nền lên. Vui lòng thử lại.' : 'Không thể tải ảnh lên. Vui lòng thử lại.');
         }
         $size = (int) ($file['size'] ?? 0);
-        if ($size <= 0 || $size > (int) $definition['maxBytes']) {
-            throw new InvalidArgumentException('Dung lượng ảnh không hợp lệ');
+        if ($size <= 0) {
+            throw new InvalidArgumentException($isLoginBackground ? 'File ảnh không có dữ liệu.' : 'Dung lượng ảnh không hợp lệ');
+        }
+        if ($size > (int) $definition['maxBytes']) {
+            throw new InvalidArgumentException($isLoginBackground ? 'Ảnh không được vượt quá 2 MB.' : 'Dung lượng ảnh không hợp lệ');
         }
         $original = basename((string) ($file['name'] ?? ''));
         $extension = strtolower(pathinfo($original, PATHINFO_EXTENSION));

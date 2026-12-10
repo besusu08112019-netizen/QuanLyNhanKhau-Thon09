@@ -2,7 +2,7 @@
 
 define('BASE_PATH', __DIR__);
 define('APP_ROOT', __DIR__);
-define('APP_ASSET_VERSION', 'household-head-report-20261011T1745');
+define('APP_ASSET_VERSION', 'temporary-residence-dates-20260916-1');
 
 require_once BASE_PATH . '/app/Core/Autoloader.php';
 require_once BASE_PATH . '/config/env.php';
@@ -11,9 +11,9 @@ function send_security_headers(): void
 {
     header('X-Content-Type-Options: nosniff');
     header('X-Frame-Options: SAMEORIGIN');
-    header('Referrer-Policy: same-origin');
+    header('Referrer-Policy: strict-origin-when-cross-origin');
     header('Permissions-Policy: geolocation=(self), camera=(self)');
-    header("Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://fonts.googleapis.com; font-src 'self' https://cdnjs.cloudflare.com https://fonts.gstatic.com data:; img-src 'self' data: blob: https://images.unsplash.com https://*.tile.openstreetmap.org https://*.openstreetmap.fr https://*.basemaps.cartocdn.com https://*.arcgisonline.com; connect-src 'self'; frame-src 'self' https://www.openstreetmap.org; frame-ancestors 'self'; base-uri 'self'; form-action 'self'");
+    header("Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://fonts.googleapis.com; font-src 'self' https://cdnjs.cloudflare.com https://fonts.gstatic.com data:; img-src 'self' data: blob: https://images.unsplash.com https://tile.openstreetmap.org https://*.tile.openstreetmap.org https://*.openstreetmap.fr https://*.basemaps.cartocdn.com https://*.arcgisonline.com; connect-src 'self'; frame-src 'self' https://www.openstreetmap.org; frame-ancestors 'self'; base-uri 'self'; form-action 'self'");
     if ((!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https')) {
         header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
     }
@@ -81,10 +81,12 @@ use App\Controllers\VillageDocumentController;
 use App\Controllers\WorkCalendarController;
 use App\Controllers\WorkTaskController;
 use App\Config\CitizenPolicyDefaults;
+use App\Models\Citizen;
 use App\Policies\AgePolicy;
 use App\Policies\InsurancePolicy;
 use App\Services\StudentStatusService;
 use App\Services\PlatformBrandingService;
+use App\Services\PlatformLoginContentService;
 
 Autoloader::register();
 env_load(BASE_PATH);
@@ -536,6 +538,13 @@ reject_oversized_api_request();
 $request = Request::capture();
 TenantGuard::enforce($request);
 
+if ($request->method() === 'GET' && $request->path() === '/api/maintenance-notice') {
+    Response::json([
+        'ok' => true,
+        'data' => (new \App\Services\TenantRegistryStatusService())->maintenanceNotice(),
+    ]);
+}
+
 $pwaPath = $request->path();
 $pwaMethod = strtoupper($request->method());
 if (in_array($pwaMethod, ['GET', 'HEAD'], true) && ($pwaPath === '/manifest.json' || $pwaPath === '/manifest.webmanifest')) {
@@ -765,6 +774,12 @@ if (PortalContext::isControlCenter() && str_starts_with($request->path(), '/api'
         if ($method === 'PUT' && $path === '/api/control-center/configuration') {
             $platformSettingsController->update();
         }
+        if ($method === 'PUT' && $path === '/api/control-center/configuration/login-content') {
+            $platformSettingsController->updateLoginContent();
+        }
+        if ($method === 'POST' && $path === '/api/control-center/configuration/login-content/reset') {
+            $platformSettingsController->resetLoginContent();
+        }
         if ($method === 'PUT' && $path === '/api/control-center/configuration/secret') {
             $platformSettingsController->updateSecret();
         }
@@ -779,6 +794,9 @@ if (PortalContext::isControlCenter() && str_starts_with($request->path(), '/api'
         }
         if ($method === 'PATCH' && $path === '/api/control-center/configuration/maintenance') {
             $platformSettingsController->maintenance();
+        }
+        if ($method === 'PATCH' && $path === '/api/control-center/configuration/maintenance-notice') {
+            $platformSettingsController->maintenanceNotice();
         }
         match ($request->path()) {
             '/api/control-center/status' => $controller->status(),
@@ -856,6 +874,7 @@ $router->get('/api/policy-subjects/export-pdf', [PolicySubjectController::class,
 
 $router->get('/api/households', [HouseholdController::class, 'index']);
 $router->post('/api/households', [HouseholdController::class, 'store']);
+$router->get('/api/households/search', [HouseholdController::class, 'search']);
 $router->get('/api/households/{id}', [HouseholdController::class, 'show']);
 $router->put('/api/households/{id}', [HouseholdController::class, 'update']);
 $router->delete('/api/households/{id}', [HouseholdController::class, 'destroy']);
@@ -1176,6 +1195,10 @@ $router->post('/api/persons/bulk-delete', [PersonController::class, 'bulkDelete'
 $router->post('/api/persons/{id}/restore', [PersonController::class, 'restore']);
 
 $router->get('/api/temporary-residence', [PersonController::class, 'temporaryResidence']);
+$router->get('/api/temporary-residence/households', [PersonController::class, 'temporaryResidenceHouseholds']);
+$router->get('/api/temporary-residence/household/{id}', [PersonController::class, 'temporaryResidenceHousehold']);
+$router->post('/api/temporary-residence/household', [PersonController::class, 'registerTemporaryResidenceHousehold']);
+$router->post('/api/temporary-residence/household/extend', [PersonController::class, 'extendTemporaryResidenceHousehold']);
 $router->get('/api/temporary-absence', [PersonController::class, 'temporaryAbsence']);
 
 $router->get('/api/movements', [MovementController::class, 'index']);
@@ -1369,7 +1392,9 @@ if (!str_starts_with($request->path(), '/api')) {
             exit;
         }
 
-        $branding = (new PlatformBrandingService())->publicBranding();
+        $brandingService = new PlatformBrandingService();
+        $branding = $brandingService->publicBranding();
+        $loginContent = (new PlatformLoginContentService())->content();
         $settings = [
             'portal' => PortalContext::type(),
             'host' => PortalContext::host(),
@@ -1383,11 +1408,29 @@ if (!str_starts_with($request->path(), '/api')) {
         $controlCenterLogoUrl = (string) ($branding['control_center_logo']['url'] ?? '');
         $controlCenterLogoHtml = $controlCenterLogoUrl !== '' ? '<img src="' . $escapeHtml($controlCenterLogoUrl) . '" alt="Community Control Center logo">' : 'CC';
         $platformFaviconUrl = (string) ($branding['favicon']['url'] ?? '/favicon.ico');
+        $loginText = static fn(string $key): string => $escapeHtml((string) ($loginContent[$key] ?? PlatformLoginContentService::DEFAULTS[$key] ?? ''));
+        $loginMultiline = static fn(string $key): string => nl2br($loginText($key), false);
         $html = strtr($html, [
             '{{APP_NAME}}' => $escapeHtml((string) ($settings['appName'] ?? 'Community Control Center')),
             '{{APP_SETTINGS_JSON}}' => json_encode($settings, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?: '{}',
             '{{CONTROL_CENTER_LOGO_HTML}}' => $controlCenterLogoHtml,
+            '{{CONTROL_CENTER_LOGIN_BACKGROUND_URL}}' => $escapeHtml($brandingService->controlCenterLoginBackgroundUrl()),
             '{{PLATFORM_FAVICON_URL}}' => $escapeHtml($platformFaviconUrl),
+            '{{LOGIN_BRAND_NAME}}' => $loginText('brand_name'),
+            '{{LOGIN_BRAND_TAGLINE}}' => $loginText('brand_tagline'),
+            '{{LOGIN_EYEBROW}}' => $loginText('eyebrow'),
+            '{{LOGIN_HEADLINE}}' => $loginMultiline('headline'),
+            '{{LOGIN_CAPABILITY_1}}' => $loginMultiline('capability_1'),
+            '{{LOGIN_CAPABILITY_2}}' => $loginMultiline('capability_2'),
+            '{{LOGIN_CAPABILITY_3}}' => $loginMultiline('capability_3'),
+            '{{LOGIN_CAPABILITY_4}}' => $loginMultiline('capability_4'),
+            '{{LOGIN_SLOGAN}}' => $loginText('slogan'),
+            '{{LOGIN_QUOTE}}' => $loginMultiline('quote'),
+            '{{LOGIN_ADMIN_TITLE}}' => $loginText('admin_title'),
+            '{{LOGIN_PLATFORM_NAME}}' => $loginText('platform_name'),
+            '{{LOGIN_ADMIN_DESCRIPTION}}' => $loginText('admin_description'),
+            '{{LOGIN_FOOTER_PRIMARY}}' => $loginText('footer_primary'),
+            '{{LOGIN_FOOTER_SECONDARY}}' => $loginText('footer_secondary'),
             'assets/vendor/bootstrap/bootstrap.min.css' => versioned_asset('assets/vendor/bootstrap/bootstrap.min.css'),
             'assets/vendor/fontawesome-local.css' => versioned_asset('assets/vendor/fontawesome-local.css'),
             'assets/css/app.min.css' => versioned_asset('assets/css/app.min.css'),
@@ -1434,6 +1477,7 @@ if (!str_starts_with($request->path(), '/api')) {
         'studentLabel' => StudentStatusService::STUDENT_LABEL,
         'elderlyOccupationLabel' => InsurancePolicy::ELDERLY_OCCUPATION,
         'healthInsuranceDefaultOccupations' => InsurancePolicy::eligibleOccupations(),
+        'healthInsuranceGroups' => Citizen::healthInsuranceGroups(),
     ];
     $escapeHtml = static fn(string $value): string => htmlspecialchars($value, ENT_QUOTES, 'UTF-8');
     $tenantLogoUrl = trim((string) ($tenantSettings['logoUrl'] ?? ''));

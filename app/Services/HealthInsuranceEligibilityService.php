@@ -35,10 +35,6 @@ final class HealthInsuranceEligibilityService extends BaseModel
             return ['type' => self::TYPE_STUDENT, 'source' => self::SOURCE_AGE_RULE, 'age' => $age];
         }
 
-        if ($age >= 70) {
-            return ['type' => self::TYPE_POLICY, 'source' => self::SOURCE_AGE_RULE, 'age' => $age];
-        }
-
         if ($householdMedium) {
             return ['type' => self::TYPE_MEDIUM_HOUSEHOLD, 'source' => self::SOURCE_HOUSEHOLD_MEDIUM, 'age' => $age];
         }
@@ -169,6 +165,45 @@ final class HealthInsuranceEligibilityService extends BaseModel
         return ['households' => count($households), 'year' => $year];
     }
 
+    public function confirmPolicyHealthInsurance(int $citizenId, int $userId, ?string $groupName = null, ?DateTimeInterface $referenceDate = null, array $requestMeta = []): void
+    {
+        if (!$this->schemaAvailable()) {
+            $this->logMissingSchema('confirmPolicyHealthInsurance', $citizenId);
+            return;
+        }
+
+        $referenceDate ??= new DateTimeImmutable('today');
+        $year = (int) $referenceDate->format('Y');
+        $citizen = $this->fetchOne(
+            'SELECT c.id, c.household_id FROM citizens c INNER JOIN households h ON h.id=c.household_id
+             WHERE c.id=:id AND COALESCE(c.status,"ACTIVE") <> "DELETED"
+               AND h.status NOT IN ("DELETED","ENDED","MERGED","TRANSFERRED_OUT","MOVED_OUT","INACTIVE")
+               AND ' . $this->tenantWhere('c', 'citizens') . ' AND ' . $this->tenantWhere('h', 'households'),
+            $this->withTenant(['id' => $citizenId])
+        );
+        if (!$citizen) return;
+
+        $startedTransaction = !$this->db->inTransaction();
+        if ($startedTransaction) $this->db->beginTransaction();
+        try {
+            $householdId = (int) $citizen['household_id'];
+            $changed = $this->endSupersededSystemRecords($citizenId, $householdId, $year, null, $userId, $requestMeta) > 0;
+            $changed = $this->ensureActiveRecord($citizenId, $householdId, $year, self::TYPE_POLICY, self::SOURCE_POLICY_RECORD, $this->dateString($referenceDate), null, $userId, $requestMeta) || $changed;
+            $this->recalculateLegacyFields($citizenId, $userId);
+            $groupName = trim((string) ($groupName ?? ''));
+            if ($groupName !== '') {
+                $this->execute(
+                    'UPDATE citizens SET health_insurance_group=:group_name, health_insurance_end_date=NULL, updated_by=:user WHERE id=:id AND ' . $this->tenantWhere('citizens'),
+                    $this->withTenant(['id' => $citizenId, 'group_name' => mb_substr($groupName, 0, 100), 'user' => $userId])
+                );
+            }
+            if ($startedTransaction) $this->db->commit();
+        } catch (Throwable $e) {
+            if ($startedTransaction && $this->db->inTransaction()) $this->db->rollBack();
+            throw $e;
+        }
+    }
+
     private function householdHasMediumForYear(int $householdId, int $year): bool
     {
         $row = $this->fetchOne(
@@ -282,7 +317,11 @@ final class HealthInsuranceEligibilityService extends BaseModel
             'effective_to' => $to,
             'status' => self::ACTIVE,
             'legacy_snapshot_json' => json_encode($this->legacyHealthInsuranceFields($citizenId), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
-            'note' => $source === self::SOURCE_HOUSEHOLD_MEDIUM ? 'Auto from active medium household year' : 'Auto from age rule',
+            'note' => match ($source) {
+                self::SOURCE_HOUSEHOLD_MEDIUM => 'Auto from active medium household year',
+                self::SOURCE_POLICY_RECORD => 'Confirmed by age-70 BHYT review',
+                default => 'Auto from age rule',
+            },
             'created_by' => $userId,
             'updated_by' => $userId,
         ];
@@ -442,5 +481,10 @@ final class HealthInsuranceEligibilityService extends BaseModel
     {
         $text = trim((string) ($value ?? ''));
         return $text === '' ? null : $text;
+    }
+
+    private function dateString(DateTimeInterface $date): string
+    {
+        return DateTimeImmutable::createFromInterface($date)->format('Y-m-d');
     }
 }

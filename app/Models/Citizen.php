@@ -8,6 +8,7 @@ use App\Models\PolicyAlert;
 use App\Policies\AgePolicy;
 use App\Policies\HouseholdRelationPolicy;
 use App\Policies\InsurancePolicy;
+use App\Services\HouseholdCategoryService;
 use App\Services\HealthInsuranceEligibilityService;
 use App\Services\StudentStatusService;
 
@@ -46,6 +47,7 @@ final class Citizen extends BaseModel
     ];
 
     private const HEALTH_INSURANCE_DETAIL_COLUMNS = ['health_insurance_number','health_insurance_group','health_insurance_start_date','health_insurance_end_date','health_insurance_facility'];
+    private const TEMPORARY_RESIDENCE_COLUMNS = ['temporary_residence_start_date','temporary_residence_end_date'];
 
     private const HEALTH_INSURANCE_GROUPS = [
         'Hộ gia đình', 'Người nghèo', 'Cận nghèo', 'Trẻ em dưới 6 tuổi', 'Học sinh - Sinh viên',
@@ -69,6 +71,11 @@ final class Citizen extends BaseModel
         return self::POLITICAL_FIELDS + self::POLICY_FIELDS + self::SOCIAL_SECURITY_FIELDS + self::HEALTH_INSURANCE_FIELDS + self::LABOR_FIELDS;
     }
 
+    public static function healthInsuranceGroups(): array
+    {
+        return self::HEALTH_INSURANCE_GROUPS;
+    }
+
     public function paginate(array $filters): array
     {
         $this->ensureHealthInsuranceSchema();
@@ -87,11 +94,32 @@ final class Citizen extends BaseModel
         foreach ($this->activeHealthInsuranceColumns() as $column) {
             $baseColumns[] = 'c.' . $column;
         }
+        foreach ($this->activeTemporaryResidenceColumns() as $column) {
+            $baseColumns[] = 'c.' . $column;
+        }
+        $healthInsuranceCategorySql = $this->healthInsuranceCategoryLabelSql('c');
+        $baseColumns[] = '(' . InsurancePolicy::confirmedPolicyConditionSql('c', $this->columnExists('citizens', 'has_health_insurance')) . ') AS health_insurance_policy_confirmed';
+        $baseColumns[] = '(' . $this->age70HealthInsuranceReviewScopeSql('c') . ') AS age_70_health_insurance_review_scope';
+        $baseColumns[] = '(' . $this->age70HealthInsuranceReviewResultSql('c') . ') AS age_70_health_insurance_review_result';
+        $baseColumns[] = '(' . $this->actualHealthInsuranceCoverageSql('c') . ') AS health_insurance_actual_record';
+        $baseColumns[] = '(' . $this->ageRuleHealthInsuranceRecordSql('c') . ') AS health_insurance_age_rule_record';
+        $baseColumns[] = '((' . $this->ageRuleHealthInsuranceRecordSql('c') . ') AND NOT (' . $this->actualHealthInsuranceCoverageSql('c') . ')) AS health_insurance_age_rule_only';
+        $baseColumns[] = '(' . $healthInsuranceCategorySql . ') AS health_insurance_category_label';
+        $baseColumns[] = 'MD5(' . $healthInsuranceCategorySql . ') AS health_insurance_category_key';
+        $baseColumns[] = '(' . $this->temporaryResidenceStatusSql('c') . ') AS temporary_residence_status';
         $baseColumns[] = 'h.household_code';
+        if ($this->columnExists('households', 'area_code')) $baseColumns[] = 'h.area_code';
         $baseColumns[] = 'h.address AS household_address';
         $baseColumns[] = 'h.head_citizen_name';
-        $items = $this->fetchAll('SELECT ' . implode(', ', $baseColumns) . " FROM citizens c INNER JOIN households h ON h.id=c.household_id $sqlWhere ORDER BY h.household_code, CASE WHEN c.relationship='Chủ hộ' THEN 0 ELSE 1 END, c.full_name LIMIT $pageSize OFFSET $offset", $params);
-        return $this->paginated($items, $page, $pageSize, $total, ['metrics' => $this->statistics()->metrics()]);
+        $orderBy = $this->personOrderSql($filters);
+        $items = $this->fetchAll('SELECT ' . implode(', ', $baseColumns) . " FROM citizens c INNER JOIN households h ON h.id=c.household_id $sqlWhere ORDER BY $orderBy LIMIT $pageSize OFFSET $offset", $params);
+        $items = array_map(fn($row) => $this->withHealthInsuranceExpiryWarning($row), $items);
+        $meta = ['metrics' => $this->statistics()->metrics()];
+        if ($this->boolValue($filters['healthInsuranceActual'] ?? $filters['health_insurance_actual'] ?? 0) === 1) {
+            $meta['breakdown'] = $this->healthInsuranceCategoryBreakdown($filters);
+            $meta['healthInsuranceBreakdown'] = $meta['breakdown'];
+        }
+        return $this->paginated($items, $page, $pageSize, $total, $meta);
     }
 
     public function findByIdentity(string $identity): ?array
@@ -105,7 +133,9 @@ final class Citizen extends BaseModel
     public function find(int $id): ?array
     {
         $this->ensureHealthInsuranceSchema();
-        return $this->fetchOne('SELECT c.*, h.household_code, h.address AS household_address, h.head_citizen_name, COALESCE(v.total_members,0) AS member_count_real, COALESCE(v.at_home_count,0) AS at_home_count, COALESCE(v.away_count,0) AS away_count, NULL AS birth_place, NULL AS hometown, NULL AS workplace, NULL AS note, NULL AS photo_url, NULLIF(c.father_name, "") AS father_display_name, NULLIF(c.mother_name, "") AS mother_display_name FROM citizens c INNER JOIN households h ON h.id=c.household_id LEFT JOIN v_household_member_counts v ON v.household_id=h.id WHERE c.id=:id AND c.status <> "DELETED" AND ' . $this->tenantWhere('c', 'citizens'), $this->withTenant(['id' => $id]));
+        $confirmedPolicy = InsurancePolicy::confirmedPolicyConditionSql('c', $this->columnExists('citizens', 'has_health_insurance'));
+        $row = $this->fetchOne('SELECT c.*, h.household_code, h.address AS household_address, h.head_citizen_name, COALESCE(v.total_members,0) AS member_count_real, COALESCE(v.at_home_count,0) AS at_home_count, COALESCE(v.away_count,0) AS away_count, NULL AS birth_place, NULL AS hometown, NULL AS workplace, NULL AS note, NULL AS photo_url, NULLIF(c.father_name, "") AS father_display_name, NULLIF(c.mother_name, "") AS mother_display_name, (' . $confirmedPolicy . ') AS health_insurance_policy_confirmed, (' . $this->age70HealthInsuranceReviewScopeSql('c') . ') AS age_70_health_insurance_review_scope, (' . $this->age70HealthInsuranceReviewResultSql('c') . ') AS age_70_health_insurance_review_result, (' . $this->actualHealthInsuranceCoverageSql('c') . ') AS health_insurance_actual_record, (' . $this->ageRuleHealthInsuranceRecordSql('c') . ') AS health_insurance_age_rule_record, ((' . $this->ageRuleHealthInsuranceRecordSql('c') . ') AND NOT (' . $this->actualHealthInsuranceCoverageSql('c') . ')) AS health_insurance_age_rule_only, (' . $this->temporaryResidenceStatusSql('c') . ') AS temporary_residence_status FROM citizens c INNER JOIN households h ON h.id=c.household_id LEFT JOIN v_household_member_counts v ON v.household_id=h.id WHERE c.id=:id AND c.status <> "DELETED" AND ' . $this->tenantWhere('c', 'citizens'), $this->withTenant(['id' => $id]));
+        return $row ? $this->withHealthInsuranceExpiryWarning($row) : null;
     }
 
     public function relationshipReview(array $filters = []): array
@@ -169,6 +199,7 @@ final class Citizen extends BaseModel
         $values = [':code',':household_id',':full_name',':gender',':dob',':identity',':issue_date',':issue_place',':relationship',':ethnicity',':religion',':occupation',':father_name',':mother_name',':phone',':residency',':current_address',':education',':marital',':life',':presence','"ACTIVE"',':user'];
         foreach ($this->activeExtendedColumns() as $column) { $columns[] = $column; $values[] = ':' . $column; }
         foreach ($this->activeHealthInsuranceColumns() as $column) { $columns[] = $column; $values[] = ':' . $column; }
+        foreach ($this->activeTemporaryResidenceColumns() as $column) { $columns[] = $column; $values[] = ':' . $column; }
         $this->addTenantInsert('citizens', $columns, $params);
         if (in_array('village_id', $columns, true)) $values[] = ':village_id';
         $id = $this->insert('INSERT INTO citizens (' . implode(',', $columns) . ') VALUES (' . implode(',', $values) . ')', $params);
@@ -179,20 +210,39 @@ final class Citizen extends BaseModel
 
     public function update(int $id, array $data, int $userId): array
     {
-        $this->ensureHealthInsuranceSchema();
-        $before = $this->find($id);
-        if (!$before) throw new \RuntimeException('Không tìm thấy nhân khẩu');
-        $params = $this->params($data, $userId, $before); $params['id'] = $id;
-        $params['code'] = (string) $before['citizen_code'];
-        $this->ensureUniqueIdentity($params['identity'], $id);
-        $this->ensureSingleHead((int) $params['household_id'], $id, $params['relationship']);
-        $sets = ['citizen_code=:code','household_id=:household_id','full_name=:full_name','gender=:gender','date_of_birth=:dob','identity_number=:identity','identity_issue_date=:issue_date','identity_issue_place=:issue_place','relationship=:relationship','ethnicity=:ethnicity','religion=:religion','occupation=:occupation','father_name=:father_name','mother_name=:mother_name','phone=:phone','residency_status=:residency','current_address=:current_address','education_level=:education','marital_status=:marital','life_status=:life','presence_status=:presence','updated_by=:user'];
-        foreach ($this->activeExtendedColumns() as $column) $sets[] = $column . '=:' . $column;
-        foreach ($this->activeHealthInsuranceColumns() as $column) $sets[] = $column . '=:' . $column;
-        $this->execute('UPDATE citizens SET ' . implode(',', $sets) . ' WHERE id=:id AND ' . $this->tenantWhere('citizens'), $this->withTenant($params));
-        $this->syncHouseholdHead((int) $before['household_id']);
-        $this->syncHouseholdHead((int) $params['household_id']);
-        $this->syncHealthInsuranceEligibility($id, $userId);
+        $startedTransaction = !$this->db->inTransaction();
+        if ($startedTransaction) $this->db->beginTransaction();
+        try {
+            $this->ensureHealthInsuranceSchema();
+            $this->lockCitizenForUpdate($id);
+            $before = $this->find($id);
+            if (!$before) throw new \RuntimeException('Không tìm thấy nhân khẩu');
+            $params = $this->params($data, $userId, $before); $params['id'] = $id;
+            $params['code'] = (string) $before['citizen_code'];
+            $this->lockHouseholdsForUpdate([(int) $before['household_id'], (int) $params['household_id']]);
+            $this->ensureUniqueIdentity($params['identity'], $id);
+            if ($params['relationship'] === HouseholdRelationPolicy::HEAD) $this->endDeceasedHeadRoles((int) $params['household_id'], $id, $userId);
+            $this->ensureSingleHead((int) $params['household_id'], $id, $params['relationship']);
+            $sets = ['citizen_code=:code','household_id=:household_id','full_name=:full_name','gender=:gender','date_of_birth=:dob','identity_number=:identity','identity_issue_date=:issue_date','identity_issue_place=:issue_place','relationship=:relationship','ethnicity=:ethnicity','religion=:religion','occupation=:occupation','father_name=:father_name','mother_name=:mother_name','phone=:phone','residency_status=:residency','current_address=:current_address','education_level=:education','marital_status=:marital','life_status=:life','presence_status=:presence','updated_by=:user'];
+            foreach ($this->activeExtendedColumns() as $column) $sets[] = $column . '=:' . $column;
+            foreach ($this->activeHealthInsuranceColumns() as $column) $sets[] = $column . '=:' . $column;
+            foreach ($this->activeTemporaryResidenceColumns() as $column) $sets[] = $column . '=:' . $column;
+            $this->execute('UPDATE citizens SET ' . implode(',', $sets) . ' WHERE id=:id AND ' . $this->tenantWhere('citizens'), $this->withTenant($params));
+            $this->syncHouseholdHead((int) $before['household_id']);
+            $this->syncHouseholdHead((int) $params['household_id']);
+            $this->syncHealthInsuranceEligibility($id, $userId);
+            $row = $this->find($id);
+            if ($startedTransaction) $this->db->commit();
+            return $row;
+        } catch (\Throwable $e) {
+            if ($startedTransaction && $this->db->inTransaction()) $this->db->rollBack();
+            throw $e;
+        }
+    }
+
+    public function findForUpdate(int $id): ?array
+    {
+        $this->lockCitizenForUpdate($id);
         return $this->find($id);
     }
 
@@ -245,7 +295,9 @@ final class Citizen extends BaseModel
         if ($lifeStatus !== '') { $where[] = 'c.life_status = :life_status'; $params['life_status'] = $lifeStatus; }
         if (!empty($filters['presenceStatus']) && !$isTemporaryAbsence) { $where[] = 'c.presence_status = :presence_status'; $params['presence_status'] = $filters['presenceStatus']; }
         if (!empty($filters['residencyStatus'])) { $where[] = 'c.residency_status = :residency_status'; $params['residency_status'] = $filters['residencyStatus']; }
+        $this->addTemporaryResidenceWhere($where, $params, $filters);
         if (!empty($filters['householdId'])) { $where[] = '(h.household_code = :household OR c.household_id = :household_id)'; $params['household'] = $filters['householdId']; $params['household_id'] = (int) $filters['householdId']; }
+        $this->addAreaCodeWhere($where, $params, $filters);
         $category = $this->categoryKey($filters['household_type'] ?? $filters['householdType'] ?? $filters['category'] ?? '');
         if ($category !== '') $this->addCategoryWhere($where, $params, $category);
         $meritoriousFilter = $filters['meritorious_person'] ?? $filters['meritoriousPerson'] ?? null;
@@ -273,8 +325,42 @@ final class Citizen extends BaseModel
         if (!empty($filters['bloodType']) && $this->columnExists('citizens', 'blood_type')) { $where[] = 'c.blood_type = :blood_type'; $params['blood_type'] = $filters['bloodType']; }
         if (!empty($filters['ageFrom'])) { $where[] = AgePolicy::ageSql('c') . ' >= :age_from'; $params['age_from'] = (int) $filters['ageFrom']; }
         if (!empty($filters['ageTo'])) { $where[] = AgePolicy::ageSql('c') . ' <= :age_to'; $params['age_to'] = (int) $filters['ageTo']; }
+        $birthYearFrom = $filters['birthYearFrom'] ?? $filters['birth_year_from'] ?? '';
+        $birthYearTo = $filters['birthYearTo'] ?? $filters['birth_year_to'] ?? '';
+        if ($birthYearFrom !== '') { $where[] = 'c.date_of_birth >= :birth_year_from_date'; $params['birth_year_from_date'] = sprintf('%04d-01-01', (int) $birthYearFrom); }
+        if ($birthYearTo !== '') { $where[] = 'c.date_of_birth < :birth_year_to_exclusive'; $params['birth_year_to_exclusive'] = sprintf('%04d-01-01', (int) $birthYearTo + 1); }
         if (!empty($filters['policyAlert'])) {
             $condition = PolicyAlert::filterCondition((string) $filters['policyAlert'], 'c');
+            if ($condition) $where[] = $condition;
+        }
+        $policyReviewCondition = $this->policyReviewResultCondition(
+            (string) ($filters['policyReviewAlert'] ?? $filters['policy_review_alert'] ?? ''),
+            (string) ($filters['policyReviewResult'] ?? $filters['policy_review_result'] ?? ''),
+            'c'
+        );
+        if ($policyReviewCondition !== '') $where[] = $policyReviewCondition;
+        if ($this->boolValue($filters['healthInsuranceActual'] ?? $filters['health_insurance_actual'] ?? 0) === 1) {
+            $where[] = '(' . $this->actualHealthInsuranceCoverageSql('c') . ')';
+        }
+        $healthInsuranceCategory = trim((string) ($filters['healthInsuranceCategory'] ?? $filters['health_insurance_category'] ?? ''));
+        if ($healthInsuranceCategory !== '') {
+            $where[] = '(' . $this->actualHealthInsuranceCoverageSql('c') . ')';
+            $where[] = 'MD5(' . $this->healthInsuranceCategoryLabelSql('c') . ') = :health_insurance_category';
+            $params['health_insurance_category'] = $healthInsuranceCategory;
+        }
+        if ($this->boolValue($filters['socialAssistanceReceiving'] ?? $filters['social_assistance_receiving'] ?? 0) === 1) {
+            $where[] = '(' . $this->socialAssistanceReceivingSql('c') . ')';
+        }
+        $expiryFilter = $this->normalizeExpiryFilter($filters['healthInsuranceExpiry'] ?? $filters['health_insurance_expiry'] ?? $filters['bhytExpiry'] ?? $filters['bhyt_expiry'] ?? '');
+        if ($expiryFilter !== '') {
+            $condition = $expiryFilter === 'missing_expiry'
+                ? '(' . $this->actualHealthInsuranceCoverageSql('c') . ') AND c.health_insurance_end_date IS NULL'
+                : InsurancePolicy::expiryFilterConditionSql(
+                    $expiryFilter,
+                    'c',
+                    $this->columnExists('citizens', 'has_health_insurance'),
+                    $this->columnExists('citizens', 'health_insurance_end_date')
+                );
             if ($condition) $where[] = $condition;
         }
         if (!empty($filters['search'])) {
@@ -293,6 +379,193 @@ final class Citizen extends BaseModel
             }
         }
         return ['WHERE ' . implode(' AND ', $where), $params];
+    }
+
+    private function personOrderSql(array $filters): string
+    {
+        $expiryFilter = $this->normalizeExpiryFilter($filters['healthInsuranceExpiry'] ?? $filters['health_insurance_expiry'] ?? $filters['bhytExpiry'] ?? $filters['bhyt_expiry'] ?? '');
+        if (in_array($expiryFilter, ['expiring_30', 'expiring_15', 'expires_today'], true)) {
+            return 'c.health_insurance_end_date ASC, h.household_code, CASE WHEN c.relationship=\'Chủ hộ\' THEN 0 ELSE 1 END, c.full_name';
+        }
+        if ($expiryFilter === 'expired') {
+            return 'c.health_insurance_end_date DESC, h.household_code, CASE WHEN c.relationship=\'Chủ hộ\' THEN 0 ELSE 1 END, c.full_name';
+        }
+        if ($expiryFilter === 'missing_expiry') {
+            return '(c.health_insurance_start_date IS NULL) ASC, (NULLIF(TRIM(COALESCE(c.health_insurance_group,\'\')),\'\') IS NULL) ASC, (NULLIF(TRIM(COALESCE(c.health_insurance_number,\'\')),\'\') IS NULL) ASC, h.household_code, CASE WHEN c.relationship=\'Chủ hộ\' THEN 0 ELSE 1 END, c.full_name';
+        }
+        return 'h.household_code, CASE WHEN c.relationship=\'Chủ hộ\' THEN 0 ELSE 1 END, c.full_name';
+    }
+
+    private function withHealthInsuranceExpiryWarning(array $row): array
+    {
+        $warning = InsurancePolicy::expiryWarningForCitizen($row);
+        $row['health_insurance_expiry_status'] = $warning['expiry_status'];
+        $row['health_insurance_days_remaining'] = $warning['days_remaining'];
+        $row['health_insurance_expiry_label'] = $warning['expiry_label'];
+        $row['health_insurance_expiry_level'] = $warning['expiry_level'];
+        $row['expiry_status'] = $warning['expiry_status'];
+        $row['days_remaining'] = $warning['days_remaining'];
+        $row['expiry_label'] = $warning['expiry_label'];
+        return $row;
+    }
+
+    private function normalizeExpiryFilter(mixed $value): string
+    {
+        $key = strtolower(trim((string) $value));
+        $key = str_replace(['-', ' '], '_', $key);
+        if ($key === 'missing_expiry') return $key;
+        return in_array($key, ['expiring_30', 'expiring_15', 'expires_today', 'expired', 'unknown', 'indefinite'], true) ? $key : '';
+    }
+
+    private function policyReviewResultCondition(string $alertKey, string $resultStatus, string $alias): string
+    {
+        if (!$this->tableExists('policy_alert_reviews') || !$this->columnExists('policy_alert_reviews', 'result_status')) return '';
+        $alertKey = preg_replace('/[^a-z0-9_]/', '', strtolower(trim($alertKey)));
+        $resultStatus = preg_replace('/[^A-Z_]/', '', strtoupper(trim($resultStatus)));
+        $allowedAlerts = [
+            'age_70' => ['age_70', 'age_70_health_insurance_missing'],
+            'age_70_health_insurance_missing' => ['age_70_health_insurance_missing'],
+            'age_75_social_assistance_legacy_missing_record' => ['age_75_social_assistance_legacy_missing_record'],
+        ];
+        $allowedResults = [
+            'RECEIVING_HEALTH_INSURANCE',
+            'NOT_RECEIVING_HEALTH_INSURANCE',
+            'RECEIVING_SOCIAL_ASSISTANCE',
+            'ELIGIBLE_NOT_RECEIVING',
+            'NOT_ELIGIBLE',
+        ];
+        if (!isset($allowedAlerts[$alertKey]) || !in_array($resultStatus, $allowedResults, true)) return '';
+        $keys = '"' . implode('","', $allowedAlerts[$alertKey]) . '"';
+        return 'EXISTS (SELECT 1 FROM policy_alert_reviews par WHERE par.citizen_id = ' . $alias . '.id AND par.alert_key IN (' . $keys . ') AND par.result_status = "' . $resultStatus . '" AND ' . $this->tenantWhere('par', 'policy_alert_reviews') . ')';
+    }
+
+    private function age70HealthInsuranceReviewScopeSql(string $alias): string
+    {
+        return AgePolicy::ageSql($alias) . ' >= ' . AgePolicy::BHYT_DEFAULT_AGE;
+    }
+
+    private function age70HealthInsuranceReviewResultSql(string $alias): string
+    {
+        if (!$this->tableExists('policy_alert_reviews') || !$this->columnExists('policy_alert_reviews', 'result_status')) return '"PENDING"';
+        return 'COALESCE((SELECT par.result_status FROM policy_alert_reviews par WHERE par.citizen_id = ' . $alias . '.id AND par.alert_key IN ("age_70","age_70_health_insurance_missing") AND COALESCE(par.result_status,"") <> "" AND ' . $this->tenantWhere('par', 'policy_alert_reviews') . ' ORDER BY par.updated_at DESC, par.id DESC LIMIT 1), "PENDING")';
+    }
+
+    private function actualHealthInsuranceCoverageSql(string $alias): string
+    {
+        $record = $this->tableExists('citizen_health_insurance_records')
+            ? 'EXISTS (SELECT 1 FROM citizen_health_insurance_records hir WHERE hir.citizen_id = ' . $alias . '.id AND hir.status="ACTIVE" AND hir.deleted_at IS NULL AND hir.effective_from <= CURDATE() AND (hir.effective_to IS NULL OR hir.effective_to >= CURDATE()) AND hir.insurance_source IN ("POLICY_RECORD","MANUAL","HOUSEHOLD_MEDIUM") AND ' . $this->tenantWhere('hir', 'citizen_health_insurance_records') . ')'
+            : '0=1';
+        $legacy = 'COALESCE(' . $alias . '.has_health_insurance,0)=1 AND NULLIF(TRIM(COALESCE(' . $alias . '.health_insurance_group,"")),"") IS NOT NULL'
+            . ' AND LOWER(COALESCE(' . $alias . '.health_insurance_group,"")) NOT LIKE "%cao tu%"'
+            . ' AND LOWER(COALESCE(' . $alias . '.health_insurance_group,"")) NOT LIKE "%70%"'
+            . ' AND LOWER(COALESCE(' . $alias . '.health_insurance_group,"")) NOT LIKE "%hoc sinh%"'
+            . ' AND LOWER(COALESCE(' . $alias . '.health_insurance_group,"")) NOT LIKE "%học sinh%"'
+            . ' AND LOWER(COALESCE(' . $alias . '.health_insurance_group,"")) NOT LIKE "%trung b%"';
+        return '(' . $record . ' OR (' . $legacy . '))';
+    }
+
+    private function healthInsuranceCategoryBreakdown(array $filters): array
+    {
+        $breakdownFilters = $filters;
+        $breakdownFilters['healthInsuranceActual'] = 1;
+        unset($breakdownFilters['healthInsuranceCategory'], $breakdownFilters['health_insurance_category'], $breakdownFilters['page'], $breakdownFilters['pageSize']);
+        [$sqlWhere, $params] = $this->where($breakdownFilters);
+        $labelSql = $this->healthInsuranceCategoryLabelSql('c');
+        $rows = $this->fetchAll(
+            'SELECT MD5(' . $labelSql . ') AS category_key, ' . $labelSql . ' AS label, COUNT(DISTINCT c.id) AS total '
+            . "FROM citizens c INNER JOIN households h ON h.id=c.household_id $sqlWhere "
+            . 'GROUP BY label ORDER BY total DESC, label ASC',
+            $params
+        );
+        return array_values(array_filter(array_map(static fn($row) => [
+            'key' => (string) ($row['category_key'] ?? ''),
+            'label' => (string) ($row['label'] ?? 'Chưa xác định diện'),
+            'count' => (int) ($row['total'] ?? 0),
+        ], $rows), static fn($row) => $row['count'] > 0));
+    }
+
+    private function healthInsuranceCategoryLabelSql(string $alias): string
+    {
+        $recordCategory = $this->healthInsuranceRecordCategoryLabelSql($alias);
+        $legacyCategory = 'NULLIF(TRIM(COALESCE(' . $alias . '.health_insurance_group,"")),"")';
+        $baseCategory = 'COALESCE(' . $recordCategory . ', ' . $legacyCategory . ', "Chưa xác định diện")';
+        $householdBasedCoverage = '((' . $baseCategory . ' IN ("Hộ gia đình","Hộ trung bình") OR ' . $this->householdMediumHealthInsuranceRecordSql($alias) . ') AND NOT (' . $this->higherPriorityHealthInsuranceRecordSql($alias) . '))';
+        return 'CASE WHEN (' . $this->householdMediumConditionSql('h') . ') AND ' . $householdBasedCoverage . ' THEN "Hộ trung bình" ELSE ' . $baseCategory . ' END';
+    }
+
+    private function healthInsuranceRecordCategoryLabelSql(string $alias): string
+    {
+        if (!$this->tableExists('citizen_health_insurance_records')) return 'NULL';
+        $typeLabel = $this->columnExists('citizen_health_insurance_records', 'insurance_type')
+            ? 'CASE hir_cat.insurance_type '
+                . 'WHEN "POLICY" THEN "Chính sách" '
+                . 'WHEN "MEDIUM_HOUSEHOLD" THEN "Hộ trung bình" '
+                . 'WHEN "HOUSEHOLD_MEDIUM" THEN "Hộ trung bình" '
+                . 'WHEN "HOUSEHOLD" THEN "Hộ gia đình" '
+                . 'WHEN "HOUSEHOLD_FAMILY" THEN "Hộ gia đình" '
+                . 'ELSE NULLIF(TRIM(hir_cat.insurance_type),"") END'
+            : 'NULL';
+        $sourceLabel = $this->columnExists('citizen_health_insurance_records', 'insurance_source')
+            ? 'CASE hir_cat.insurance_source '
+                . 'WHEN "HOUSEHOLD_MEDIUM" THEN "Hộ trung bình" '
+                . 'WHEN "POLICY_RECORD" THEN COALESCE(' . $typeLabel . ', "Chính sách") '
+                . 'WHEN "MANUAL" THEN COALESCE(' . $typeLabel . ', "Thủ công") '
+                . 'ELSE COALESCE(' . $typeLabel . ', NULLIF(TRIM(hir_cat.insurance_source),"")) END'
+            : $typeLabel;
+        $tenantWhere = $this->tenantWhere('hir_cat', 'citizen_health_insurance_records');
+        return '(SELECT ' . $sourceLabel . ' FROM citizen_health_insurance_records hir_cat '
+            . 'WHERE hir_cat.citizen_id = ' . $alias . '.id '
+            . 'AND hir_cat.status="ACTIVE" AND hir_cat.deleted_at IS NULL '
+            . 'AND hir_cat.effective_from <= CURDATE() '
+            . 'AND (hir_cat.effective_to IS NULL OR hir_cat.effective_to >= CURDATE()) '
+            . 'AND hir_cat.insurance_source IN ("POLICY_RECORD","MANUAL","HOUSEHOLD_MEDIUM") '
+            . 'AND ' . $tenantWhere . ' '
+            . 'ORDER BY FIELD(hir_cat.insurance_source,"POLICY_RECORD","MANUAL","HOUSEHOLD_MEDIUM"), hir_cat.effective_from DESC, hir_cat.id DESC LIMIT 1)';
+    }
+
+    private function householdMediumConditionSql(string $householdAlias = 'h'): string
+    {
+        return (new HouseholdCategoryService())->condition(HouseholdCategoryService::MEDIUM, $householdAlias) ?: '0=1';
+    }
+
+    private function higherPriorityHealthInsuranceRecordSql(string $alias): string
+    {
+        if (!$this->tableExists('citizen_health_insurance_records')) return '0=1';
+        return 'EXISTS (SELECT 1 FROM citizen_health_insurance_records hir_priority WHERE hir_priority.citizen_id = ' . $alias . '.id '
+            . 'AND hir_priority.status="ACTIVE" AND hir_priority.deleted_at IS NULL '
+            . 'AND hir_priority.effective_from <= CURDATE() '
+            . 'AND (hir_priority.effective_to IS NULL OR hir_priority.effective_to >= CURDATE()) '
+            . 'AND hir_priority.insurance_type IN ("POLICY","OTHER") '
+            . 'AND hir_priority.insurance_source IN ("POLICY_RECORD","MANUAL") '
+            . 'AND ' . $this->tenantWhere('hir_priority', 'citizen_health_insurance_records') . ')';
+    }
+
+    private function householdMediumHealthInsuranceRecordSql(string $alias): string
+    {
+        if (!$this->tableExists('citizen_health_insurance_records')) return '0=1';
+        return 'EXISTS (SELECT 1 FROM citizen_health_insurance_records hir_medium WHERE hir_medium.citizen_id = ' . $alias . '.id '
+            . 'AND hir_medium.status="ACTIVE" AND hir_medium.deleted_at IS NULL '
+            . 'AND hir_medium.effective_from <= CURDATE() '
+            . 'AND (hir_medium.effective_to IS NULL OR hir_medium.effective_to >= CURDATE()) '
+            . 'AND hir_medium.insurance_source = "HOUSEHOLD_MEDIUM" '
+            . 'AND ' . $this->tenantWhere('hir_medium', 'citizen_health_insurance_records') . ')';
+    }
+
+    private function ageRuleHealthInsuranceRecordSql(string $alias): string
+    {
+        if (!$this->tableExists('citizen_health_insurance_records')) return '0=1';
+        return 'EXISTS (SELECT 1 FROM citizen_health_insurance_records hir_age WHERE hir_age.citizen_id = ' . $alias . '.id AND hir_age.insurance_type="POLICY" AND hir_age.insurance_source="AGE_RULE" AND hir_age.status="ACTIVE" AND hir_age.deleted_at IS NULL AND hir_age.effective_from <= CURDATE() AND (hir_age.effective_to IS NULL OR hir_age.effective_to >= CURDATE()) AND ' . $this->tenantWhere('hir_age', 'citizen_health_insurance_records') . ')';
+    }
+
+    private function socialAssistanceReceivingSql(string $alias): string
+    {
+        $record = $this->tableExists('citizen_policy_records') && $this->tableExists('policy_subject_types')
+            ? 'EXISTS (SELECT 1 FROM citizen_policy_records cpr INNER JOIN policy_subject_types pst ON pst.id = cpr.policy_type_id WHERE cpr.citizen_id = ' . $alias . '.id AND cpr.status IN ("ACTIVE","PAUSED") AND cpr.deleted_at IS NULL AND pst.deleted_at IS NULL AND COALESCE(pst.is_active,1)=1 AND pst.code="SOCIAL_ASSISTANCE" AND ' . $this->tenantWhere('cpr', 'citizen_policy_records') . ' AND ' . $this->tenantWhere('pst', 'policy_subject_types') . ')'
+            : '0=1';
+        $review = $this->tableExists('policy_alert_reviews') && $this->columnExists('policy_alert_reviews', 'result_status')
+            ? 'EXISTS (SELECT 1 FROM policy_alert_reviews par_btxh WHERE par_btxh.citizen_id = ' . $alias . '.id AND par_btxh.alert_key="age_75_social_assistance_legacy_missing_record" AND par_btxh.result_status="RECEIVING_SOCIAL_ASSISTANCE" AND ' . $this->tenantWhere('par_btxh', 'policy_alert_reviews') . ')'
+            : '0=1';
+        return '((' . $record . ') OR (' . $review . '))';
     }
 
     private function params(array $data, int $userId, ?array $fallback = null): array
@@ -356,6 +629,7 @@ final class Citizen extends BaseModel
                     : $this->boolValue($fallback[$column] ?? $ageDefaults[$column] ?? 0));
         }
         $this->applyHealthInsuranceParams($params, $data, $fallback, $params['occupation'] ?? null);
+        $this->applyTemporaryResidenceParams($params, $data, $fallback);
         return $params;
     }
 
@@ -379,6 +653,11 @@ final class Citizen extends BaseModel
     private function activeHealthInsuranceColumns(): array
     {
         return $this->healthInsuranceSchemaEnsured ? self::HEALTH_INSURANCE_DETAIL_COLUMNS : $this->existingColumns('citizens', self::HEALTH_INSURANCE_DETAIL_COLUMNS);
+    }
+
+    private function activeTemporaryResidenceColumns(): array
+    {
+        return $this->existingColumns('citizens', self::TEMPORARY_RESIDENCE_COLUMNS);
     }
 
     public function ensureHealthInsuranceSchema(): void
@@ -405,7 +684,7 @@ final class Citizen extends BaseModel
             }
         }
         if ($this->columnExists('citizens', 'has_health_insurance')) {
-            $this->execute('ALTER TABLE citizens MODIFY COLUMN has_health_insurance TINYINT(1) NOT NULL DEFAULT 1');
+            $this->execute('ALTER TABLE citizens MODIFY COLUMN has_health_insurance TINYINT(1) NOT NULL DEFAULT 0');
             $this->backfillDefaultHealthInsuranceEligibility();
         }
         $this->backfillDefaultStudentLaborEligibility();
@@ -420,7 +699,7 @@ final class Citizen extends BaseModel
             'father_name' => 'VARCHAR(255) NULL',
             'mother_name' => 'VARCHAR(255) NULL',
             'not_attending_school' => 'TINYINT(1) NOT NULL DEFAULT 0',
-            'has_health_insurance' => 'TINYINT(1) NOT NULL DEFAULT 1',
+            'has_health_insurance' => 'TINYINT(1) NOT NULL DEFAULT 0',
             'health_insurance_number' => 'VARCHAR(20) NULL',
             'health_insurance_group' => 'VARCHAR(100) NULL',
             'health_insurance_start_date' => 'DATE NULL',
@@ -489,14 +768,11 @@ final class Citizen extends BaseModel
         if (!$active) return;
         $occupationDefault = InsurancePolicy::defaultForLaborOccupation($occupation);
         $dateOfBirth = (string) ($params['dob'] ?? $data['dateOfBirth'] ?? $data['date_of_birth'] ?? $fallback['date_of_birth'] ?? '');
-        $ageDefault = InsurancePolicy::hasDefaultHealthInsuranceForDateOfBirth($dateOfBirth) ? 1 : null;
         if ($this->fieldProvided($data, 'has_health_insurance')) {
             $has = $this->boolValue($data['has_health_insurance'] ?? $data['hasHealthInsurance'] ?? $data['health_insurance'] ?? $data['healthInsurance'] ?? 0);
         } elseif ($fallback === null) {
-            $has = $this->boolValue($occupationDefault ?? $ageDefault ?? 0);
+            $has = $this->boolValue($occupationDefault ?? 0);
         } elseif ($occupationDefault === 1 && $this->occupationChanged($data, $fallback, $occupation)) {
-            $has = 1;
-        } elseif ($ageDefault === 1 && $this->fieldProvided($data, 'date_of_birth')) {
             $has = 1;
         } else {
             $has = $this->boolValue($fallback['has_health_insurance'] ?? $fallback['health_insurance'] ?? 0);
@@ -507,6 +783,66 @@ final class Citizen extends BaseModel
         $params['health_insurance_start_date'] = $has ? $this->nullableDate($data['health_insurance_start_date'] ?? $data['healthInsuranceStartDate'] ?? $fallback['health_insurance_start_date'] ?? null) : null;
         $params['health_insurance_end_date'] = $has ? $this->nullableDate($data['health_insurance_end_date'] ?? $data['healthInsuranceEndDate'] ?? $fallback['health_insurance_end_date'] ?? null) : null;
         $params['health_insurance_facility'] = $has ? $this->nullableString($data['health_insurance_facility'] ?? $data['healthInsuranceFacility'] ?? $fallback['health_insurance_facility'] ?? null, 255) : null;
+    }
+
+    private function applyTemporaryResidenceParams(array &$params, array $data, ?array $fallback): void
+    {
+        foreach ($this->activeTemporaryResidenceColumns() as $column) {
+            $params[$column] = $this->nullableDateWithMessage(
+                $data[$column] ?? $data[$this->camel($column)] ?? $fallback[$column] ?? null,
+                'Ngày tạm trú không hợp lệ'
+            );
+        }
+        if (($params['residency'] ?? 'PERMANENT') !== 'TEMPORARY') return;
+        $start = $params['temporary_residence_start_date'] ?? null;
+        $end = $params['temporary_residence_end_date'] ?? null;
+        if ($start !== null && $end !== null && $end < $start) {
+            throw new \RuntimeException('Ngày kết thúc tạm trú không được trước ngày bắt đầu tạm trú.');
+        }
+    }
+
+    private function addTemporaryResidenceWhere(array &$where, array &$params, array $filters): void
+    {
+        $status = $this->normalizeTemporaryResidenceStatus($filters['temporaryResidenceStatus'] ?? $filters['temporary_residence_status'] ?? '');
+        if ($status !== '') {
+            $where[] = "c.residency_status = 'TEMPORARY'";
+            if ($status === 'ACTIVE') {
+                $where[] = $this->temporaryResidenceActiveConditionSql('c');
+            } else {
+                $where[] = $this->temporaryResidenceStatusSql('c') . ' = :temporary_residence_status';
+                $params['temporary_residence_status'] = $status;
+            }
+        }
+        if ($this->columnExists('citizens', 'temporary_residence_end_date')) {
+            $from = $this->nullableDateWithMessage($filters['temporaryResidenceEndFrom'] ?? $filters['temporary_residence_end_from'] ?? null, 'Ngày kết thúc tạm trú không hợp lệ');
+            $to = $this->nullableDateWithMessage($filters['temporaryResidenceEndTo'] ?? $filters['temporary_residence_end_to'] ?? null, 'Ngày kết thúc tạm trú không hợp lệ');
+            if ($from !== null) { $where[] = 'c.temporary_residence_end_date >= :temporary_residence_end_from'; $params['temporary_residence_end_from'] = $from; }
+            if ($to !== null) { $where[] = 'c.temporary_residence_end_date <= :temporary_residence_end_to'; $params['temporary_residence_end_to'] = $to; }
+        }
+    }
+
+    private function temporaryResidenceStatusSql(string $alias): string
+    {
+        if (!$this->columnExists('citizens', 'temporary_residence_end_date')) return '"UNSPECIFIED"';
+        return 'CASE WHEN ' . $alias . '.residency_status <> "TEMPORARY" THEN NULL WHEN ' . $alias . '.temporary_residence_end_date IS NULL THEN "UNSPECIFIED" WHEN ' . $alias . '.temporary_residence_end_date < CURDATE() THEN "EXPIRED" WHEN ' . $alias . '.temporary_residence_end_date <= DATE_ADD(CURDATE(), INTERVAL 30 DAY) THEN "EXPIRING" ELSE "ACTIVE" END';
+    }
+
+    private function temporaryResidenceActiveConditionSql(string $alias): string
+    {
+        $conditions = [];
+        if ($this->columnExists('citizens', 'temporary_residence_start_date')) {
+            $conditions[] = '(' . $alias . '.temporary_residence_start_date IS NULL OR ' . $alias . '.temporary_residence_start_date <= CURDATE())';
+        }
+        if ($this->columnExists('citizens', 'temporary_residence_end_date')) {
+            $conditions[] = '(' . $alias . '.temporary_residence_end_date IS NULL OR ' . $alias . '.temporary_residence_end_date >= CURDATE())';
+        }
+        return $conditions ? '(' . implode(' AND ', $conditions) . ')' : '1=1';
+    }
+
+    private function normalizeTemporaryResidenceStatus(mixed $value): string
+    {
+        $status = strtoupper(trim((string) $value));
+        return in_array($status, ['ACTIVE','EXPIRING','EXPIRED','UNSPECIFIED'], true) ? $status : '';
     }
 
     private function nullableString(mixed $value, int $max): ?string
@@ -524,6 +860,14 @@ final class Citizen extends BaseModel
         return $text;
     }
 
+    private function nullableDateWithMessage(mixed $value, string $message): ?string
+    {
+        $text = trim((string) ($value ?? ''));
+        if ($text === '') return null;
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $text)) throw new \RuntimeException($message);
+        return $text;
+    }
+
     private function healthInsuranceGroup(mixed $value): ?string
     {
         $text = $this->nullableString($value, 100);
@@ -532,6 +876,11 @@ final class Citizen extends BaseModel
     }
 
     private function boolValue(mixed $value): int { $text = mb_strtolower(trim((string) $value)); return in_array($text, ['1','true','yes','co','có','x'], true) ? 1 : 0; }
+    private function tableExists(string $table): bool
+    {
+        $row = $this->fetchOne('SELECT COUNT(*) AS total FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :table', ['table' => $table]);
+        return (int) ($row['total'] ?? 0) > 0;
+    }
     private function syncHealthInsuranceEligibility(int $citizenId, int $userId): void { $this->healthInsuranceEligibility()->synchronizeCitizen($citizenId, $userId); }
     private function camel(string $column): string { return preg_replace_callback('/_([a-z])/', fn($m) => strtoupper($m[1]), $column); }
     private function fieldProvided(array $data, string $column): bool
@@ -674,6 +1023,23 @@ final class Citizen extends BaseModel
         if ($head) throw new \RuntimeException('Hộ này đã có Chủ hộ: ' . $head['full_name']);
     }
 
+    private function lockCitizenForUpdate(int $id): void
+    {
+        $this->fetchOne('SELECT id FROM citizens WHERE id=:id AND ' . $this->tenantWhere('citizens') . ' FOR UPDATE', $this->withTenant(['id' => $id]));
+    }
+
+    private function lockHouseholdsForUpdate(array $householdIds): void
+    {
+        $householdIds = array_values(array_unique(array_filter(array_map('intval', $householdIds), fn (int $value): bool => $value > 0)));
+        sort($householdIds, SORT_NUMERIC);
+        foreach ($householdIds as $householdId) $this->fetchOne('SELECT id FROM households WHERE id=:id AND ' . $this->tenantWhere('households') . ' FOR UPDATE', $this->withTenant(['id' => $householdId]));
+    }
+
+    private function endDeceasedHeadRoles(int $householdId, int $newHeadId, int $userId): void
+    {
+        $this->execute('UPDATE citizens SET relationship=:replacement, updated_by=:user WHERE household_id=:household_id AND id<>:new_head_id AND relationship=:head AND status<>"DELETED" AND life_status="DECEASED" AND ' . $this->tenantWhere('citizens'), $this->withTenant(['replacement' => HouseholdRelationPolicy::OTHER_RELATIVE, 'user' => $userId, 'household_id' => $householdId, 'new_head_id' => $newHeadId, 'head' => HouseholdRelationPolicy::HEAD]));
+    }
+
     private function ensureUniqueIdentity(?string $identity, ?int $ignoreId = null): void
     {
         if (!$identity) return;
@@ -695,7 +1061,7 @@ final class Citizen extends BaseModel
 
     private function syncHouseholdHead(int $householdId): void
     {
-        $head = $this->fetchOne('SELECT id, full_name FROM citizens WHERE household_id=:household_id AND relationship="Chủ hộ" AND status <> "DELETED" AND ' . $this->tenantWhere('citizens') . ' ORDER BY id LIMIT 1', $this->withTenant(['household_id' => $householdId]));
+        $head = $this->fetchOne('SELECT id, full_name FROM citizens WHERE household_id=:household_id AND relationship="Chủ hộ" AND ' . $this->statistics()->currentCitizenCondition('citizens') . ' AND ' . $this->tenantWhere('citizens') . ' ORDER BY id LIMIT 1', $this->withTenant(['household_id' => $householdId]));
         $this->execute('UPDATE households SET head_citizen_id=:head_id, head_citizen_name=:head_name WHERE id=:household_id AND ' . $this->tenantWhere('households'), $this->withTenant(['household_id' => $householdId, 'head_id' => $head['id'] ?? null, 'head_name' => $head['full_name'] ?? null]));
     }
 

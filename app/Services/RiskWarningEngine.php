@@ -82,7 +82,7 @@ final class RiskWarningEngine extends BaseModel
                 'policy',
                 'high',
                 'Du dieu kien BHYT nhung chua co BHYT',
-                '(' . AgePolicy::ageSql('c') . ' >= ' . InsurancePolicy::DEFAULT_AGE . ' OR ' . StudentStatusService::studentSql('c') . ') AND ' . InsurancePolicy::missingConditionSql('c', $this->columnExists('citizens', 'has_health_insurance')),
+                InsurancePolicy::defaultEligibilitySql('c') . ' AND ' . InsurancePolicy::missingConditionSql('c', $this->columnExists('citizens', 'has_health_insurance')),
                 'Cập nhật thông tin BHYT hoặc rà soát diện chính sách.',
                 $limit
             ),

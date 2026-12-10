@@ -54,7 +54,7 @@ final class TenantRegistryRepository
             'commune_name' => $data['commune_name'] ?? null,
             'domain' => $data['domain'] ?? null,
             'subdomain' => $data['subdomain'] ?? null,
-            'status' => $data['status'] ?? 'READY',
+            'status' => $data['status'] ?? 'CREATING',
         ];
 
         foreach ($this->optionalColumnMap() as $input => $column) {
@@ -324,8 +324,8 @@ final class TenantRegistryRepository
         }
 
         $version = trim((string) ($filters['version'] ?? ''));
-        if ($version !== '' && $this->hasColumn('app_version')) {
-            $where[] = 'v.app_version = :version';
+        if ($version !== '' && $this->hasColumn('schema_version')) {
+            $where[] = 'v.schema_version = :version';
             $params['version'] = $version;
         }
 
@@ -441,6 +441,7 @@ final class TenantRegistryRepository
             'databaseHost' => (string) ($row['database_host'] ?? ''),
             'databaseName' => (string) ($row['database_name'] ?? ''),
             'databaseCharset' => (string) ($row['database_charset'] ?: 'utf8mb4'),
+            'deploymentVersion' => defined('APP_ASSET_VERSION') ? (string) APP_ASSET_VERSION : '1',
             'appVersion' => (string) ($row['app_version'] ?? ''),
             'buildVersion' => (string) ($row['build_version'] ?? ''),
             'schemaVersion' => (string) ($row['schema_version'] ?? ''),

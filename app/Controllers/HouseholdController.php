@@ -40,6 +40,19 @@ final class HouseholdController extends BaseController
         ]));
     }
 
+    public function search(): void
+    {
+        $this->requirePermission('household', 'read');
+        $limit = (int) $this->query('limit', 10);
+        $this->ok([
+            'items' => $this->households->searchForSelector(
+                (string) $this->query('q', $this->query('search', '')),
+                $limit,
+                (string) $this->query('module', '')
+            ),
+        ]);
+    }
+
     public function show(string $id): void
     {
         $this->requirePermission('household', 'read');

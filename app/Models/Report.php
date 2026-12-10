@@ -56,6 +56,7 @@ final class Report extends BaseModel
     {
         return match ($type) {
             'household', 'households' => $this->householdReport($filters),
+            'away-for-work-households', 'away_for_work_households' => $this->awayForWorkHouseholdsReport($filters),
             'settled-elsewhere-households', 'settled_elsewhere_households' => $this->settledElsewhereHouseholdsReport($filters),
             'household-business', 'household_business', 'business-households' => (new \App\Models\HouseholdBusiness())->report('all', $filters),
             'household-business-establishments' => (new \App\Models\HouseholdBusiness())->report('establishments', $filters),
@@ -268,15 +269,14 @@ final class Report extends BaseModel
     public function householdReport(array $filters = []): array
     {
         [$where, $params] = $this->householdWhere($filters);
-        $currentHeadNameExpr = $this->currentHeadNameExpression('h');
+        $headNameExpr = $this->currentHeadNameExpression('h');
         $meritoriousHouseholdExpr = $this->meritoriousHouseholdExists('h');
         $disabledHouseholdExpr = $this->disabledHouseholdExists('h');
         $policySubjectHouseholdExpr = $this->policySubjectHouseholdExists('h');
         $activePovertyTypeExpr = $this->activePovertyTypeExpr('h');
-        $rows = $this->fetchAll("SELECT h.household_code, $currentHeadNameExpr AS current_head_citizen_name, h.address, h.phone, COALESCE(v.total_members,0) AS members, COALESCE(v.at_home_count,0) AS at_home, COALESCE(v.away_count,0) AS away, $meritoriousHouseholdExpr AS meritorious_policy, $disabledHouseholdExpr AS disabled_policy, $policySubjectHouseholdExpr AS policy_subject_household, $activePovertyTypeExpr AS active_poverty_type, h.poor_household, h.near_poor_household, h.note FROM households h LEFT JOIN v_household_member_counts v ON v.household_id=h.id $where ORDER BY h.household_code", $params);
-        return $this->table('Danh sách hộ dân', ['Mã hộ','Chủ hộ','Địa chỉ','Số điện thoại','Nhân khẩu','Ở nhà','Đi vắng','Diện hộ'], array_map(fn($r) => [$r['household_code'], $this->reportHeadName($r['current_head_citizen_name'] ?? null), $r['address'], $r['phone'], (int) $r['members'], (int) $r['at_home'], (int) $r['away'], $this->householdCategories($r)], $rows), $filters);
+        $rows = $this->fetchAll("SELECT h.household_code, $headNameExpr AS head_citizen_name, h.address, h.phone, COALESCE(v.total_members,0) AS members, COALESCE(v.at_home_count,0) AS at_home, COALESCE(v.away_count,0) AS away, $meritoriousHouseholdExpr AS meritorious_policy, $disabledHouseholdExpr AS disabled_policy, $policySubjectHouseholdExpr AS policy_subject_household, $activePovertyTypeExpr AS active_poverty_type, h.poor_household, h.near_poor_household, h.note FROM households h LEFT JOIN v_household_member_counts v ON v.household_id=h.id $where ORDER BY h.household_code", $params);
+        return $this->table('Danh sách hộ dân', ['Mã hộ','Chủ hộ','Địa chỉ','Số điện thoại','Nhân khẩu','Ở nhà','Đi vắng','Diện hộ'], array_map(fn($r) => [$r['household_code'], $this->reportHeadName($r['head_citizen_name'] ?? null), $r['address'], $r['phone'], (int) $r['members'], (int) $r['at_home'], (int) $r['away'], $this->householdCategories($r)], $rows), $filters);
     }
-
 
     public function settledElsewhereHouseholdsReport(array $filters = []): array
     {
@@ -296,6 +296,16 @@ final class Report extends BaseModel
             $r['residence_note'] ?: $r['note'],
         ], $rows);
         return $this->table('BÁO CÁO HỘ DÂN SINH SỐNG ỔN ĐỊNH Ở NƠI KHÁC', ['Mã hộ','Chủ hộ','Địa chỉ tại thôn','Nơi đang sinh sống','Tổng nhân khẩu','Nam','Nữ','SĐT','Ghi chú'], $body, $filters);
+    }
+
+    public function awayForWorkHouseholdsReport(array $filters = []): array
+    {
+        $filters['householdStatus'] = 'away_for_work';
+        [$where, $params] = $this->householdWhere($filters);
+        $headNameExpr = $this->currentHeadNameExpression('h');
+        $rows = $this->fetchAll("SELECT h.household_code, $headNameExpr AS head_citizen_name, h.address, h.area_code, h.current_residence_place, h.residence_started_at, h.residence_expected_return_at, h.phone, h.residence_note, COALESCE(v.total_members,0) AS total_members, COALESCE(v.at_home_count,0) AS at_home, COALESCE(v.away_count,0) AS away FROM households h LEFT JOIN v_household_member_counts v ON v.household_id=h.id AND v.village_id=h.village_id $where ORDER BY h.area_code, h.household_code", $params);
+        $body = array_map(fn($r) => [$r['household_code'], $r['head_citizen_name'], $r['area_code'], $r['address'], $r['current_residence_place'], (int) $r['total_members'], (int) $r['at_home'], (int) $r['away'], $this->date($r['residence_started_at']), $this->date($r['residence_expected_return_at']), $r['phone'], $r['residence_note']], $rows);
+        return $this->table('BÁO CÁO HỘ ĐI LÀM ĂN XA', ['Mã hộ','Chủ hộ','Khu','Địa chỉ tại thôn','Nơi đang sinh sống','Tổng nhân khẩu','Ở nhà','Đi vắng','Từ ngày','Dự kiến về','SĐT','Ghi chú'], $body, $filters);
     }
 
     public function populationReport(array $filters = []): array { return $this->citizenListReport('Danh sách nhân khẩu', $filters, true); }
@@ -472,7 +482,7 @@ final class Report extends BaseModel
 
     private function householdWhere(array $filters): array
     {
-        $where = [$this->statistics()->statisticalHouseholdCondition('h')]; $params = [];
+        $where = [$this->activeHouseholdCondition('h')]; $params = [];
         if (!empty($filters['dateFrom'])) { $where[] = 'DATE(h.created_at) >= :date_from'; $params['date_from'] = $filters['dateFrom']; }
         if (!empty($filters['dateTo'])) { $where[] = 'DATE(h.created_at) <= :date_to'; $params['date_to'] = $filters['dateTo']; }
         if (!empty($filters['householdStatus'])) {
@@ -492,6 +502,67 @@ final class Report extends BaseModel
         }
         $category = $this->categoryKey($filters['householdCategory'] ?? $filters['household_category'] ?? $filters['household_type'] ?? $filters['householdType'] ?? $filters['category'] ?? '');
         if ($category) $this->addCategoryWhere($where, $params, $category);
+
+        $areaCode = trim((string) ($filters['area_code'] ?? $filters['areaCode'] ?? $filters['area'] ?? ''));
+        if ($areaCode !== '') { $where[] = 'h.area_code = :area_code'; $params['area_code'] = $areaCode; }
+
+        $householdCode = trim((string) ($filters['householdCode'] ?? $filters['household_code'] ?? ''));
+        if ($householdCode !== '') { $where[] = 'h.household_code LIKE :household_code'; $params['household_code'] = '%' . $householdCode . '%'; }
+
+        $headName = trim((string) ($filters['headName'] ?? $filters['head_name'] ?? $filters['headCitizenName'] ?? ''));
+        if ($headName !== '') {
+            $where[] = $this->currentHeadNameExpression('h') . ' LIKE :head_name';
+            $params['head_name'] = '%' . $headName . '%';
+        }
+
+        $activeCitizen = $this->activeCitizenCondition('report_member');
+        $citizenSearch = trim((string) ($filters['citizen'] ?? $filters['citizenSearch'] ?? $filters['citizen_search'] ?? ''));
+        if ($citizenSearch !== '') {
+            $parts = ["report_member.full_name LIKE :citizen_search"];
+            if ($this->columnExists('citizens', 'citizen_code')) $parts[] = "report_member.citizen_code LIKE :citizen_search";
+            if ($this->columnExists('citizens', 'phone')) $parts[] = "report_member.phone LIKE :citizen_search";
+            $where[] = "EXISTS (SELECT 1 FROM citizens report_member WHERE report_member.household_id=h.id AND report_member.village_id=h.village_id AND $activeCitizen AND (" . implode(' OR ', $parts) . '))';
+            $params['citizen_search'] = '%' . $citizenSearch . '%';
+        }
+
+        $presenceStatus = strtoupper(trim((string) ($filters['presenceStatus'] ?? $filters['presence_status'] ?? '')));
+        if ($presenceStatus === 'AT_HOME') {
+            $where[] = "EXISTS (SELECT 1 FROM citizens report_member WHERE report_member.household_id=h.id AND report_member.village_id=h.village_id AND $activeCitizen AND COALESCE(report_member.presence_status,'AT_HOME')='AT_HOME')";
+        } elseif ($presenceStatus === 'AWAY') {
+            $where[] = "EXISTS (SELECT 1 FROM citizens report_member WHERE report_member.household_id=h.id AND report_member.village_id=h.village_id AND $activeCitizen)";
+            $where[] = "NOT EXISTS (SELECT 1 FROM citizens report_member WHERE report_member.household_id=h.id AND report_member.village_id=h.village_id AND $activeCitizen AND COALESCE(report_member.presence_status,'AT_HOME')<>'AWAY')";
+        } elseif ($presenceStatus === 'MOVED_OUT') {
+            $historicalCitizen = $this->statistics()->historicalCitizenCondition('report_member');
+            $where[] = "EXISTS (SELECT 1 FROM citizens report_member WHERE report_member.household_id=h.id AND report_member.village_id=h.village_id AND $historicalCitizen AND report_member.presence_status='MOVED_OUT')";
+        }
+
+        $gpsStatus = strtolower(trim((string) ($filters['gpsStatus'] ?? $filters['gps_status'] ?? '')));
+        if ($gpsStatus !== '' && $this->columnExists('households', 'latitude') && $this->columnExists('households', 'longitude')) {
+            if ($gpsStatus === 'located') $where[] = 'h.latitude IS NOT NULL AND h.longitude IS NOT NULL';
+            if (in_array($gpsStatus, ['missing','unlocated'], true)) $where[] = '(h.latitude IS NULL OR h.longitude IS NULL)';
+        }
+
+        $digitalStatus = strtolower(trim((string) ($filters['digitalProfileStatus'] ?? $filters['digital_profile_status'] ?? '')));
+        if ($digitalStatus !== '') {
+            if (!$this->tableExists('file_attachments')) {
+                $where[] = $digitalStatus === 'complete' ? '1=0' : '1=1';
+            } else {
+                $fileModule = $this->columnExists('file_attachments', 'entity_type')
+                    ? "(report_file.module='household' OR report_file.entity_type='household')"
+                    : "report_file.module='household'";
+                $fileActive = $this->columnExists('file_attachments', 'status') ? " AND report_file.status='ACTIVE'" : '';
+                $photoParts = [];
+                if ($this->columnExists('file_attachments', 'file_type')) $photoParts[] = "report_file.file_type IN ('PHOTO','image','image/jpeg','image/png')";
+                if ($this->columnExists('file_attachments', 'mime_type')) $photoParts[] = "report_file.mime_type LIKE 'image/%'";
+                if ($this->columnExists('file_attachments', 'profile_section')) $photoParts[] = "report_file.profile_section LIKE '%photo%'";
+                $photoExtra = $photoParts ? ' AND (' . implode(' OR ', $photoParts) . ')' : '';
+                $hasDocument = "EXISTS (SELECT 1 FROM file_attachments report_file WHERE report_file.entity_id=h.id AND $fileModule$fileActive)";
+                $hasPhoto = "EXISTS (SELECT 1 FROM file_attachments report_file WHERE report_file.entity_id=h.id AND $fileModule$fileActive$photoExtra)";
+                if ($digitalStatus === 'complete') $where[] = "($hasDocument AND $hasPhoto)";
+                if ($digitalStatus === 'incomplete') $where[] = "(NOT $hasDocument OR NOT $hasPhoto)";
+            }
+        }
+
         return ['WHERE ' . implode(' AND ', $where), $params];
     }
 
@@ -539,6 +610,27 @@ final class Report extends BaseModel
                 $where[] = 'c.' . $column . ' = :' . $column; $params[$column] = (int) $filters[$column];
             }
         }
+        $areaCode = trim((string) ($filters['area_code'] ?? $filters['areaCode'] ?? $filters['area'] ?? ''));
+        if ($areaCode !== '') { $where[] = 'h.area_code = :area_code'; $params['area_code'] = $areaCode; }
+        $householdCode = trim((string) ($filters['householdCode'] ?? $filters['household_code'] ?? ''));
+        if ($householdCode !== '') { $where[] = 'h.household_code LIKE :household_code'; $params['household_code'] = '%' . $householdCode . '%'; }
+        $headName = trim((string) ($filters['headName'] ?? $filters['head_name'] ?? $filters['headCitizenName'] ?? ''));
+        if ($headName !== '') { $where[] = $this->currentHeadNameExpression('h') . ' LIKE :head_name'; $params['head_name'] = '%' . $headName . '%'; }
+        $citizenSearch = trim((string) ($filters['citizen'] ?? $filters['citizenSearch'] ?? $filters['citizen_search'] ?? ''));
+        if ($citizenSearch !== '') {
+            $parts = ['c.full_name LIKE :citizen_search'];
+            if ($this->columnExists('citizens', 'citizen_code')) $parts[] = 'c.citizen_code LIKE :citizen_search';
+            if ($this->columnExists('citizens', 'phone')) $parts[] = 'c.phone LIKE :citizen_search';
+            $where[] = '(' . implode(' OR ', $parts) . ')'; $params['citizen_search'] = '%' . $citizenSearch . '%';
+        }
+        if (($filters['birth_year_from'] ?? '') !== '') { $where[] = 'YEAR(c.date_of_birth) >= :birth_year_from'; $params['birth_year_from'] = (int) $filters['birth_year_from']; }
+        if (($filters['birth_year_to'] ?? '') !== '') { $where[] = 'YEAR(c.date_of_birth) <= :birth_year_to'; $params['birth_year_to'] = (int) $filters['birth_year_to']; }
+        $gpsStatus = strtolower(trim((string) ($filters['gpsStatus'] ?? $filters['gps_status'] ?? '')));
+        if ($gpsStatus !== '' && $this->columnExists('households', 'latitude') && $this->columnExists('households', 'longitude')) {
+            if ($gpsStatus === 'located') $where[] = 'h.latitude IS NOT NULL AND h.longitude IS NOT NULL';
+            if (in_array($gpsStatus, ['missing','unlocated'], true)) $where[] = '(h.latitude IS NULL OR h.longitude IS NULL)';
+        }
+
         return ['WHERE ' . implode(' AND ', $where), $params];
     }
 
@@ -581,23 +673,21 @@ final class Report extends BaseModel
         return $this->statistics()->householdCondition($alias);
     }
 
-    private function activeCitizenCondition(string $alias): string
-    {
-        return $this->statistics()->citizenCondition($alias);
-    }
-
     private function currentHeadNameExpression(string $householdAlias): string
     {
         $condition = $this->activeCitizenCondition('report_head');
-        $head = addslashes(\App\Policies\HouseholdRelationPolicy::HEAD);
-
-        return "(SELECT CASE WHEN COUNT(*) = 1 THEN MAX(NULLIF(TRIM(report_head.full_name), '')) ELSE NULL END FROM citizens report_head WHERE report_head.household_id = $householdAlias.id AND report_head.relationship = '$head' AND $condition)";
+        return "(SELECT CASE WHEN COUNT(*) = 1 THEN MAX(NULLIF(TRIM(report_head.full_name), '')) ELSE NULL END FROM citizens report_head WHERE report_head.household_id=$householdAlias.id AND report_head.village_id=$householdAlias.village_id AND report_head.relationship='Chủ hộ' AND $condition)";
     }
 
     private function reportHeadName(mixed $value): string
     {
         $name = trim((string) $value);
         return $name !== '' ? $name : 'Chưa xác định chủ hộ';
+    }
+
+    private function activeCitizenCondition(string $alias): string
+    {
+        return $this->statistics()->citizenCondition($alias);
     }
 
     private function statistics(): PopulationStatistics
@@ -774,7 +864,7 @@ final class Report extends BaseModel
         return [
             'groups' => [
                 ['key' => 'population', 'title' => 'Báo cáo dân cư', 'icon' => 'fa-users', 'description' => 'Nhân khẩu, gioi tinh, do tuoi, nghe nghiep, BHYT, Dang vien, Doan vien.', 'types' => ['population','health_insurance','health-insurance-missing','health-insurance-expiring','health-insurance-expired','health-insurance-household','health-insurance-area','children','elderly','labor','party_member','youth_union','gender','age']],
-                ['key' => 'household', 'title' => 'Báo cáo hộ gia đình', 'icon' => 'fa-house-chimney', 'description' => 'Danh sách hộ, chu ho, khu vuc, ho ngheo va ho can ngheo.', 'types' => ['household','poor-households','near-poor-households','settled-elsewhere-households','special']],
+                ['key' => 'household', 'title' => 'Báo cáo hộ gia đình', 'icon' => 'fa-house-chimney', 'description' => 'Danh sách hộ, chu ho, khu vuc, ho ngheo va ho can ngheo.', 'types' => ['household','away-for-work-households','poor-households','near-poor-households','settled-elsewhere-households','special']],
                 ['key' => 'contributions', 'title' => 'Báo cáo đóng góp hộ', 'icon' => 'fa-hand-holding-dollar', 'description' => 'Danh sach thu, ky nhan, mien giam, cong no va tong hop dong gop theo dot/nam.', 'types' => ['contributions-list','contributions-collection','contributions-unpaid-list','contributions-partial','contributions-exempt','contributions-summary','contributions-year-summary','contributions-by-contribution']],
                 ['key' => 'household_business', 'title' => 'Báo cáo hộ sản xuất và kinh doanh', 'icon' => 'fa-store', 'description' => 'Danh sách hộ sản xuất, ho kinh doanh, nganh nghe, trang thai va khu vuc GIS.', 'types' => ['household-business-production','household-business-trade','household-business-sector','household-business-status','household-business-gis','household-business-ocop','household-business-food-safety','household-business-social-insurance','household-business-economic-type','household-business-scale','household-business-product']],
                 ['key' => 'agricultural_land', 'title' => 'Báo cáo quỹ đất nông nghiệp', 'icon' => 'fa-map', 'description' => 'Tong hop dien tich dat nong nghiep theo tung khu doc lap voi ho dan va san xuat.', 'types' => ['agricultural-land','agricultural-land-village','agricultural-land-zone','agricultural-land-year','agricultural-land-year-compare']],
@@ -796,6 +886,7 @@ final class Report extends BaseModel
                 ['key' => 'household-form', 'title' => 'Phieu quan ly ho gia dinh', 'type' => 'household'],
                 ['key' => 'household-list', 'title' => 'Danh sach ho', 'type' => 'household'],
                 ['key' => 'settled-elsewhere-households', 'title' => 'Báo cáo hộ dân sinh sống ổn định ở nơi khác', 'type' => 'settled-elsewhere-households'],
+                ['key' => 'away-for-work-households', 'title' => 'Báo cáo Hộ đi làm ăn xa', 'type' => 'away-for-work-households'],
                 ['key' => 'citizen-list', 'title' => 'Danh sach nhan khau', 'type' => 'population'],
                 ['key' => 'children-list', 'title' => 'Danh sach tre em', 'type' => 'children'],
                 ['key' => 'elderly-list', 'title' => 'Danh sach nguoi cao tuoi', 'type' => 'elderly'],

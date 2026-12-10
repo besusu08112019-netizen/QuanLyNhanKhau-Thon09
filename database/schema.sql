@@ -63,7 +63,10 @@ CREATE TABLE IF NOT EXISTS `users` (
   `display_name` VARCHAR(190) NOT NULL,
   `password_hash` VARCHAR(255) NULL,
   `role` ENUM('SUPER_ADMIN','ADMIN','OFFICER','VIEWER') NOT NULL DEFAULT 'VIEWER',
-  `status` ENUM('ACTIVE','INACTIVE','DELETED') NOT NULL DEFAULT 'ACTIVE',
+
+
+
+  status ENUM('ACTIVE','INACTIVE','DELETED') NOT NULL DEFAULT 'ACTIVE',
   `last_login_at` DATETIME NULL,
   `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `created_by` BIGINT UNSIGNED NULL,
@@ -76,6 +79,9 @@ CREATE TABLE IF NOT EXISTS `users` (
   KEY `idx_users_role` (`role`),
   KEY `idx_users_status` (`status`),
   KEY `idx_users_village` (`village_id`),
+  KEY `idx_users_created_by` (`created_by`),
+  KEY `idx_users_updated_by` (`updated_by`),
+  KEY `idx_users_deleted_by` (`deleted_by`),
   CONSTRAINT `fk_users_village` FOREIGN KEY (`village_id`) REFERENCES `villages` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `fk_users_created_by` FOREIGN KEY (`created_by`) REFERENCES `users` (`id`) ON DELETE SET NULL,
   CONSTRAINT `fk_users_updated_by` FOREIGN KEY (`updated_by`) REFERENCES `users` (`id`) ON DELETE SET NULL,
@@ -112,14 +118,33 @@ CREATE TABLE IF NOT EXISTS `households` (
   `latitude` DECIMAL(10,8) NULL,
   `longitude` DECIMAL(11,8) NULL,
   `location_accuracy` INT NULL,
-  `location_source` ENUM('MANUAL','GPS') NOT NULL DEFAULT 'MANUAL',
+  `location_source` ENUM('MANUAL','GPS') NULL DEFAULT NULL,
+  `google_map_url` VARCHAR(255) NULL,
+  `location_note` TEXT NULL,
   `location_updated_at` DATETIME NULL,
-  `location_updated_by` BIGINT UNSIGNED NULL,
+  `location_updated_by` BIGINT NULL,
   `member_count` INT UNSIGNED NOT NULL DEFAULT 0,
   `poor_household` TINYINT(1) NOT NULL DEFAULT 0,
   `near_poor_household` TINYINT(1) NOT NULL DEFAULT 0,
   `note` TEXT NULL,
-  `status` ENUM('ACTIVE','INACTIVE','DELETED') NOT NULL DEFAULT 'ACTIVE',
+
+
+
+
+
+
+  residence_status ENUM('resident','away_for_work','settled_elsewhere','partial','inactive') NOT NULL DEFAULT 'resident',
+  residence_status_mode ENUM('AUTO','MANUAL') NOT NULL DEFAULT 'AUTO',
+  current_residence_place VARCHAR(255) NULL,
+  residence_started_at DATE NULL,
+  residence_expected_return_at DATE NULL,
+  residence_note TEXT NULL,
+  member_residence_json JSON NULL,
+  `household_move_out_date` DATE NULL,
+  `household_move_out_place` VARCHAR(255) NULL,
+  `household_move_in_date` DATE NULL,
+  `household_move_in_place` VARCHAR(255) NULL,
+  status ENUM('ACTIVE','INACTIVE','TRANSFERRED_OUT','ENDED','MERGED','DELETED') NOT NULL DEFAULT 'ACTIVE',
   `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `created_by` BIGINT UNSIGNED NULL,
   `updated_at` DATETIME NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
@@ -133,6 +158,9 @@ CREATE TABLE IF NOT EXISTS `households` (
   KEY `idx_households_address` (`address`),
   KEY `idx_households_area` (`area_code`),
   KEY `idx_households_status` (`status`),
+  KEY `idx_households_business_status` (`status`),
+  KEY idx_households_residence_status (residence_status),
+  KEY idx_households_residence_status_mode (residence_status_mode),
   KEY `idx_households_village` (`village_id`),
   KEY `idx_households_policy` (`poor_household`, `near_poor_household`),
   CONSTRAINT `fk_households_created_by` FOREIGN KEY (`created_by`) REFERENCES `users` (`id`) ON DELETE SET NULL,
@@ -148,7 +176,7 @@ CREATE TABLE IF NOT EXISTS `citizens` (
   `citizen_code` VARCHAR(50) NOT NULL,
   `household_id` BIGINT UNSIGNED NOT NULL,
   `full_name` VARCHAR(190) NOT NULL,
-  `gender` ENUM('Nam','Nữ','Khác') NOT NULL,
+  `gender` ENUM('Nam','NÃ¡Â»Â¯','KhÃƒÂ¡c') NOT NULL,
   `date_of_birth` DATE NOT NULL,
   `identity_number` VARCHAR(20) NULL,
   `identity_issue_date` DATE NULL,
@@ -185,7 +213,15 @@ CREATE TABLE IF NOT EXISTS `citizens` (
   `student` TINYINT(1) NOT NULL DEFAULT 0,
   `retired` TINYINT(1) NOT NULL DEFAULT 0,
   `phone` VARCHAR(30) NULL,
-  `residency_status` ENUM('PERMANENT','TEMPORARY') NOT NULL DEFAULT 'PERMANENT' COMMENT 'PERMANENT=Thuong tru, TEMPORARY=Tam tru',
+  `residency_status` ENUM('PERMANENT','TEMPORARY','TRANSFERRED_OUT') NOT NULL DEFAULT 'PERMANENT' COMMENT 'PERMANENT=Thuong tru, TEMPORARY=Tam tru, TRANSFERRED_OUT=Da chuyen di',
+  `move_out_date` DATE NULL,
+  `move_out_place` VARCHAR(255) NULL,
+  `move_out_reason` VARCHAR(255) NULL,
+  `move_in_date` DATE NULL,
+  `move_in_place` VARCHAR(255) NULL,
+  `move_in_type` VARCHAR(120) NULL,
+  `formation_source` VARCHAR(120) NULL,
+  `decision_number` VARCHAR(100) NULL,
   `current_address` VARCHAR(255) NULL,
   `education_level` VARCHAR(100) NULL,
   `marital_status` VARCHAR(100) NULL,
@@ -197,7 +233,10 @@ CREATE TABLE IF NOT EXISTS `citizens` (
   `health_insurance_start_date` DATE NULL,
   `health_insurance_end_date` DATE NULL,
   `health_insurance_facility` VARCHAR(255) NULL,
-  `status` ENUM('ACTIVE','INACTIVE','DELETED') NOT NULL DEFAULT 'ACTIVE',
+
+
+
+  status ENUM('ACTIVE','INACTIVE','DELETED') NOT NULL DEFAULT 'ACTIVE',
   `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `created_by` BIGINT UNSIGNED NULL,
   `updated_at` DATETIME NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
@@ -215,6 +254,8 @@ CREATE TABLE IF NOT EXISTS `citizens` (
   KEY `idx_citizens_life_status` (`life_status`),
   KEY `idx_citizens_presence_status` (`presence_status`),
   KEY `idx_citizens_residency_status` (`residency_status`),
+  KEY `idx_citizens_move_out_date` (`move_out_date`),
+  KEY `idx_citizens_move_in_date` (`move_in_date`),
   KEY `idx_citizens_health_insurance` (`has_health_insurance`, `health_insurance_end_date`),
   KEY `idx_citizens_status` (`status`),
   KEY `idx_citizens_village` (`village_id`),
@@ -225,19 +266,69 @@ CREATE TABLE IF NOT EXISTS `citizens` (
   CONSTRAINT `fk_citizens_deleted_by` FOREIGN KEY (`deleted_by`) REFERENCES `users` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS `association_organizations` (
+  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `village_id` BIGINT UNSIGNED NOT NULL,
+  `code` VARCHAR(60) NOT NULL,
+  `name` VARCHAR(180) NOT NULL,
+  `organization_type` VARCHAR(60) NOT NULL DEFAULT 'ASSOCIATION',
+  `status` VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+  `sort_order` INT NOT NULL DEFAULT 0,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_association_org_village_code` (`village_id`, `code`),
+  KEY `idx_association_org_village_status` (`village_id`, `status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `association_memberships` (
+  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `village_id` BIGINT UNSIGNED NOT NULL,
+  `citizen_id` BIGINT UNSIGNED NOT NULL,
+  `organization_id` BIGINT UNSIGNED NOT NULL,
+  `membership_code` VARCHAR(80) NULL,
+  `card_number` VARCHAR(80) NULL,
+  `position_name` VARCHAR(180) NULL,
+  `joined_date` DATE NULL,
+  `status` VARCHAR(30) NOT NULL DEFAULT 'ACTIVE',
+  `note` TEXT NULL,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
+  `deleted_at` DATETIME NULL,
+  `created_by` BIGINT UNSIGNED NULL,
+  `updated_by` BIGINT UNSIGNED NULL,
+  `deleted_by` BIGINT UNSIGNED NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_association_membership` (`village_id`, `citizen_id`, `organization_id`),
+  UNIQUE KEY `uq_association_membership_code` (`village_id`, `organization_id`, `membership_code`),
+  KEY `idx_association_membership_citizen` (`village_id`, `citizen_id`),
+  KEY `idx_association_membership_org_status` (`village_id`, `organization_id`, `status`),
+  KEY `fk_association_membership_citizen` (`citizen_id`),
+  KEY `fk_association_membership_org` (`organization_id`),
+  CONSTRAINT `fk_association_membership_citizen` FOREIGN KEY (`citizen_id`) REFERENCES `citizens` (`id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_association_membership_org` FOREIGN KEY (`organization_id`) REFERENCES `association_organizations` (`id`) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS `movements` (
   `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   `village_id` BIGINT UNSIGNED NOT NULL,
   `citizen_id` BIGINT UNSIGNED NOT NULL,
   `household_id` BIGINT UNSIGNED NULL,
-  `type` ENUM('BIRTH','DEATH','MOVE_IN','MOVE_OUT','TEMPORARY_RESIDENCE','TEMPORARY_ABSENCE','OTHER') NOT NULL DEFAULT 'OTHER',
+  `type` ENUM('BIRTH','DEATH','MOVE_IN','MOVE_OUT','HOUSEHOLD_SPLIT','HOUSEHOLD_MERGE','HOUSEHOLD_HEAD_CHANGE','CITIZEN_UPDATE','RESTORE','TEMPORARY_RESIDENCE','TEMPORARY_ABSENCE','OTHER') NOT NULL DEFAULT 'OTHER',
+  `object_type` VARCHAR(50) NULL,
+  `object_id` BIGINT UNSIGNED NULL,
+  `object_code` VARCHAR(80) NULL,
+  `actor_name` VARCHAR(190) NULL,
   `from_address` VARCHAR(255) NULL,
   `to_address` VARCHAR(255) NULL,
   `reason` VARCHAR(255) NULL,
   `effective_date` DATE NOT NULL,
   `document_number` VARCHAR(100) NULL,
   `note` TEXT NULL,
-  `status` ENUM('ACTIVE','INACTIVE','DELETED') NOT NULL DEFAULT 'ACTIVE',
+  `before_data` JSON NULL,
+  `after_data` JSON NULL,
+
+  status ENUM('ACTIVE','INACTIVE','DELETED') NOT NULL DEFAULT 'ACTIVE',
   `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `created_by` BIGINT UNSIGNED NULL,
   `updated_at` DATETIME NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
@@ -251,6 +342,8 @@ CREATE TABLE IF NOT EXISTS `movements` (
   KEY `idx_movements_effective_date` (`effective_date`),
   KEY `idx_movements_status` (`status`),
   KEY `idx_movements_village` (`village_id`),
+  KEY `idx_movements_object` (`object_type`, `object_id`),
+  KEY `idx_movements_created_by` (`created_by`),
   CONSTRAINT `fk_movements_village` FOREIGN KEY (`village_id`) REFERENCES `villages` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `fk_movements_citizen` FOREIGN KEY (`citizen_id`) REFERENCES `citizens` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `fk_movements_household` FOREIGN KEY (`household_id`) REFERENCES `households` (`id`) ON DELETE SET NULL,
@@ -288,6 +381,21 @@ CREATE TABLE IF NOT EXISTS `settings` (
   KEY `idx_settings_village` (`village_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS `platform_settings` (
+  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `setting_key` VARCHAR(120) NOT NULL,
+  `setting_value` TEXT NULL,
+  `setting_type` VARCHAR(30) NOT NULL DEFAULT 'string',
+  `setting_group` VARCHAR(60) NOT NULL,
+  `is_secret` TINYINT(1) NOT NULL DEFAULT 0,
+  `updated_by` BIGINT UNSIGNED NULL,
+  `created_at` TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_platform_settings_key` (`setting_key`),
+  KEY `idx_platform_settings_group` (`setting_group`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS `audit_logs` (
   `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   `village_id` BIGINT UNSIGNED NOT NULL,
@@ -308,6 +416,24 @@ CREATE TABLE IF NOT EXISTS `audit_logs` (
   KEY `idx_audit_logs_village` (`village_id`),
   CONSTRAINT `fk_audit_logs_village` FOREIGN KEY (`village_id`) REFERENCES `villages` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `fk_audit_logs_actor` FOREIGN KEY (`actor_user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `schema_migrations` (
+  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `migration` VARCHAR(190) NOT NULL,
+  `checksum` CHAR(64) NOT NULL,
+  `status` ENUM('RUNNING','DONE','FAILED') NOT NULL DEFAULT 'RUNNING',
+  `batch` INT UNSIGNED NOT NULL DEFAULT 1,
+  `app_version` VARCHAR(50) NULL,
+  `statements_executed` INT UNSIGNED NOT NULL DEFAULT 0,
+  `execution_time_ms` INT UNSIGNED NULL,
+  `error_message` TEXT NULL,
+  `started_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `finished_at` DATETIME NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_schema_migrations_migration` (`migration`),
+  KEY `idx_schema_migrations_status` (`status`),
+  KEY `idx_schema_migrations_batch` (`batch`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `tenant_install_jobs` (
@@ -468,7 +594,8 @@ CREATE TABLE IF NOT EXISTS `file_attachments` (
   KEY `idx_file_attachments_entity` (`module`, `entity_id`),
   KEY `idx_file_attachments_type` (`file_type`),
   CONSTRAINT `fk_file_attachments_created_by` FOREIGN KEY (`created_by`) REFERENCES `users` (`id`) ON DELETE SET NULL,
-  CONSTRAINT `fk_file_attachments_deleted_by` FOREIGN KEY (`deleted_by`) REFERENCES `users` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_file_attachments_deleted_by` FOREIGN KEY (`deleted_by`) REFERENCES `users` (`id`) ON DELETE SET NULL
+,
   KEY `idx_file_attachments_village` (`village_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -492,7 +619,8 @@ CREATE TABLE IF NOT EXISTS `profile_notes` (
   KEY `idx_profile_notes_created_by` (`created_by`),
   CONSTRAINT `fk_profile_notes_created_by` FOREIGN KEY (`created_by`) REFERENCES `users` (`id`) ON DELETE SET NULL,
   CONSTRAINT `fk_profile_notes_updated_by` FOREIGN KEY (`updated_by`) REFERENCES `users` (`id`) ON DELETE SET NULL,
-  CONSTRAINT `fk_profile_notes_deleted_by` FOREIGN KEY (`deleted_by`) REFERENCES `users` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_profile_notes_deleted_by` FOREIGN KEY (`deleted_by`) REFERENCES `users` (`id`) ON DELETE SET NULL
+,
   KEY `idx_profile_notes_village` (`village_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -522,8 +650,24 @@ CREATE TABLE IF NOT EXISTS `gis_areas` (
 CREATE TABLE IF NOT EXISTS `household_business` (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   `village_id` BIGINT UNSIGNED NOT NULL,
-  household_id BIGINT UNSIGNED NOT NULL,
+  owner_type ENUM('LOCAL','EXTERNAL') NOT NULL DEFAULT 'LOCAL',
+  owner_phone VARCHAR(120) NULL,
+  household_id BIGINT UNSIGNED NULL,
+  external_owner_name VARCHAR(180) NULL,
+  external_owner_contact VARCHAR(120) NULL,
+  external_owner_address VARCHAR(255) NULL,
   business_type ENUM('RESIDENT','PRODUCTION','BUSINESS','BOTH') NOT NULL DEFAULT 'RESIDENT',
+  economic_type VARCHAR(120) NULL,
+  main_products TEXT NULL,
+  business_scale VARCHAR(120) NULL,
+  is_ocop TINYINT(1) NOT NULL DEFAULT 0,
+  ocop_product VARCHAR(255) NULL,
+  ocop_star TINYINT UNSIGNED NULL,
+  food_safety_certified TINYINT(1) NOT NULL DEFAULT 0,
+  food_safety_certificate_no VARCHAR(120) NULL,
+  food_safety_expired_date DATE NULL,
+  social_insurance TINYINT(1) NOT NULL DEFAULT 0,
+  insured_workers INT UNSIGNED NOT NULL DEFAULT 0,
   business_name VARCHAR(255) NULL,
   owner_name VARCHAR(255) NULL,
   production_sector VARCHAR(255) NULL,
@@ -538,6 +682,7 @@ CREATE TABLE IF NOT EXISTS `household_business` (
   phone VARCHAR(30) NULL,
   email VARCHAR(150) NULL,
   address VARCHAR(500) NULL,
+  area_code VARCHAR(80) NULL,
   latitude DECIMAL(10,8) NULL,
   longitude DECIMAL(11,8) NULL,
   gps_source ENUM('household','activity') NOT NULL DEFAULT 'household',
@@ -549,14 +694,17 @@ CREATE TABLE IF NOT EXISTS `household_business` (
   updated_by BIGINT UNSIGNED NULL,
   deleted_at DATETIME NULL,
   deleted_by BIGINT UNSIGNED NULL,
+  KEY idx_household_business_owner_type (owner_type),
   KEY idx_household_business_household (household_id),
   KEY idx_household_business_type (business_type),
   KEY idx_household_business_status (status),
   KEY idx_household_business_sector (production_sector, business_sector),
   KEY idx_household_business_license (business_license),
   KEY idx_household_business_tax (tax_code),
+  KEY idx_household_business_area (area_code),
   KEY idx_household_business_location (latitude, longitude),
-  CONSTRAINT fk_household_business_household FOREIGN KEY (household_id) REFERENCES households(id) ON DELETE RESTRICT,
+  CONSTRAINT fk_household_business_household FOREIGN KEY (household_id) REFERENCES households(id) ON DELETE RESTRICT
+,
   KEY `idx_household_business_village` (`village_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -564,18 +712,22 @@ CREATE TABLE IF NOT EXISTS `household_business_catalogs` (id INT UNSIGNED AUTO_I
 
 CREATE TABLE IF NOT EXISTS `household_business_files` (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, household_business_id BIGINT UNSIGNED NOT NULL, file_kind ENUM("IMAGE","DOCUMENT") NOT NULL, category VARCHAR(120) NOT NULL, original_name VARCHAR(255) NOT NULL, stored_name VARCHAR(255) NOT NULL, file_path VARCHAR(500) NOT NULL, mime_type VARCHAR(120) NOT NULL, file_size BIGINT UNSIGNED NOT NULL DEFAULT 0, status ENUM("ACTIVE","DELETED") NOT NULL DEFAULT "ACTIVE", created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, created_by BIGINT UNSIGNED NULL, deleted_at DATETIME NULL, deleted_by BIGINT UNSIGNED NULL, KEY idx_hb_files_business (household_business_id, status, file_kind), KEY idx_hb_files_category (category), CONSTRAINT fk_hb_files_business FOREIGN KEY (household_business_id) REFERENCES household_business(id) ON DELETE CASCADE) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS `livestock` (
+CREATE TABLE IF NOT EXISTS `livestock_facilities` (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  `village_id` BIGINT UNSIGNED NOT NULL DEFAULT 1,
-  household_id BIGINT UNSIGNED NOT NULL,
-  animal_type VARCHAR(80) NOT NULL,
-  breed VARCHAR(120) NULL,
-  quantity INT UNSIGNED NOT NULL DEFAULT 0,
-  vaccinated TINYINT(1) NOT NULL DEFAULT 0,
-  vaccine_date DATE NULL,
-  disease_status ENUM('NONE','SUSPECTED','INFECTED','RECOVERED') NOT NULL DEFAULT 'NONE',
-  barn_area VARCHAR(255) NULL,
-  status ENUM('ACTIVE','INACTIVE','DELETED') NOT NULL DEFAULT 'ACTIVE',
+  `village_id` BIGINT UNSIGNED NULL,
+  owner_type ENUM('LOCAL','EXTERNAL') NOT NULL DEFAULT 'LOCAL',
+  owner_phone VARCHAR(120) NULL,
+  household_id BIGINT UNSIGNED NULL,
+  external_owner_name VARCHAR(180) NULL,
+  external_owner_contact VARCHAR(120) NULL,
+  external_owner_address VARCHAR(255) NULL,
+  owner_name VARCHAR(160) NULL,
+  facility_name VARCHAR(180) NULL,
+  facility_type ENUM('HOUSEHOLD','SMALL_FARM','FARM') NOT NULL DEFAULT 'HOUSEHOLD',
+  location VARCHAR(255) NULL,
+  area_code VARCHAR(80) NULL,
+  farming_area_m2 DECIMAL(12,2) NULL,
+  status ENUM('ACTIVE','PAUSED','INACTIVE','DELETED') NOT NULL DEFAULT 'ACTIVE',
   note TEXT NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
@@ -583,22 +735,63 @@ CREATE TABLE IF NOT EXISTS `livestock` (
   updated_by BIGINT UNSIGNED NULL,
   deleted_at DATETIME NULL,
   deleted_by BIGINT UNSIGNED NULL,
+  KEY idx_livestock_facility_village (village_id),
+  KEY idx_livestock_facility_owner_type (owner_type),
+  KEY idx_livestock_facility_household (household_id),
+  KEY idx_livestock_facility_type (facility_type),
+  KEY idx_livestock_facility_status (status),
+  KEY idx_livestock_facility_area (area_code),
+  CONSTRAINT fk_livestock_facility_household FOREIGN KEY (household_id) REFERENCES households(id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `livestock` (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  `village_id` BIGINT UNSIGNED NOT NULL DEFAULT 1,
+  facility_id BIGINT UNSIGNED NULL,
+  household_id BIGINT UNSIGNED NULL,
+  animal_type VARCHAR(80) NOT NULL,
+  animal_group VARCHAR(80) NULL,
+  breed VARCHAR(120) NULL,
+  quantity INT UNSIGNED NOT NULL DEFAULT 0,
+  unit VARCHAR(30) NOT NULL DEFAULT 'con',
+  vaccinated TINYINT(1) NOT NULL DEFAULT 0,
+  vaccine_date DATE NULL,
+  disease_status ENUM('NONE','SUSPECTED','INFECTED','RECOVERED') NOT NULL DEFAULT 'NONE',
+  barn_area VARCHAR(255) NULL,
+  status ENUM('ACTIVE','PAUSED','INACTIVE','DELETED') NOT NULL DEFAULT 'ACTIVE',
+  note TEXT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
+  created_by BIGINT UNSIGNED NULL,
+  updated_by BIGINT UNSIGNED NULL,
+  deleted_at DATETIME NULL,
+  deleted_by BIGINT UNSIGNED NULL,
+  KEY idx_livestock_facility (facility_id),
   KEY idx_livestock_household (household_id),
   KEY idx_livestock_animal_type (animal_type),
+  KEY idx_livestock_animal_group (animal_group),
   KEY idx_livestock_status (status),
   KEY idx_livestock_vaccinated (vaccinated),
-  CONSTRAINT fk_livestock_household FOREIGN KEY (household_id) REFERENCES households(id) ON DELETE RESTRICT,
-  KEY `idx_livestock_village` (`village_id`)
+  KEY `idx_livestock_village` (`village_id`),
+  CONSTRAINT fk_livestock_household FOREIGN KEY (household_id) REFERENCES households(id) ON DELETE RESTRICT,
+  CONSTRAINT fk_livestock_facility FOREIGN KEY (facility_id) REFERENCES livestock_facilities(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `party_members` (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   `village_id` BIGINT UNSIGNED NOT NULL,
-  citizen_id BIGINT UNSIGNED NOT NULL,
+  citizen_id BIGINT UNSIGNED NULL,
+  person_id BIGINT UNSIGNED NULL,
+  full_name VARCHAR(180) NOT NULL,
+  date_of_birth DATE NULL,
+  gender VARCHAR(20) NULL,
+  identity_number VARCHAR(40) NULL,
+  address VARCHAR(255) NULL,
+  phone VARCHAR(40) NULL,
   party_member_code VARCHAR(80) NULL,
   party_card_number VARCHAR(80) NULL,
-  joined_party_date DATE NULL,
-  official_party_date DATE NULL,
+  joined_party_date DATE NOT NULL,
+  official_party_date DATE NOT NULL,
   branch_name VARCHAR(180) NULL,
   parent_party_org VARCHAR(180) NULL,
   party_position VARCHAR(180) NULL,
@@ -615,6 +808,10 @@ CREATE TABLE IF NOT EXISTS `party_members` (
   decision_date DATE NULL,
   transfer_to VARCHAR(255) NULL,
   note TEXT NULL,
+  medal_status VARCHAR(20) NOT NULL DEFAULT 'WAITING',
+  award_date DATE NULL,
+  award_decision VARCHAR(120) NULL,
+  award_note TEXT NULL,
   status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
@@ -630,8 +827,26 @@ CREATE TABLE IF NOT EXISTS `party_members` (
   KEY idx_party_members_party_status (village_id, party_status),
   KEY idx_party_members_position (village_id, party_position),
   KEY idx_party_members_joined_date (joined_party_date),
-  CONSTRAINT fk_party_members_citizen FOREIGN KEY (citizen_id) REFERENCES citizens(id) ON DELETE RESTRICT,
+  KEY idx_party_members_person (village_id, person_id),
+  KEY idx_party_members_medal (village_id, medal_status),
   KEY `idx_party_members_village` (`village_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `party_member_medal_awards` (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  village_id BIGINT UNSIGNED NOT NULL,
+  party_member_id BIGINT UNSIGNED NOT NULL,
+  medal_years INT NOT NULL,
+  eligible_date DATE NULL,
+  award_date DATE NOT NULL,
+  award_decision VARCHAR(120) NULL,
+  award_note TEXT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
+  created_by BIGINT UNSIGNED NULL,
+  updated_by BIGINT UNSIGNED NULL,
+  UNIQUE KEY uq_party_medal_awards_member_year (village_id, party_member_id, medal_years),
+  KEY idx_party_medal_awards_member (village_id, party_member_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `poverty_periods` (
@@ -811,7 +1026,8 @@ CREATE TABLE IF NOT EXISTS `vehicles` (
   KEY idx_vehicles_type (vehicle_type),
   KEY idx_vehicles_plate (license_plate),
   KEY idx_vehicles_status (status),
-  CONSTRAINT fk_vehicles_household FOREIGN KEY (household_id) REFERENCES households(id) ON DELETE RESTRICT,
+  CONSTRAINT fk_vehicles_household FOREIGN KEY (household_id) REFERENCES households(id) ON DELETE RESTRICT
+,
   KEY `idx_vehicles_village` (`village_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -856,7 +1072,8 @@ CREATE TABLE IF NOT EXISTS `houses` (
   KEY idx_houses_condition (`condition`),
   KEY idx_houses_fire_risk (fire_risk),
   KEY idx_houses_status (status),
-  CONSTRAINT fk_houses_household FOREIGN KEY (household_id) REFERENCES households(id) ON DELETE RESTRICT,
+  CONSTRAINT fk_houses_household FOREIGN KEY (household_id) REFERENCES households(id) ON DELETE RESTRICT
+,
   KEY `idx_houses_village` (`village_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -874,7 +1091,8 @@ CREATE TABLE IF NOT EXISTS `house_structures` (
   updated_at DATETIME NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
   KEY idx_house_structures_house (house_id),
   KEY idx_house_structures_type (structure_type),
-  CONSTRAINT fk_house_structures_house FOREIGN KEY (house_id) REFERENCES houses(id) ON DELETE CASCADE,
+  CONSTRAINT fk_house_structures_house FOREIGN KEY (house_id) REFERENCES houses(id) ON DELETE CASCADE
+,
   KEY `idx_house_structures_village` (`village_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -895,7 +1113,8 @@ CREATE TABLE IF NOT EXISTS `house_photos` (
   deleted_by BIGINT UNSIGNED NULL,
   KEY idx_house_photos_house (house_id),
   KEY idx_house_photos_type (photo_type),
-  CONSTRAINT fk_house_photos_house FOREIGN KEY (house_id) REFERENCES houses(id) ON DELETE CASCADE,
+  CONSTRAINT fk_house_photos_house FOREIGN KEY (house_id) REFERENCES houses(id) ON DELETE CASCADE
+,
   KEY `idx_house_photos_village` (`village_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -1088,14 +1307,18 @@ CREATE TABLE IF NOT EXISTS `public_assets` (
   area_code VARCHAR(80) NULL,
   campus_area DECIMAL(14,2) NULL,
   building_area DECIMAL(14,2) NULL,
+  construction_year SMALLINT UNSIGNED NULL DEFAULT NULL,
+  operation_year SMALLINT UNSIGNED NULL DEFAULT NULL,
   address VARCHAR(500) NULL,
   latitude DECIMAL(11,8) NULL,
   longitude DECIMAL(11,8) NULL,
   gps_accuracy DECIMAL(10,2) NULL,
+  gps_updated_at DATETIME NULL,
   cover_photo_url VARCHAR(500) NULL,
   description TEXT NULL,
   managing_unit VARCHAR(255) NULL,
   manager_name VARCHAR(255) NULL,
+  manager_position VARCHAR(255) NULL,
   manager_phone VARCHAR(80) NULL,
   note TEXT NULL,
   status ENUM('ACTIVE','REPAIRING','SUSPENDED','INACTIVE','DELETED') NOT NULL DEFAULT 'ACTIVE',
@@ -1138,10 +1361,16 @@ CREATE TABLE IF NOT EXISTS `public_asset_inventory_items` (
   group_id BIGINT UNSIGNED NULL,
   group_name VARCHAR(180) NULL,
   quantity DECIMAL(14,2) NOT NULL DEFAULT 1,
+  estimated_value DECIMAL(15,2) NULL,
   unit VARCHAR(80) NULL,
+  purchase_date DATE NULL,
+  warranty_until DATE NULL,
   condition_status ENUM('NEW','GOOD','IN_USE','MAINTENANCE','LIGHT_DAMAGE','HEAVY_DAMAGE','NEEDS_REPAIR','LIQUIDATED','DELETED') NOT NULL DEFAULT 'IN_USE',
   start_use_date DATE NULL,
   location_in_asset VARCHAR(255) NULL,
+  manager_name VARCHAR(255) NULL,
+  manager_phone VARCHAR(80) NULL,
+  maintenance_cycle VARCHAR(120) NULL,
   note TEXT NULL,
   photo_url VARCHAR(500) NULL,
   status ENUM('ACTIVE','DELETED') NOT NULL DEFAULT 'ACTIVE',
@@ -1224,7 +1453,7 @@ CREATE TABLE IF NOT EXISTS `contribution_campaigns` (
   year SMALLINT UNSIGNED NOT NULL,
   period_name VARCHAR(80) NULL,
   amount DECIMAL(14,2) NOT NULL DEFAULT 0,
-  unit VARCHAR(40) NOT NULL DEFAULT 'VNĐ/hộ',
+  unit VARCHAR(40) NOT NULL DEFAULT 'VNÃ„Â/hÃ¡Â»â„¢',
   unit_type VARCHAR(40) NOT NULL DEFAULT 'HOUSEHOLD',
   start_date DATE NULL,
   due_date DATE NULL,
@@ -1240,7 +1469,8 @@ CREATE TABLE IF NOT EXISTS `contribution_campaigns` (
   deleted_by BIGINT UNSIGNED NULL,
   KEY idx_contribution_campaign_year (year),
   KEY idx_contribution_campaign_status (status),
-  KEY idx_contribution_campaign_category (category_id),
+  KEY idx_contribution_campaign_category (category_id)
+,
   KEY `idx_contribution_campaigns_village` (`village_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -1257,7 +1487,8 @@ CREATE TABLE IF NOT EXISTS `contribution_rate_rules` (
   status ENUM('ACTIVE','INACTIVE','DELETED') NOT NULL DEFAULT 'ACTIVE',
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
-  KEY idx_contribution_rate_campaign (campaign_id),
+  KEY idx_contribution_rate_campaign (campaign_id)
+,
   KEY `idx_contribution_rate_rules_village` (`village_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -1269,7 +1500,7 @@ CREATE TABLE IF NOT EXISTS `contribution_rule_templates` (
   contribution_name VARCHAR(180) NULL,
   unit_type VARCHAR(40) NOT NULL DEFAULT 'HOUSEHOLD',
   amount DECIMAL(14,2) NOT NULL DEFAULT 0,
-  unit VARCHAR(40) NOT NULL DEFAULT 'VNĐ/hộ',
+  unit VARCHAR(40) NOT NULL DEFAULT 'VNÃ„Â/hÃ¡Â»â„¢',
   target_config_json JSON NULL,
   exemption_config_json JSON NULL,
   status ENUM('ACTIVE','INACTIVE','DELETED') NOT NULL DEFAULT 'ACTIVE',
@@ -1294,7 +1525,8 @@ CREATE TABLE IF NOT EXISTS `contribution_exemption_policies` (
   note TEXT NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
-  KEY idx_contribution_policy_campaign (campaign_id),
+  KEY idx_contribution_policy_campaign (campaign_id)
+,
   KEY `idx_contribution_exemption_policies_village` (`village_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -1330,7 +1562,8 @@ CREATE TABLE IF NOT EXISTS `household_contributions` (
   UNIQUE KEY `uniq_household_contribution` (`village_id`, `campaign_id`, `household_id`),
   KEY idx_household_contributions_household (household_id),
   KEY idx_household_contributions_status (payment_status),
-  KEY idx_household_contributions_campaign (campaign_id),
+  KEY idx_household_contributions_campaign (campaign_id)
+,
   KEY `idx_household_contributions_village` (`village_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -1350,7 +1583,8 @@ CREATE TABLE IF NOT EXISTS `contribution_receipts` (
   created_by BIGINT UNSIGNED NULL,
   KEY idx_contribution_receipts_contribution (contribution_id),
   KEY idx_contribution_receipts_campaign (campaign_id),
-  KEY idx_contribution_receipts_household (household_id),
+  KEY idx_contribution_receipts_household (household_id)
+,
   KEY `idx_contribution_receipts_village` (`village_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -1371,7 +1605,8 @@ CREATE TABLE IF NOT EXISTS `contribution_payment_history` (
   created_by BIGINT UNSIGNED NULL,
   KEY idx_contribution_history_contribution (contribution_id),
   KEY idx_contribution_history_campaign (campaign_id),
-  KEY idx_contribution_history_household (household_id),
+  KEY idx_contribution_history_household (household_id)
+,
   KEY `idx_contribution_payment_history_village` (`village_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -1387,7 +1622,8 @@ CREATE TABLE IF NOT EXISTS `contribution_adjustment_history` (
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   created_by BIGINT UNSIGNED NULL,
   KEY idx_contribution_adjustment_campaign (campaign_id),
-  KEY idx_contribution_adjustment_contribution (contribution_id),
+  KEY idx_contribution_adjustment_contribution (contribution_id)
+,
   KEY `idx_contribution_adjustment_history_village` (`village_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -1960,6 +2196,155 @@ CREATE TABLE IF NOT EXISTS `finance_transaction_attachments` (
   KEY `idx_finance_transaction_attachments_village` (`village_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS `rural_clean_water` (
+  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `village_id` BIGINT UNSIGNED NOT NULL,
+  `household_id` BIGINT UNSIGNED NOT NULL,
+  `connection_type` ENUM('PIPED','BOREHOLE_WELL','DUG_WELL','WELL','RAINWATER','PURCHASED','OTHER') NOT NULL DEFAULT 'PIPED',
+  `water_supply_form` ENUM('CENTRALIZED','HOUSEHOLD_SCALE','OTHER') NULL,
+  `water_source` VARCHAR(255) NULL,
+  `provider_name` VARCHAR(255) NULL,
+  `meter_number` VARCHAR(120) NULL,
+  `has_water_meter` ENUM('YES','NO','NOT_APPLICABLE') NOT NULL DEFAULT 'NOT_APPLICABLE',
+  `contract_number` VARCHAR(120) NULL,
+  `installed_date` DATE NULL,
+  `monthly_usage_m3` DECIMAL(12,2) NOT NULL DEFAULT 0,
+  `monthly_fee` DECIMAL(14,2) NOT NULL DEFAULT 0,
+  `is_clean_standard` TINYINT(1) NOT NULL DEFAULT 0,
+  `clean_water_status` ENUM('COMPLIANT','NON_COMPLIANT','UNKNOWN') NOT NULL DEFAULT 'UNKNOWN',
+  `hygienic_water_status` ENUM('YES','NO','UNKNOWN') NOT NULL DEFAULT 'UNKNOWN',
+  `last_test_date` DATE NULL,
+  `test_result` VARCHAR(120) NULL,
+  `verification_basis` ENUM('TEST_RESULT','PROVIDER_CONFIRMATION','AUTHORITY_LIST','OTHER','NONE') NOT NULL DEFAULT 'NONE',
+  `confirmation_date` DATE NULL,
+  `confirmation_agency` VARCHAR(255) NULL,
+  `status` ENUM('ACTIVE','INACTIVE','NEEDS_REPAIR','DISCONNECTED','DELETED') NOT NULL DEFAULT 'ACTIVE',
+  `note` TEXT NULL,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
+  `created_by` BIGINT UNSIGNED NULL,
+  `updated_by` BIGINT UNSIGNED NULL,
+  `deleted_at` DATETIME NULL,
+  `deleted_by` BIGINT UNSIGNED NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_rural_clean_water_village` (`village_id`),
+  KEY `idx_rural_clean_water_household` (`household_id`),
+  KEY `idx_rural_clean_water_type` (`connection_type`),
+  KEY `idx_rural_clean_water_standard` (`is_clean_standard`),
+  KEY `idx_rural_clean_water_status` (`status`),
+  KEY `idx_rural_clean_water_supply_form` (`water_supply_form`),
+  KEY `idx_rural_clean_water_clean_status` (`clean_water_status`),
+  KEY `idx_rural_clean_water_hygienic` (`hygienic_water_status`),
+  CONSTRAINT `fk_rural_clean_water_household` FOREIGN KEY (`household_id`) REFERENCES `households` (`id`) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `policy_subject_types` (
+  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `village_id` BIGINT UNSIGNED NOT NULL,
+  `code` VARCHAR(80) NOT NULL,
+  `name` VARCHAR(160) NOT NULL,
+  `description` TEXT NULL,
+  `display_order` INT NOT NULL DEFAULT 0,
+  `is_active` TINYINT(1) NOT NULL DEFAULT 1,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
+  `deleted_at` DATETIME NULL,
+  `created_by` BIGINT UNSIGNED NULL,
+  `updated_by` BIGINT UNSIGNED NULL,
+  `deleted_by` BIGINT UNSIGNED NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_policy_subject_types_village_code` (`village_id`, `code`),
+  KEY `idx_policy_subject_types_village_active` (`village_id`, `is_active`, `deleted_at`),
+  KEY `idx_policy_subject_types_order` (`village_id`, `display_order`, `name`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `citizen_policy_records` (
+  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `village_id` BIGINT UNSIGNED NOT NULL,
+  `citizen_id` BIGINT UNSIGNED NOT NULL,
+  `policy_type_id` BIGINT UNSIGNED NOT NULL,
+  `benefit_level` VARCHAR(160) NULL,
+  `decision_number` VARCHAR(120) NULL,
+  `decision_date` DATE NULL,
+  `issuing_authority` VARCHAR(180) NULL,
+  `benefit_start_date` DATE NOT NULL,
+  `benefit_end_date` DATE NULL,
+  `status` VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+  `note` TEXT NULL,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
+  `deleted_at` DATETIME NULL,
+  `created_by` BIGINT UNSIGNED NULL,
+  `updated_by` BIGINT UNSIGNED NULL,
+  `deleted_by` BIGINT UNSIGNED NULL,
+  PRIMARY KEY (`id`),
+  KEY `fk_citizen_policy_citizen` (`citizen_id`),
+  KEY `fk_citizen_policy_type` (`policy_type_id`),
+  KEY `idx_citizen_policy_village_type_status` (`village_id`, `policy_type_id`, `status`),
+  KEY `idx_citizen_policy_citizen_type` (`village_id`, `citizen_id`, `policy_type_id`, `status`),
+  KEY `idx_citizen_policy_dates` (`village_id`, `benefit_start_date`, `benefit_end_date`),
+  CONSTRAINT `fk_citizen_policy_citizen` FOREIGN KEY (`citizen_id`) REFERENCES `citizens` (`id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_citizen_policy_type` FOREIGN KEY (`policy_type_id`) REFERENCES `policy_subject_types` (`id`) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `policy_subject_attachments` (
+  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `village_id` BIGINT UNSIGNED NOT NULL,
+  `record_id` BIGINT UNSIGNED NOT NULL,
+  `file_type` VARCHAR(60) NOT NULL DEFAULT 'OTHER',
+  `original_name` VARCHAR(255) NOT NULL,
+  `file_path` VARCHAR(500) NOT NULL,
+  `mime_type` VARCHAR(120) NOT NULL,
+  `file_size` BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  `uploaded_by` BIGINT UNSIGNED NULL,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `deleted_at` DATETIME NULL,
+  `deleted_by` BIGINT UNSIGNED NULL,
+  PRIMARY KEY (`id`),
+  KEY `fk_policy_attachments_record` (`record_id`),
+  KEY `idx_policy_attachments_record` (`village_id`, `record_id`, `deleted_at`),
+  CONSTRAINT `fk_policy_attachments_record` FOREIGN KEY (`record_id`) REFERENCES `citizen_policy_records` (`id`) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `policy_subject_change_logs` (
+  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `village_id` BIGINT UNSIGNED NOT NULL,
+  `record_id` BIGINT UNSIGNED NULL,
+  `citizen_id` BIGINT UNSIGNED NULL,
+  `policy_type_id` BIGINT UNSIGNED NULL,
+  `action` VARCHAR(40) NOT NULL,
+  `before_json` JSON NULL,
+  `after_json` JSON NULL,
+  `actor_user_id` BIGINT UNSIGNED NULL,
+  `ip_address` VARCHAR(64) NULL,
+  `user_agent` VARCHAR(255) NULL,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_policy_logs_record` (`village_id`, `record_id`),
+  KEY `idx_policy_logs_citizen` (`village_id`, `citizen_id`),
+  KEY `idx_policy_logs_created` (`village_id`, `created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `policy_alert_reviews` (
+  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `village_id` BIGINT UNSIGNED NOT NULL,
+  `citizen_id` BIGINT UNSIGNED NOT NULL,
+  `alert_key` VARCHAR(80) NOT NULL,
+  `reviewed_at` DATETIME NULL,
+  `reviewed_by` BIGINT UNSIGNED NULL,
+  `processed_at` DATETIME NULL,
+  `processed_by` BIGINT UNSIGNED NULL,
+  `result_status` VARCHAR(40) NULL,
+  `note` TEXT NULL,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_policy_alert_reviews_citizen_key` (`citizen_id`, `alert_key`),
+  KEY `idx_policy_alert_reviews_key` (`alert_key`),
+  KEY `idx_policy_alert_reviews_processed` (`processed_at`),
+  KEY `idx_policy_alert_reviews_village` (`village_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS `notification_states` (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   village_id BIGINT UNSIGNED NOT NULL,
@@ -1985,7 +2370,10 @@ CREATE TABLE IF NOT EXISTS `users` (
   `display_name` VARCHAR(190) NOT NULL,
   `password_hash` VARCHAR(255) NULL,
   `role` ENUM('SUPER_ADMIN','ADMIN','OFFICER','VIEWER') NOT NULL DEFAULT 'VIEWER',
-  `status` ENUM('ACTIVE','INACTIVE','DELETED') NOT NULL DEFAULT 'ACTIVE',
+
+
+
+  status ENUM('ACTIVE','INACTIVE','DELETED') NOT NULL DEFAULT 'ACTIVE',
   `last_login_at` DATETIME NULL,
   `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `created_by` BIGINT UNSIGNED NULL,
@@ -2055,106 +2443,248 @@ LEFT JOIN `citizens` c ON c.`household_id` = h.`id` AND c.`village_id` = h.`vill
 WHERE h.`status` <> 'DELETED'
 GROUP BY h.`id`, h.`village_id`;
 
--- Module Quoc phong - An ninh
--- Additive migration: Quoc phong - An ninh module.
-CREATE TABLE IF NOT EXISTS defense_security_settings (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  village_id BIGINT UNSIGNED NOT NULL,
-  setting_key VARCHAR(80) NOT NULL,
-  setting_value VARCHAR(255) NOT NULL,
-  applied_year INT NULL,
-  note VARCHAR(255) NULL,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at DATETIME NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
-  UNIQUE KEY uq_defense_setting (village_id, setting_key, applied_year),
-  KEY idx_defense_setting_village (village_id)
+
+-- Defense Security canonical schema.
+CREATE TABLE IF NOT EXISTS `defense_security_settings` (
+  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `village_id` BIGINT UNSIGNED NOT NULL,
+  `setting_key` VARCHAR(80) NOT NULL,
+  `setting_value` VARCHAR(255) NOT NULL,
+  `applied_year` INT NULL,
+  `applied_year_key` INT AS (COALESCE(`applied_year`, 0)) STORED,
+  `note` VARCHAR(255) NULL,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_defense_setting_scope` (`village_id`, `setting_key`, `applied_year_key`),
+  KEY `idx_defense_setting_village` (`village_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS defense_nvqs_records (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  village_id BIGINT UNSIGNED NOT NULL,
-  citizen_id BIGINT UNSIGNED NOT NULL,
-  recruitment_year INT NOT NULL,
-  registered_status ENUM('YES','NO') NOT NULL DEFAULT 'NO',
-  registration_date DATE NULL,
-  preliminary_status ENUM('NOT_UPDATED','PENDING','PASSED','FAILED') NOT NULL DEFAULT 'NOT_UPDATED',
-  preliminary_date DATE NULL,
-  medical_exam_status ENUM('NOT_UPDATED','PENDING','PASSED','FAILED') NOT NULL DEFAULT 'NOT_UPDATED',
-  medical_exam_date DATE NULL,
-  health_classification VARCHAR(80) NULL,
-  eligibility_status ENUM('UNKNOWN','ELIGIBLE','INELIGIBLE','DEFERRED','EXEMPT') NOT NULL DEFAULT 'UNKNOWN',
-  deferment_reason VARCHAR(255) NULL,
-  exemption_reason VARCHAR(255) NULL,
-  selection_status ENUM('NOT_SELECTED','SELECTED','ENLISTED') NOT NULL DEFAULT 'NOT_SELECTED',
-  order_received TINYINT(1) NOT NULL DEFAULT 0,
-  enlistment_date DATE NULL,
-  enlistment_unit VARCHAR(255) NULL,
-  active_service TINYINT(1) NOT NULL DEFAULT 0,
-  discharge_date DATE NULL,
-  discharge_unit VARCHAR(255) NULL,
-  completed_service TINYINT(1) NOT NULL DEFAULT 0,
-  status ENUM('ACTIVE','DELETED') NOT NULL DEFAULT 'ACTIVE',
-  note TEXT NULL,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at DATETIME NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
-  created_by BIGINT UNSIGNED NULL,
-  updated_by BIGINT UNSIGNED NULL,
-  deleted_at DATETIME NULL,
-  deleted_by BIGINT UNSIGNED NULL,
-  UNIQUE KEY uq_defense_nvqs_year (village_id, citizen_id, recruitment_year),
-  KEY idx_defense_nvqs_citizen (citizen_id),
-  KEY idx_defense_nvqs_year (village_id, recruitment_year),
-  CONSTRAINT fk_defense_nvqs_citizen FOREIGN KEY (citizen_id) REFERENCES citizens(id) ON DELETE RESTRICT
+CREATE TABLE IF NOT EXISTS `defense_nvqs_records` (
+  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `village_id` BIGINT UNSIGNED NOT NULL,
+  `citizen_id` BIGINT UNSIGNED NOT NULL,
+  `recruitment_year` INT NOT NULL,
+  `registered_status` ENUM('YES','NO') NOT NULL DEFAULT 'NO',
+  `registration_date` DATE NULL,
+  `preliminary_status` ENUM('NOT_UPDATED','PENDING','PASSED','FAILED') NOT NULL DEFAULT 'NOT_UPDATED',
+  `preliminary_date` DATE NULL,
+  `medical_exam_status` ENUM('NOT_UPDATED','PENDING','PASSED','FAILED') NOT NULL DEFAULT 'NOT_UPDATED',
+  `medical_exam_date` DATE NULL,
+  `health_classification` VARCHAR(80) NULL,
+  `eligibility_status` ENUM('UNKNOWN','ELIGIBLE','INELIGIBLE','DEFERRED','EXEMPT') NOT NULL DEFAULT 'UNKNOWN',
+  `deferment_reason` VARCHAR(255) NULL,
+  `exemption_reason` VARCHAR(255) NULL,
+  `selection_status` ENUM('NOT_SELECTED','SELECTED','ENLISTED') NOT NULL DEFAULT 'NOT_SELECTED',
+  `order_received` TINYINT(1) NOT NULL DEFAULT 0,
+  `enlistment_date` DATE NULL,
+  `enlistment_unit` VARCHAR(255) NULL,
+  `active_service` TINYINT(1) NOT NULL DEFAULT 0,
+  `discharge_date` DATE NULL,
+  `discharge_unit` VARCHAR(255) NULL,
+  `completed_service` TINYINT(1) NOT NULL DEFAULT 0,
+  `status` ENUM('ACTIVE','DELETED') NOT NULL DEFAULT 'ACTIVE',
+  `note` TEXT NULL,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
+  `created_by` BIGINT UNSIGNED NULL,
+  `updated_by` BIGINT UNSIGNED NULL,
+  `deleted_at` DATETIME NULL,
+  `deleted_by` BIGINT UNSIGNED NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_defense_nvqs_year` (`village_id`, `citizen_id`, `recruitment_year`),
+  KEY `idx_defense_nvqs_citizen` (`citizen_id`),
+  KEY `idx_defense_nvqs_year` (`village_id`, `recruitment_year`),
+  CONSTRAINT `fk_defense_nvqs_citizen` FOREIGN KEY (`citizen_id`) REFERENCES `citizens`(`id`) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS defense_militia_records (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  village_id BIGINT UNSIGNED NOT NULL,
-  citizen_id BIGINT UNSIGNED NOT NULL,
-  militia_type ENUM('CORE','MOBILE','ON_SITE','SPECIALIZED','OTHER') NOT NULL DEFAULT 'CORE',
-  position_name VARCHAR(120) NULL,
-  unit_name VARCHAR(255) NULL,
-  joined_date DATE NULL,
-  ended_date DATE NULL,
-  training_name VARCHAR(255) NULL,
-  training_date DATE NULL,
-  training_result VARCHAR(255) NULL,
-  participation_status ENUM('ACTIVE','PAUSED','COMPLETED','ENDED') NOT NULL DEFAULT 'ACTIVE',
-  reason VARCHAR(255) NULL,
-  note TEXT NULL,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at DATETIME NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
-  created_by BIGINT UNSIGNED NULL,
-  updated_by BIGINT UNSIGNED NULL,
-  deleted_at DATETIME NULL,
-  deleted_by BIGINT UNSIGNED NULL,
-  status ENUM('ACTIVE','DELETED') NOT NULL DEFAULT 'ACTIVE',
-  KEY idx_defense_militia_village (village_id),
-  KEY idx_defense_militia_citizen (citizen_id),
-  CONSTRAINT fk_defense_militia_citizen FOREIGN KEY (citizen_id) REFERENCES citizens(id) ON DELETE RESTRICT
+CREATE TABLE IF NOT EXISTS `defense_militia_records` (
+  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `village_id` BIGINT UNSIGNED NOT NULL,
+  `citizen_id` BIGINT UNSIGNED NOT NULL,
+  `militia_type` ENUM('CORE','MOBILE','ON_SITE','SPECIALIZED','OTHER') NOT NULL DEFAULT 'CORE',
+  `position_name` VARCHAR(120) NULL,
+  `unit_name` VARCHAR(255) NULL,
+  `joined_date` DATE NULL,
+  `ended_date` DATE NULL,
+  `training_name` VARCHAR(255) NULL,
+  `training_date` DATE NULL,
+  `training_result` VARCHAR(255) NULL,
+  `participation_status` ENUM('ACTIVE','PAUSED','COMPLETED','ENDED') NOT NULL DEFAULT 'ACTIVE',
+  `reason` VARCHAR(255) NULL,
+  `note` TEXT NULL,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
+  `created_by` BIGINT UNSIGNED NULL,
+  `updated_by` BIGINT UNSIGNED NULL,
+  `deleted_at` DATETIME NULL,
+  `deleted_by` BIGINT UNSIGNED NULL,
+  `status` ENUM('ACTIVE','DELETED') NOT NULL DEFAULT 'ACTIVE',
+  PRIMARY KEY (`id`),
+  KEY `idx_defense_militia_village` (`village_id`),
+  KEY `idx_defense_militia_citizen` (`citizen_id`),
+  CONSTRAINT `fk_defense_militia_citizen` FOREIGN KEY (`citizen_id`) REFERENCES `citizens`(`id`) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS defense_security_force_records (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  village_id BIGINT UNSIGNED NOT NULL,
-  citizen_id BIGINT UNSIGNED NOT NULL,
-  team_name VARCHAR(255) NOT NULL,
-  position_code ENUM('LEADER','DEPUTY','MEMBER') NOT NULL DEFAULT 'MEMBER',
-  joined_date DATE NULL,
-  ended_date DATE NULL,
-  area_in_charge VARCHAR(255) NULL,
-  participation_status ENUM('ACTIVE','PAUSED','ENDED') NOT NULL DEFAULT 'ACTIVE',
-  reason VARCHAR(255) NULL,
-  note TEXT NULL,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at DATETIME NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
-  created_by BIGINT UNSIGNED NULL,
-  updated_by BIGINT UNSIGNED NULL,
-  deleted_at DATETIME NULL,
-  deleted_by BIGINT UNSIGNED NULL,
-  status ENUM('ACTIVE','DELETED') NOT NULL DEFAULT 'ACTIVE',
-  KEY idx_defense_security_force_village (village_id),
-  KEY idx_defense_security_force_citizen (citizen_id),
-  KEY idx_defense_security_force_team (village_id, team_name),
-  CONSTRAINT fk_defense_security_force_citizen FOREIGN KEY (citizen_id) REFERENCES citizens(id) ON DELETE RESTRICT
+CREATE TABLE IF NOT EXISTS `defense_security_force_records` (
+  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `village_id` BIGINT UNSIGNED NOT NULL,
+  `citizen_id` BIGINT UNSIGNED NOT NULL,
+  `team_name` VARCHAR(255) NOT NULL,
+  `position_code` ENUM('LEADER','DEPUTY','MEMBER') NOT NULL DEFAULT 'MEMBER',
+  `joined_date` DATE NULL,
+  `ended_date` DATE NULL,
+  `area_in_charge` VARCHAR(255) NULL,
+  `participation_status` ENUM('ACTIVE','PAUSED','ENDED') NOT NULL DEFAULT 'ACTIVE',
+  `reason` VARCHAR(255) NULL,
+  `note` TEXT NULL,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
+  `created_by` BIGINT UNSIGNED NULL,
+  `updated_by` BIGINT UNSIGNED NULL,
+  `deleted_at` DATETIME NULL,
+  `deleted_by` BIGINT UNSIGNED NULL,
+  `status` ENUM('ACTIVE','DELETED') NOT NULL DEFAULT 'ACTIVE',
+  PRIMARY KEY (`id`),
+  KEY `idx_defense_security_force_village` (`village_id`),
+  KEY `idx_defense_security_force_citizen` (`citizen_id`),
+  KEY `idx_defense_security_force_team` (`village_id`, `team_name`),
+  CONSTRAINT `fk_defense_security_force_citizen` FOREIGN KEY (`citizen_id`) REFERENCES `citizens`(`id`) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `defense_security_records` (
+  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `village_id` BIGINT UNSIGNED NOT NULL,
+  `citizen_id` BIGINT UNSIGNED NOT NULL,
+  `record_type` ENUM('CRIMINAL_RECORD','ADMINISTRATIVE_RECORD','WATCHLIST') NOT NULL DEFAULT 'WATCHLIST',
+  `classification` VARCHAR(120) NULL,
+  `summary` TEXT NULL,
+  `legal_basis` VARCHAR(255) NULL,
+  `decision_number` VARCHAR(120) NULL,
+  `issuing_authority` VARCHAR(255) NULL,
+  `occurred_date` DATE NULL,
+  `start_date` DATE NULL,
+  `completion_date` DATE NULL,
+  `source` VARCHAR(255) NULL,
+  `measures` TEXT NULL,
+  `result` TEXT NULL,
+  `current_status` ENUM('ACTIVE','MONITORING','COMPLETED','CLOSED') NOT NULL DEFAULT 'ACTIVE',
+  `next_review_date` DATE NULL,
+  `note` TEXT NULL,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
+  `created_by` BIGINT UNSIGNED NULL,
+  `updated_by` BIGINT UNSIGNED NULL,
+  `deleted_at` DATETIME NULL,
+  `deleted_by` BIGINT UNSIGNED NULL,
+  `status` ENUM('ACTIVE','DELETED') NOT NULL DEFAULT 'ACTIVE',
+  PRIMARY KEY (`id`),
+  KEY `idx_defense_security_records_village` (`village_id`),
+  KEY `idx_defense_security_records_citizen` (`citizen_id`),
+  KEY `idx_defense_security_records_type` (`village_id`, `record_type`),
+  KEY `idx_defense_security_records_review` (`village_id`, `next_review_date`, `current_status`),
+  CONSTRAINT `fk_defense_security_records_citizen` FOREIGN KEY (`citizen_id`) REFERENCES `citizens`(`id`) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `defense_security_record_logs` (
+  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `village_id` BIGINT UNSIGNED NOT NULL,
+  `record_id` BIGINT UNSIGNED NOT NULL,
+  `event_date` DATE NOT NULL,
+  `event_type` VARCHAR(120) NULL,
+  `content` TEXT NOT NULL,
+  `result` TEXT NULL,
+  `next_review_date` DATE NULL,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `created_by` BIGINT UNSIGNED NULL,
+  `status` ENUM('ACTIVE','DELETED') NOT NULL DEFAULT 'ACTIVE',
+  PRIMARY KEY (`id`),
+  KEY `idx_defense_security_record_logs_village` (`village_id`),
+  KEY `idx_defense_security_record_logs_record` (`record_id`),
+  CONSTRAINT `fk_defense_security_record_logs_record` FOREIGN KEY (`record_id`) REFERENCES `defense_security_records`(`id`) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `defense_security_incident_types` (
+  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `village_id` BIGINT UNSIGNED NOT NULL,
+  `code` VARCHAR(60) NOT NULL,
+  `name` VARCHAR(180) NOT NULL,
+  `description` VARCHAR(255) NULL,
+  `display_order` INT NOT NULL DEFAULT 0,
+  `is_active` TINYINT(1) NOT NULL DEFAULT 1,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_defense_security_incident_type` (`village_id`, `code`),
+  KEY `idx_defense_security_incident_types_village` (`village_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `defense_security_incidents` (
+  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `village_id` BIGINT UNSIGNED NOT NULL,
+  `incident_code` VARCHAR(80) NOT NULL,
+  `incident_type_code` VARCHAR(60) NOT NULL,
+  `occurred_date` DATE NOT NULL,
+  `occurred_time` TIME NULL,
+  `location` VARCHAR(255) NULL,
+  `area_code` VARCHAR(120) NULL,
+  `summary` TEXT NOT NULL,
+  `asset_description` TEXT NULL,
+  `estimated_damage` DECIMAL(15,2) NULL,
+  `reporter_name` VARCHAR(180) NULL,
+  `receiving_agency` VARCHAR(255) NULL,
+  `handling_direction` TEXT NULL,
+  `result` TEXT NULL,
+  `incident_status` ENUM('NEW','VERIFYING','PROCESSING','COORDINATING','TRANSFERRED','RESOLVED','CLOSED','OTHER') NOT NULL DEFAULT 'NEW',
+  `note` TEXT NULL,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
+  `created_by` BIGINT UNSIGNED NULL,
+  `updated_by` BIGINT UNSIGNED NULL,
+  `deleted_at` DATETIME NULL,
+  `deleted_by` BIGINT UNSIGNED NULL,
+  `status` ENUM('ACTIVE','DELETED') NOT NULL DEFAULT 'ACTIVE',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_defense_security_incident_code` (`village_id`, `incident_code`),
+  KEY `idx_defense_security_incidents_village` (`village_id`),
+  KEY `idx_defense_security_incidents_type` (`village_id`, `incident_type_code`),
+  KEY `idx_defense_security_incidents_date` (`village_id`, `occurred_date`),
+  KEY `idx_defense_security_incidents_status` (`village_id`, `incident_status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `defense_security_incident_people` (
+  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `village_id` BIGINT UNSIGNED NOT NULL,
+  `incident_id` BIGINT UNSIGNED NOT NULL,
+  `citizen_id` BIGINT UNSIGNED NULL,
+  `role_code` ENUM('REPORTER','AFFECTED','WITNESS','REPORTED','RELATED','OTHER') NOT NULL DEFAULT 'RELATED',
+  `external_name` VARCHAR(180) NULL,
+  `external_contact` VARCHAR(120) NULL,
+  `description` VARCHAR(255) NULL,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `created_by` BIGINT UNSIGNED NULL,
+  `status` ENUM('ACTIVE','DELETED') NOT NULL DEFAULT 'ACTIVE',
+  PRIMARY KEY (`id`),
+  KEY `idx_defense_security_incident_people_village` (`village_id`),
+  KEY `idx_defense_security_incident_people_incident` (`incident_id`),
+  KEY `idx_defense_security_incident_people_citizen` (`citizen_id`),
+  CONSTRAINT `fk_defense_security_incident_people_incident` FOREIGN KEY (`incident_id`) REFERENCES `defense_security_incidents`(`id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_defense_security_incident_people_citizen` FOREIGN KEY (`citizen_id`) REFERENCES `citizens`(`id`) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `defense_security_incident_logs` (
+  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `village_id` BIGINT UNSIGNED NOT NULL,
+  `incident_id` BIGINT UNSIGNED NOT NULL,
+  `event_at` DATETIME NOT NULL,
+  `event_type` VARCHAR(120) NULL,
+  `content` TEXT NOT NULL,
+  `new_status` ENUM('NEW','VERIFYING','PROCESSING','COORDINATING','TRANSFERRED','RESOLVED','CLOSED','OTHER') NULL,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `created_by` BIGINT UNSIGNED NULL,
+  `status` ENUM('ACTIVE','DELETED') NOT NULL DEFAULT 'ACTIVE',
+  PRIMARY KEY (`id`),
+  KEY `idx_defense_security_incident_logs_village` (`village_id`),
+  KEY `idx_defense_security_incident_logs_incident` (`incident_id`),
+  CONSTRAINT `fk_defense_security_incident_logs_incident` FOREIGN KEY (`incident_id`) REFERENCES `defense_security_incidents`(`id`) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

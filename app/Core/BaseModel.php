@@ -48,7 +48,7 @@ abstract class BaseModel
 
     protected function columnExists(string $table, string $column): bool
     {
-        $key = $table . '.' . $column;
+        $key = $this->databaseName() . '.' . $table . '.' . $column;
         if (array_key_exists($key, self::$columnCache)) return self::$columnCache[$key];
         $row = $this->fetchOne('SELECT COUNT(*) AS total FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :table AND COLUMN_NAME = :column', ['table' => $table, 'column' => $column]);
         return self::$columnCache[$key] = ((int) ($row['total'] ?? 0) > 0);
@@ -76,10 +76,10 @@ abstract class BaseModel
         }
 
         $this->execute('ALTER TABLE ' . $table . ' ADD COLUMN village_id BIGINT UNSIGNED NULL AFTER id');
-        unset(self::$columnCache[$table . '.village_id']);
+        unset(self::$columnCache[$this->databaseName() . '.' . $table . '.village_id']);
         $this->execute('UPDATE ' . $table . ' SET village_id = :village_id WHERE village_id IS NULL', $this->withTenant());
         $this->execute('ALTER TABLE ' . $table . ' MODIFY COLUMN village_id BIGINT UNSIGNED NOT NULL');
-        unset(self::$columnCache[$table . '.village_id']);
+        unset(self::$columnCache[$this->databaseName() . '.' . $table . '.village_id']);
         try {
             $this->execute('ALTER TABLE ' . $table . ' ADD INDEX idx_' . $table . '_village (village_id)');
         } catch (\Throwable) {
@@ -103,6 +103,17 @@ abstract class BaseModel
         return $params;
     }
 
+    protected function addAreaCodeWhere(array &$where, array &$params, array $filters, string $householdAlias = 'h', string $paramName = 'area_code'): void
+    {
+        $areaCode = trim((string) ($filters['area_code'] ?? $filters['areaCode'] ?? ''));
+        if ($areaCode === '') {
+            return;
+        }
+
+        $where[] = rtrim($householdAlias, '.') . '.area_code = :' . $paramName;
+        $params[$paramName] = $areaCode;
+    }
+
     protected function addTenantInsert(string $table, array &$columns, array &$params): void
     {
         if (!$this->tenantColumnExists($table) || in_array('village_id', $columns, true)) {
@@ -121,6 +132,11 @@ abstract class BaseModel
     private static function rememberQuery(string $sql, array $params): void
     {
         self::$lastQuery = ['sql' => $sql, 'params' => $params];
+    }
+
+    protected function databaseName(): string
+    {
+        return (string) $this->db->query('SELECT DATABASE()')->fetchColumn();
     }
 
     private static function paramsForSql(string $sql, array $params): array

@@ -6,6 +6,14 @@ use App\Services\StudentStatusService;
 
 final class InsurancePolicy
 {
+    public const EXPIRY_NORMAL = 'NORMAL';
+    public const EXPIRY_EXPIRING_30 = 'EXPIRING_30';
+    public const EXPIRY_EXPIRING_15 = 'EXPIRING_15';
+    public const EXPIRY_EXPIRES_TODAY = 'EXPIRES_TODAY';
+    public const EXPIRY_EXPIRED = 'EXPIRED';
+    public const EXPIRY_UNKNOWN = 'UNKNOWN';
+    public const EXPIRY_INDEFINITE = 'INDEFINITE';
+
     public const STUDENT_OCCUPATION = StudentStatusService::STUDENT_LABEL;
     public const ELDERLY_OCCUPATION = 'Người cao tuổi (' . AgePolicy::ELDERLY_OCCUPATION_DEFAULT_AGE . '+)';
     public const DEFAULT_AGE = AgePolicy::BHYT_DEFAULT_AGE;
@@ -21,7 +29,7 @@ final class InsurancePolicy
 
     public static function eligibleOccupations(): array
     {
-        return [self::STUDENT_OCCUPATION, self::ELDERLY_OCCUPATION];
+        return [self::STUDENT_OCCUPATION];
     }
 
     public static function defaultOccupationForDateOfBirth(?string $dateOfBirth, ?\DateTimeInterface $date = null): ?string
@@ -29,29 +37,97 @@ final class InsurancePolicy
         $student = StudentStatusService::defaultFieldsForDateOfBirth($dateOfBirth, $date);
         if (!empty($student['occupation'])) return $student['occupation'];
 
-        $age = AgePolicy::ageFromDate($dateOfBirth, $date);
-        return self::hasDefaultHealthInsuranceForAge($age) ? self::ELDERLY_OCCUPATION : null;
+        return null;
     }
 
     public static function hasDefaultHealthInsuranceForAge(?int $age): bool
     {
-        return AgePolicy::hasDefaultHealthInsurance($age);
+        return $age !== null && $age < 18;
     }
 
     public static function hasDefaultHealthInsuranceForDateOfBirth(?string $dateOfBirth, ?\DateTimeInterface $date = null): bool
     {
-        return AgePolicy::isStudent($dateOfBirth, $date)
-            || self::hasDefaultHealthInsuranceForAge(AgePolicy::ageFromDate($dateOfBirth, $date));
+        return AgePolicy::isStudent($dateOfBirth, $date);
+    }
+
+    public static function defaultEligibilitySql(string $alias = 'c'): string
+    {
+        return '(' . StudentStatusService::studentSql($alias) . ')';
     }
 
     public static function eligibleOccupationKeys(): array
     {
         return [
             'hoc sinh',
-            'nguoi cao tuoi ' . AgePolicy::ELDERLY_OCCUPATION_DEFAULT_AGE,
-            'nguoi cao tuoi ' . AgePolicy::ELDERLY_OCCUPATION_DEFAULT_AGE . '+',
-            'elderly ' . AgePolicy::ELDERLY_OCCUPATION_DEFAULT_AGE,
         ];
+    }
+
+    public static function indefiniteGroupKeys(): array
+    {
+        return [
+            'nguoi cao tuoi',
+            'chinh sach',
+            'doi tuong chinh sach',
+            'nguoi co cong',
+        ];
+    }
+
+    public static function isIndefinitePolicyGroup(?string $group): bool
+    {
+        $key = self::normalize($group);
+        if ($key === '') return false;
+        foreach (self::indefiniteGroupKeys() as $policyKey) {
+            if ($key === $policyKey || str_contains($key, $policyKey)) return true;
+        }
+        return false;
+    }
+
+    public static function hasIndefiniteHealthInsurance(array $row, ?\DateTimeInterface $today = null): bool
+    {
+        $hasInsurance = (int) ($row['has_health_insurance'] ?? $row['hasHealthInsurance'] ?? 0) === 1;
+        if (!$hasInsurance) return false;
+
+        $zone = new \DateTimeZone('Asia/Ho_Chi_Minh');
+        $businessToday = $today
+            ? \DateTimeImmutable::createFromInterface($today)->setTimezone($zone)
+            : new \DateTimeImmutable('today', $zone);
+        $age = AgePolicy::ageFromDate((string) ($row['date_of_birth'] ?? $row['dateOfBirth'] ?? ''), $businessToday);
+
+        return $age !== null
+            && $age >= self::DEFAULT_AGE
+            && self::hasConfirmedPolicyHealthInsurance($row);
+    }
+
+    public static function hasConfirmedPolicyHealthInsurance(array $row): bool
+    {
+        if (array_key_exists('health_insurance_policy_confirmed', $row)) {
+            return (int) $row['health_insurance_policy_confirmed'] === 1;
+        }
+        if (array_key_exists('healthInsurancePolicyConfirmed', $row)) {
+            return (int) $row['healthInsurancePolicyConfirmed'] === 1;
+        }
+        return false;
+    }
+
+    public static function confirmedPolicyConditionSql(string $alias = 'c', bool $hasColumn = true): string
+    {
+        if (!$hasColumn) return '0=1';
+
+        return self::enrolledConditionSql($alias, true)
+            . ' AND ('
+            . 'EXISTS (SELECT 1 FROM policy_alert_reviews par WHERE par.citizen_id=' . $alias . '.id AND par.alert_key="age_70" AND par.result_status="RECEIVING_HEALTH_INSURANCE" AND par.village_id=' . $alias . '.village_id)'
+            . ' OR EXISTS (SELECT 1 FROM citizen_health_insurance_records chir WHERE chir.citizen_id=' . $alias . '.id AND chir.status="ACTIVE" AND chir.deleted_at IS NULL AND chir.insurance_type="POLICY" AND chir.insurance_source IN ("POLICY_RECORD","MANUAL") AND chir.village_id=' . $alias . '.village_id)'
+            . ')';
+    }
+
+    public static function indefiniteConditionSql(string $alias = 'c', bool $hasColumn = true, bool $groupColumn = true): string
+    {
+        if (!$hasColumn) return '0=1';
+
+        return self::enrolledConditionSql($alias, true)
+            . ' AND ' . $alias . '.date_of_birth IS NOT NULL'
+            . ' AND ' . AgePolicy::ageSql($alias) . ' >= ' . self::DEFAULT_AGE
+            . ' AND ' . self::confirmedPolicyConditionSql($alias, true);
     }
 
     public static function enrolledConditionSql(string $alias = 'c', bool $hasColumn = true): string
@@ -82,6 +158,116 @@ final class InsurancePolicy
     {
         if (!$hasColumn || !$endDateColumn) return '0=1';
         return self::enrolledConditionSql($alias, true) . ' AND ' . $alias . '.health_insurance_end_date BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL ' . self::EXPIRING_DAYS . ' DAY)';
+    }
+
+    public static function businessDateSql(): string
+    {
+        return "DATE(UTC_TIMESTAMP() + INTERVAL 7 HOUR)";
+    }
+
+    public static function expiryDaysSql(string $alias = 'c'): string
+    {
+        return 'DATEDIFF(' . $alias . '.health_insurance_end_date,' . self::businessDateSql() . ')';
+    }
+
+    public static function expiryStatusCaseSql(string $alias = 'c'): string
+    {
+        $days = self::expiryDaysSql($alias);
+        $indefinite = self::indefiniteConditionSql($alias);
+        return 'CASE'
+            . ' WHEN ' . $indefinite . ' THEN "' . self::EXPIRY_INDEFINITE . '"'
+            . ' WHEN ' . $alias . '.health_insurance_end_date IS NULL THEN "' . self::EXPIRY_UNKNOWN . '"'
+            . ' WHEN ' . $days . ' < 0 THEN "' . self::EXPIRY_EXPIRED . '"'
+            . ' WHEN ' . $days . ' = 0 THEN "' . self::EXPIRY_EXPIRES_TODAY . '"'
+            . ' WHEN ' . $days . ' BETWEEN 1 AND 15 THEN "' . self::EXPIRY_EXPIRING_15 . '"'
+            . ' WHEN ' . $days . ' BETWEEN 16 AND 30 THEN "' . self::EXPIRY_EXPIRING_30 . '"'
+            . ' ELSE "' . self::EXPIRY_NORMAL . '" END';
+    }
+
+    public static function expiryFilterConditionSql(string $filter, string $alias = 'c', bool $hasColumn = true, bool $endDateColumn = true): ?string
+    {
+        if (!$hasColumn || !$endDateColumn) return '0=1';
+        $base = self::enrolledConditionSql($alias, true);
+        $days = self::expiryDaysSql($alias);
+        $notIndefinite = 'NOT (' . self::indefiniteConditionSql($alias, true, true) . ')';
+        return match ($filter) {
+            'expiring_30' => $base . ' AND ' . $notIndefinite . ' AND ' . $alias . '.health_insurance_end_date IS NOT NULL AND ' . $days . ' BETWEEN 1 AND 30',
+            'expiring_15' => $base . ' AND ' . $notIndefinite . ' AND ' . $alias . '.health_insurance_end_date IS NOT NULL AND ' . $days . ' BETWEEN 1 AND 15',
+            'expires_today' => $base . ' AND ' . $notIndefinite . ' AND ' . $alias . '.health_insurance_end_date IS NOT NULL AND ' . $days . ' = 0',
+            'expired' => $base . ' AND ' . $notIndefinite . ' AND ' . $alias . '.health_insurance_end_date IS NOT NULL AND ' . $days . ' < 0',
+            'unknown', 'missing_expiry' => $base . ' AND ' . $notIndefinite . ' AND ' . $alias . '.health_insurance_end_date IS NULL',
+            'indefinite' => self::indefiniteConditionSql($alias, true, true),
+            default => null,
+        };
+    }
+
+    public static function expiryWarningForCitizen(array $row, ?\DateTimeInterface $today = null): array
+    {
+        if (self::hasIndefiniteHealthInsurance($row, $today)) {
+            return self::expiryPayload(self::EXPIRY_INDEFINITE, null);
+        }
+
+        return self::expiryWarning($row['health_insurance_end_date'] ?? $row['healthInsuranceEndDate'] ?? null, $today);
+    }
+
+    public static function expiryWarning(?string $endDate, ?\DateTimeInterface $today = null): array
+    {
+        if ($endDate === null || trim($endDate) === '') {
+            return self::expiryPayload(self::EXPIRY_UNKNOWN, null);
+        }
+        $raw = substr(trim($endDate), 0, 10);
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $raw)) {
+            return self::expiryPayload(self::EXPIRY_UNKNOWN, null);
+        }
+        $zone = new \DateTimeZone('Asia/Ho_Chi_Minh');
+        $businessToday = $today
+            ? \DateTimeImmutable::createFromInterface($today)->setTimezone($zone)
+            : new \DateTimeImmutable('now', $zone);
+        $businessToday = $businessToday->setTime(0, 0, 0);
+        $end = \DateTimeImmutable::createFromFormat('!Y-m-d', $raw, $zone);
+        if (!$end) return self::expiryPayload(self::EXPIRY_UNKNOWN, null);
+        $days = (int) $businessToday->diff($end)->format('%r%a');
+        $status = match (true) {
+            $days < 0 => self::EXPIRY_EXPIRED,
+            $days === 0 => self::EXPIRY_EXPIRES_TODAY,
+            $days <= 15 => self::EXPIRY_EXPIRING_15,
+            $days <= 30 => self::EXPIRY_EXPIRING_30,
+            default => self::EXPIRY_NORMAL,
+        };
+        return self::expiryPayload($status, $days);
+    }
+
+    private static function expiryPayload(string $status, ?int $days): array
+    {
+        return [
+            'expiry_status' => $status,
+            'days_remaining' => $days,
+            'expiry_label' => self::expiryLabel($status, $days),
+            'expiry_level' => self::expiryLevel($status),
+        ];
+    }
+
+    private static function expiryLabel(string $status, ?int $days): string
+    {
+        return match ($status) {
+            self::EXPIRY_EXPIRING_30 => 'Sắp hết hạn',
+            self::EXPIRY_EXPIRING_15 => 'Sắp hết hạn - cần xử lý',
+            self::EXPIRY_EXPIRES_TODAY => 'Hết hạn hôm nay',
+            self::EXPIRY_EXPIRED => 'Đã hết hạn' . ($days !== null ? ' ' . abs($days) . ' ngày' : ''),
+            self::EXPIRY_UNKNOWN => 'Chưa có thông tin hạn thẻ',
+            self::EXPIRY_INDEFINITE => html_entity_decode('Kh&#244;ng th&#7901;i h&#7841;n', ENT_QUOTES | ENT_HTML5, 'UTF-8'),
+            default => $days !== null ? 'Còn ' . $days . ' ngày' : '',
+        };
+    }
+
+    private static function expiryLevel(string $status): string
+    {
+        return match ($status) {
+            self::EXPIRY_EXPIRING_30 => 'WARNING',
+            self::EXPIRY_EXPIRING_15, self::EXPIRY_EXPIRES_TODAY => 'URGENT',
+            self::EXPIRY_EXPIRED => 'CRITICAL',
+            default => 'NORMAL',
+        };
     }
 
     public static function normalize(?string $value): string

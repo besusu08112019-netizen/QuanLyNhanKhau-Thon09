@@ -37,6 +37,15 @@ final class PlatformSettingsController extends BaseController
         $this->respond(fn(): array => $this->service->update($this->input()));
     }
 
+    public function updateLoginContent(): void
+    {
+        $this->respond(fn(): array => $this->service->updateLoginContent($this->input()));
+    }
+
+    public function resetLoginContent(): void
+    {
+        $this->respond(fn(): array => $this->service->resetLoginContent());
+    }
     public function updateSecret(): void
     {
         $this->respond(fn(): array => $this->service->updateSecret($this->input()));
@@ -84,6 +93,11 @@ final class PlatformSettingsController extends BaseController
     public function maintenance(): void
     {
         $this->respond(fn(): array => $this->service->setMaintenance($this->input()));
+    }
+
+    public function maintenanceNotice(): void
+    {
+        $this->respond(fn(): array => $this->service->setMaintenanceNotice($this->input()));
     }
 
     private function respond(callable $callback): void

@@ -916,34 +916,95 @@
 
     @media (max-width: 900px) {
       .branding-upload-grid { grid-template-columns: 1fr; }
-    }</style>
+    }
+    /* CONTROL CENTER LOGIN REDESIGN 2026-09-19 */
+    .cc-login-screen { position: fixed; inset: 0; z-index: 100; display: grid; place-items: stretch; grid-template-columns: minmax(0, 59fr) minmax(470px, 41fr); min-height: 100vh; min-height: 100dvh; overflow: auto; padding: 0; background-image: linear-gradient(90deg, rgba(4,35,65,.72) 0%, rgba(5,55,75,.52) 35%, rgba(5,65,75,.2) 62%, rgba(255,255,255,.04) 100%), url('{{CONTROL_CENTER_LOGIN_BACKGROUND_URL}}'); background-size: cover; background-position: center; background-repeat: no-repeat; }
+    .cc-login-hero { position: relative; min-width: 0; padding: clamp(52px, 4.8vw, 92px); display: flex; align-items: center; overflow: visible; color: #fff; background: transparent; }
+    .cc-login-hero::before, .cc-login-hero::after { display: none; }
+    .cc-login-hero-content { width: min(780px, 100%); display: grid; gap: clamp(17px, 2.1vh, 24px); }
+    .cc-login-brand { display: flex; align-items: center; gap: 18px; }
+    .cc-login-brand-mark, .cc-login-admin-mark { display: grid; place-items: center; flex: 0 0 auto; }
+    .cc-login-brand-mark { width: 78px; height: 78px; padding: 12px; border: 1px solid rgba(255,255,255,.38); border-radius: 22px; background: rgba(255,255,255,.16); box-shadow: 0 16px 36px rgba(3,37,65,.22); backdrop-filter: blur(12px); }
+    .cc-login-brand-mark img { width: 100%; height: 100%; object-fit: contain; }
+    .cc-login-brand-asset { width: 100%; height: 100%; display: grid; place-items: center; color: transparent; font-size: 0; background: center / contain no-repeat; }
+    .cc-login-brand-asset img { width: 100%; height: 100%; object-fit: contain; }
+    .cc-login-brand-asset:not(:has(img)) { background-image: url('/assets/icons/app-icon.svg'); }
+    .cc-login-brand-name { font-size: clamp(24px, 1.65vw, 31px); font-weight: 880; line-height: 1.06; letter-spacing: .045em; }
+    .cc-login-brand-name span { display: block; margin-top: 7px; color: #c8f7ef; font-size: .55em; font-weight: 780; letter-spacing: .2em; }
+    .cc-login-eyebrow { margin: 0 0 9px; color: #c8f7ef; font-size: 13px; font-weight: 820; letter-spacing: .17em; }
+    .cc-login-headline { max-width: 690px; margin: 0; font-size: clamp(44px, 2.7vw, 52px); font-weight: 830; line-height: 1.1; letter-spacing: -.025em; text-wrap: balance; }
+    .cc-login-capabilities { width: min(700px, 100%); display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; }
+    .cc-login-capability { min-width: 0; display: grid; justify-items: center; align-content: start; gap: 10px; color: #fff; text-align: center; font-size: 14px; font-weight: 760; line-height: 1.28; }
+    .cc-login-capability i { width: 74px; height: 74px; border: 1px solid rgba(255,255,255,.34); border-radius: 50%; display: grid; place-items: center; color: #fff; background: #2f80ed; box-shadow: 0 12px 28px rgba(3,31,52,.24), inset 0 1px 0 rgba(255,255,255,.28); font-size: 27px; }
+    .cc-login-capability:nth-child(2) i { background: #18a979; }
+    .cc-login-capability:nth-child(3) i { background: #ed8b2f; }
+    .cc-login-capability:nth-child(4) i { background: #8b5cc7; }
+    .cc-login-slogan { margin: 0; padding-top: 16px; border-top: 1px solid rgba(255,255,255,.32); color: #fff; font-size: 16px; font-weight: 780; letter-spacing: .01em; }
+    .cc-login-quote { position: relative; width: min(650px, 100%); margin: 0; padding: 22px 26px 22px 70px; overflow: hidden; border: 1px solid rgba(209,250,242,.3); border-radius: 18px; color: #fff; background: linear-gradient(135deg, rgba(7,111,107,.66), rgba(8,84,91,.48)); box-shadow: 0 18px 42px rgba(3,35,52,.18); backdrop-filter: blur(14px); font-size: 17px; font-weight: 650; line-height: 1.5; }
+    .cc-login-quote::before { content: '\201C'; position: absolute; left: 20px; top: -6px; color: rgba(255,255,255,.42); font-family: Georgia, serif; font-size: 78px; line-height: 1; }
+    .cc-login-panel { position: relative; min-width: 0; padding: clamp(32px, 4vw, 68px) 30px; display: grid; place-items: center; overflow: visible; background: transparent; }
+    .cc-login-panel::before, .cc-login-panel::after { display: none; }
+    .cc-login-panel-inner { width: min(490px, 100%); display: grid; gap: 20px; }
+    .cc-login-mobile-brand { display: none; }
+    .cc-login-card { width: 100%; padding: 20px 10px; display: grid; gap: 21px; color: #fff; background: transparent; border: 0; border-radius: 0; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
+    .cc-login-card-header { display: grid; justify-items: center; gap: 10px; margin-bottom: 4px; text-align: center; }
+    .cc-login-admin-mark { width: 64px; height: 64px; border-radius: 19px; color: #fff; background: linear-gradient(135deg, var(--cc-blue), var(--cc-brand)); box-shadow: 0 14px 30px rgba(15,118,110,.25); font-size: 27px; }
+    .cc-login-card h1 { margin: 2px 0 0; color: #fff; font-size: 25px; font-weight: 880; line-height: 1.18; letter-spacing: .045em; text-shadow: 0 2px 12px rgba(3,30,45,.34); }
+    .cc-login-card p { margin: 0; color: rgba(255,255,255,.9); font-size: 14px; line-height: 1.55; text-shadow: 0 1px 8px rgba(3,30,45,.38); }
+    .cc-login-platform-name { color: #d9fffb !important; font-weight: 750; }
+    .cc-login-card .cc-field { gap: 8px; }
+    .cc-login-card .cc-field label { color: #fff; font-size: 14px; font-weight: 750; text-shadow: 0 1px 7px rgba(3,30,45,.46); }
+    .cc-login-input-wrap { position: relative; }
+    .cc-login-input-wrap > i { position: absolute; left: 16px; top: 50%; color: #718096; transform: translateY(-50%); pointer-events: none; }
+    .cc-login-card .cc-input { min-height: 52px; padding: 11px 48px 11px 45px; border-color: rgba(177,190,203,.72); border-radius: 13px; background: rgba(255,255,255,.94); box-shadow: 0 4px 14px rgba(3,30,45,.1); font-size: 15px; transition: border-color .18s ease, box-shadow .18s ease, background-color .18s ease; }
+    .cc-login-card .cc-input:hover { border-color: #aebdca; }
+    .cc-login-card .cc-input:focus { outline: 0; border-color: var(--cc-brand); box-shadow: 0 0 0 4px rgba(15,118,110,.13); }
+    .cc-password-toggle { position: absolute; right: 7px; top: 50%; width: 40px; height: 40px; border: 0; border-radius: 10px; display: grid; place-items: center; color: #526275; background: transparent; transform: translateY(-50%); }
+    .cc-password-toggle:hover { color: var(--cc-brand); background: #edf8f6; }
+    .cc-password-toggle:focus-visible, .cc-login-submit:focus-visible { outline: 3px solid rgba(37,99,235,.28); outline-offset: 2px; }
+    .cc-login-card .cc-form-error { display: none; min-height: 0; margin: -3px 0 0; padding: 11px 13px; border: 1px solid #fecaca; border-radius: 11px; color: #991b1b; background: #fff5f5; font-size: 13px; line-height: 1.45; }
+    .cc-login-card .cc-form-error:not(:empty) { display: block; }
+    .cc-login-submit { width: 100%; min-height: 54px; border: 0; border-radius: 13px; color: #fff; background: linear-gradient(135deg, #2563eb 0%, #0f8b80 100%); box-shadow: 0 13px 26px rgba(15,118,110,.21); font-size: 15px; font-weight: 850; letter-spacing: .045em; transition: transform .18s ease, box-shadow .18s ease, filter .18s ease; }
+    .cc-login-submit:hover:not(:disabled) { color: #fff; filter: saturate(1.06) brightness(1.03); transform: translateY(-1px); box-shadow: 0 17px 32px rgba(15,118,110,.27); }
+    .cc-login-submit:active:not(:disabled) { transform: translateY(1px); box-shadow: 0 8px 18px rgba(15,118,110,.2); }
+    .cc-login-submit:disabled { cursor: wait; opacity: .72; }
+    .cc-login-footer { display: grid; gap: 5px; margin-top: 2px; padding-top: 16px; border-top: 1px solid rgba(255,255,255,.34); color: rgba(255,255,255,.84); text-align: center; font-size: 12px; text-shadow: 0 1px 7px rgba(3,30,45,.44); }
+    .cc-login-footer strong { color: #fff; font-weight: 750; }
+    @media (max-width: 1180px) and (min-width: 769px) { .cc-login-screen { grid-template-columns: minmax(0, 54fr) minmax(430px, 46fr); } .cc-login-hero { padding: 42px; } .cc-login-brand-mark { width: 66px; height: 66px; } .cc-login-headline { font-size: clamp(36px, 4vw, 46px); } .cc-login-capabilities { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; } .cc-login-capability { grid-template-columns: 62px 1fr; align-items: center; justify-items: start; text-align: left; } .cc-login-capability i { width: 62px; height: 62px; } .cc-login-quote { padding: 18px 20px 18px 60px; font-size: 15px; } .cc-login-card { padding: 18px 8px; } }
+    .cc-login-mobile-brand .cc-login-brand-asset { width: 40px; height: 40px; padding: 6px; border-radius: 12px; background-color: #fff; box-shadow: 0 8px 22px rgba(18,63,118,.12); }
+    @media (max-width: 768px) { .cc-login-screen { display: block; padding: 0; background-position: center; } .cc-login-hero { display: none; } .cc-login-panel { min-height: 100vh; min-height: 100dvh; padding: 22px 12px; align-content: center; background: transparent; } .cc-login-panel::before { width: 280px; height: 280px; right: -160px; top: -130px; } .cc-login-panel::after { width: 240px; height: 240px; left: -150px; bottom: -120px; } .cc-login-panel-inner { width: 100%; gap: 14px; } .cc-login-mobile-brand { display: flex; align-items: center; justify-content: center; gap: 10px; color: #123f76; font-size: 13px; font-weight: 850; letter-spacing: .045em; text-align: left; } .cc-login-mobile-brand img { width: 40px; height: 40px; padding: 6px; border-radius: 12px; background: #fff; box-shadow: 0 8px 22px rgba(18,63,118,.12); } .cc-login-mobile-brand span span { display: block; margin-top: 1px; color: #0f766e; font-size: 9px; letter-spacing: .14em; } .cc-login-card { width: 100%; max-width: none; padding: 18px 10px; border-radius: 0; gap: 18px; } .cc-login-admin-mark { width: 50px; height: 50px; } .cc-login-card h1 { font-size: 20px; } }
+    @media (max-width: 380px) { .cc-login-panel { padding: 14px 12px; } .cc-login-card { padding: 14px 5px; } }
+    @media (prefers-reduced-motion: reduce) { .cc-login-card .cc-input, .cc-password-toggle, .cc-login-submit { transition: none; } .cc-login-submit:hover:not(:disabled) { transform: none; } }
+</style>
   <script>
     window.AppSettings={{APP_SETTINGS_JSON}};
   </script>
 </head>
 <body>
   <div class="cc-login-screen" id="loginScreen">
-    <form class="cc-login-card" id="loginForm" novalidate>
-      <div class="cc-brand">
-        <div class="cc-brand-mark">{{CONTROL_CENTER_LOGO_HTML}}</div>
-        <div>
-          <h1>Community Control Center</h1>
-          <p>Đăng nhập để điều hành Hong Phong Community Platform.</p>
-        </div>
+    <section class="cc-login-hero" aria-labelledby="loginHeroTitle"><div class="cc-login-hero-content">
+      <div class="cc-login-brand"><div class="cc-login-brand-mark"><span class="cc-login-brand-asset">{{CONTROL_CENTER_LOGO_HTML}}</span></div><div class="cc-login-brand-name">{{LOGIN_BRAND_NAME}}<span>{{LOGIN_BRAND_TAGLINE}}</span></div></div>
+      <div><p class="cc-login-eyebrow">{{LOGIN_EYEBROW}}</p><h2 class="cc-login-headline" id="loginHeroTitle">{{LOGIN_HEADLINE}}</h2></div>
+      <div class="cc-login-capabilities" aria-label="Năng lực nền tảng">
+        <div class="cc-login-capability"><i class="fa-solid fa-people-roof" aria-hidden="true"></i><span>{{LOGIN_CAPABILITY_1}}</span></div><div class="cc-login-capability"><i class="fa-solid fa-scale-balanced" aria-hidden="true"></i><span>{{LOGIN_CAPABILITY_2}}</span></div>
+        <div class="cc-login-capability"><i class="fa-solid fa-chart-column" aria-hidden="true"></i><span>{{LOGIN_CAPABILITY_3}}</span></div><div class="cc-login-capability"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i><span>{{LOGIN_CAPABILITY_4}}</span></div>
       </div>
-      <div class="cc-field">
-        <label for="loginUsername">Tài khoản hoặc email</label>
-        <input class="cc-input" id="loginUsername" name="username" autocomplete="username" required>
-      </div>
-      <div class="cc-field">
-        <label for="loginPassword">Mật khẩu</label>
-        <input class="cc-input" id="loginPassword" name="password" type="password" autocomplete="current-password" required>
-      </div>
-      <div class="cc-form-error active" id="loginError"></div>
-      <button class="cc-btn primary" type="submit" id="loginButton"><i class="fa-solid fa-right-to-bracket"></i>Đăng nhập</button>
-    </form>
+      <p class="cc-login-slogan">{{LOGIN_SLOGAN}}</p>
+      <blockquote class="cc-login-quote">{{LOGIN_QUOTE}}</blockquote>
+    </div></section>
+    <section class="cc-login-panel" aria-label="Đăng nhập quản trị"><div class="cc-login-panel-inner">
+      <div class="cc-login-mobile-brand" aria-hidden="true"><span class="cc-login-brand-asset">{{CONTROL_CENTER_LOGO_HTML}}</span><span>{{LOGIN_BRAND_NAME}}<span>{{LOGIN_BRAND_TAGLINE}}</span></span></div>
+      <form class="cc-login-card" id="loginForm" novalidate>
+        <header class="cc-login-card-header"><div class="cc-login-admin-mark"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i></div><h1>{{LOGIN_ADMIN_TITLE}}</h1><p class="cc-login-platform-name">{{LOGIN_PLATFORM_NAME}}</p><p>{{LOGIN_ADMIN_DESCRIPTION}}</p></header>
+        <div class="cc-field"><label for="loginUsername">Tài khoản hoặc email</label><div class="cc-login-input-wrap"><i class="fa-regular fa-user" aria-hidden="true"></i><input class="cc-input" id="loginUsername" name="username" autocomplete="username" placeholder="Nhập tài khoản hoặc email của bạn" required></div></div>
+        <div class="cc-field"><label for="loginPassword">Mật khẩu</label><div class="cc-login-input-wrap"><i class="fa-solid fa-lock" aria-hidden="true"></i><input class="cc-input" id="loginPassword" name="password" type="password" autocomplete="current-password" placeholder="Nhập mật khẩu của bạn" required><button class="cc-password-toggle" id="loginPasswordToggle" type="button" aria-label="Hiện mật khẩu" aria-pressed="false"><i class="fa-regular fa-eye" aria-hidden="true"></i></button></div></div>
+        <div class="cc-form-error" id="loginError" role="alert" aria-live="polite"></div>
+        <button class="cc-btn cc-login-submit" type="submit" id="loginButton"><i class="fa-solid fa-right-to-bracket" aria-hidden="true"></i><span>ĐĂNG NHẬP</span></button>
+        <footer class="cc-login-footer"><strong>{{LOGIN_FOOTER_PRIMARY}}</strong><span>{{LOGIN_FOOTER_SECONDARY}}</span></footer>
+      </form>
+    </div></section>
   </div>
-  <div class="control-center">
+  <div class="control-center" id="controlCenterApp">
     <aside class="cc-sidebar">
       <div class="cc-brand">
         <div class="cc-brand-mark">{{CONTROL_CENTER_LOGO_HTML}}</div>
@@ -1100,8 +1161,8 @@
                 <option value="FAILED">Lỗi</option>
                 <option value="DELETED">Đã xóa mềm</option>
               </select>
-              <select class="cc-select" id="tenantVersionFilter" aria-label="Lọc phiên bản">
-                <option value="">Tất cả phiên bản</option>
+              <select class="cc-select" id="tenantVersionFilter" aria-label="Lọc phiên bản schema">
+                <option value="">Tất cả schema</option>
               </select>
               <select class="cc-select" id="tenantSort" aria-label="Sắp xếp">
                 <option value="updated">Cập nhật mới nhất</option>
@@ -1126,7 +1187,8 @@
                     <th>Domain</th>
                     <th>Database</th>
                     <th>Trạng thái</th>
-                    <th>Phiên bản</th>
+                    <th>Phiên bản ứng dụng</th>
+                    <th>Phiên bản schema</th>
                     <th>Dung lượng</th>
                     <th>Cập nhật</th>
                     <th>Thao tác</th>
@@ -1401,6 +1463,12 @@
         <div class="cc-form-error" id="unitFormError"></div>
         <div class="preflight-panel wizard-page" id="tenantDatabasePanel" data-wizard-page="2">
           <div class="preflight-status failed" id="tenantDatabaseStatus">Chưa kiểm tra cơ sở dữ liệu</div>
+          <div class="preflight-list">
+            <div class="preflight-item">
+              <strong>Đang chờ thiết lập cơ sở dữ liệu</strong>
+              <span>Hosting này không có cPanel API Token. Quản trị viên tạo database, tạo database user, Add User To Database, cấp SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, REFERENCES, rồi quay lại bấm Kiểm tra kết nối cơ sở dữ liệu.</span>
+            </div>
+          </div>
           <div class="preflight-list" id="tenantDatabaseList"></div>
         </div>
         <div class="preflight-panel wizard-page" id="tenantPreflightPanel" data-wizard-page="3">
@@ -1826,6 +1894,7 @@
         MAINTENANCE: 'Bảo trì',
         DRY_RUN_PASSED: 'Chạy thử đạt',
         WAITING_MANUAL: 'Chờ thao tác thủ công',
+        PENDING_DB_SETUP: 'Đang chờ thiết lập cơ sở dữ liệu',
         RUNNING: 'Đang chạy',
         DONE: 'Hoàn tất',
         ROLLED_BACK: 'Đã hoàn tác',
@@ -1866,6 +1935,9 @@
       const user = window.App?.user || null;
       const loggedIn = Boolean(window.App?.token && user);
       document.getElementById('loginScreen').classList.toggle('hidden', loggedIn);
+      const controlCenterApp = document.getElementById('controlCenterApp');
+      controlCenterApp.toggleAttribute('inert', !loggedIn);
+      controlCenterApp.setAttribute('aria-hidden', loggedIn ? 'false' : 'true');
       document.getElementById('currentUserLabel').textContent = loggedIn ? `${user.displayName || user.email} - ${roleLabels[user.role] || user.role}` : 'Chưa đăng nhập';
     }
 
@@ -2140,7 +2212,7 @@
 
     async function loadTenants() {
       const body = document.getElementById('tenantsBody');
-      body.replaceChildren(stateRow(9, 'Đang tải danh sách Tenant...'));
+      body.replaceChildren(stateRow(10, 'Đang tải danh sách Tenant...'));
       setTenantsAlert('');
       tenantState.loading = true;
       const params = new URLSearchParams();
@@ -2171,7 +2243,7 @@
         applyTenantPermissions();
       } catch (error) {
         tenantState.items = [];
-        body.replaceChildren(emptyRow(9));
+        body.replaceChildren(emptyRow(10));
         setTenantsAlert(error.message || 'Không tải được danh sách Tenant');
       } finally {
         tenantState.loading = false;
@@ -2188,7 +2260,8 @@
           tenant.domain || tenant.subdomain || '-',
           tenant.databaseName || '-',
           tenant.status || 'UNKNOWN',
-          tenant.appVersion || tenant.buildVersion || tenant.schemaVersion || '-',
+          tenant.deploymentVersion || '-',
+          tenant.schemaVersion || '-',
           tenantStorageLabel(tenant),
           tenant.updatedAt || tenant.lastStatusChangedAt || '-'
         ];
@@ -2230,7 +2303,7 @@
         tr.appendChild(actions);
         return tr;
       });
-      body.replaceChildren(...(rows.length ? rows : [emptyRow(9)]));
+      body.replaceChildren(...(rows.length ? rows : [emptyRow(10)]));
     }
 
     function renderTenantPagination() {
@@ -2244,8 +2317,8 @@
     function renderTenantVersionFilter() {
       const select = document.getElementById('tenantVersionFilter');
       const current = select.value;
-      const versions = Array.from(new Set((tenantState.items || []).map((tenant) => tenant.appVersion || '').filter(Boolean))).sort();
-      const options = [new Option('Tất cả phiên bản', '')].concat(versions.map((version) => new Option(version, version)));
+      const versions = Array.from(new Set((tenantState.items || []).map((tenant) => tenant.schemaVersion || '').filter(Boolean))).sort();
+      const options = [new Option('Tất cả schema', '')].concat(versions.map((version) => new Option(version, version)));
       select.replaceChildren(...options);
       select.value = versions.includes(current) ? current : '';
     }
@@ -2372,8 +2445,9 @@
         ['Subdomain', tenant.subdomain || '-'],
         ['Database', tenant.databaseName || '-'],
         ['Trạng thái', statusLabel(tenant.status || '')],
-        ['Phiên bản ứng dụng', tenant.appVersion || '-'],
-        ['Phiên bản build', tenant.buildVersion || '-'],
+        ['Phiên bản ứng dụng', tenant.deploymentVersion || '-'],
+        ['Mốc triển khai tenant (metadata)', tenant.appVersion || '-'],
+        ['Mốc build tenant (metadata)', tenant.buildVersion || '-'],
         ['Phiên bản schema', tenant.schemaVersion || '-'],
         ['Dung lượng', tenantStorageLabel(tenant)],
         ['Trang web', statusLabel(tenant.websiteStatus || 'UNKNOWN')],
@@ -3317,6 +3391,10 @@
         verify_database_privileges: 'kiểm tra quyền Database',
         validate_input: 'kiểm tra dữ liệu',
         check_domain: 'kiểm tra tên miền',
+        prepare_cpanel_database: 'bỏ qua cPanel auto provisioning',
+        prepare_cpanel_user: 'bỏ qua tạo DB user tự động',
+        prepare_cpanel_privileges: 'bỏ qua cấp quyền tự động',
+        verify_cpanel_state: 'bỏ qua xác minh cPanel tự động',
         check_database_connection: 'kiểm tra kết nối cơ sở dữ liệu',
         verify_database_ready: 'xác minh cơ sở dữ liệu',
         initialize_database: 'khởi tạo cơ sở dữ liệu',
@@ -3601,6 +3679,7 @@
     const configurationTabs = [
       ['general', 'Cấu hình chung'],
       ['identity', 'Nhận diện hệ thống'],
+      ['login_content', 'Nội dung trang đăng nhập'],
       ['tenant', 'Multi-tenant'],
       ['security', 'Bảo mật & phiên'],
       ['data', 'Dữ liệu & sao lưu'],
@@ -3609,6 +3688,16 @@
       ['system', 'Hệ thống & bảo trì']
     ];
 
+    function escapeHtml(value) {
+      return String(value ?? '').replace(/[&<>"']/g, (character) => ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#039;'
+      })[character]);
+    }
+
     function configValue(key, fallback = '') {
       const item = configurationState.data?.settings?.[key];
       return item && item.value !== null && item.value !== undefined ? item.value : fallback;
@@ -3616,7 +3705,13 @@
 
     function configInput(key, label, type = 'text') {
       const value = configValue(key, type === 'number' ? 0 : '');
-      return '<div class="settings-field"><label for="cfg_' + key.replace(/[^a-z0-9]/gi, '_') + '">' + label + '</label><input class="cc-input" id="cfg_' + key.replace(/[^a-z0-9]/gi, '_') + '" data-config-key="' + key + '" type="' + type + '" value="' + String(value).replace(/&/g, '&amp;').replace(/"/g, '&quot;') + '"></div>';
+      return '<div class="settings-field"><label for="cfg_' + key.replace(/[^a-z0-9]/gi, '_') + '">' + label + '</label><input class="cc-input" id="cfg_' + key.replace(/[^a-z0-9]/gi, '_') + '" data-config-key="' + key + '" type="' + type + '" value="' + escapeHtml(value) + '"></div>';
+    }
+
+    function configTextarea(key, label, rows = 3) {
+      const value = String(configValue(key, ''));
+      const escaped = escapeHtml(value);
+      return '<div class="settings-field"><label for="cfg_' + key.replace(/[^a-z0-9]/gi, '_') + '">' + label + '</label><textarea class="cc-input" id="cfg_' + key.replace(/[^a-z0-9]/gi, '_') + '" data-config-key="' + key + '" rows="' + rows + '">' + escaped + '</textarea></div>';
     }
 
     function configSelect(key, label, options) {
@@ -3628,6 +3723,37 @@
     function configCheckbox(key, label) {
       const checked = configValue(key, false) ? ' checked' : '';
       return '<label class="settings-toggle-row"><span>' + label + '</span><input type="checkbox" data-config-key="' + key + '"' + checked + '></label>';
+    }
+
+    function maintenanceDateTimePicker(id, label, value = '') {
+      const match = String(value || '').match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/);
+      const selected = match ? { year: match[1], month: match[2], day: match[3], hour: match[4], minute: match[5] } : {};
+      const option = (current, value, text = value) => '<option value="' + value + '"' + (current === value ? ' selected' : '') + '>' + text + '</option>';
+      const range = (from, to) => Array.from({ length: to - from + 1 }, (_, index) => String(from + index).padStart(2, '0'));
+      const years = Array.from({ length: 101 }, (_, index) => String(2000 + index));
+      return '<div class="settings-field"><label>' + label + ' <span class="settings-readonly">(DD/MM/YYYY HH:mm, giờ Việt Nam)</span></label><div class="maintenance-datetime-picker" id="' + id + '" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(92px,1fr));gap:8px">' +
+        '<select class="cc-select" data-part="day" aria-label="Ngày"><option value="">Ngày</option>' + range(1,31).map(v=>option(selected.day,v)).join('') + '</select>' +
+        '<select class="cc-select" data-part="month" aria-label="Tháng"><option value="">Tháng</option>' + range(1,12).map(v=>option(selected.month,v)).join('') + '</select>' +
+        '<select class="cc-select" data-part="year" aria-label="Năm"><option value="">Năm</option>' + years.map(v=>option(selected.year,v)).join('') + '</select>' +
+        '<select class="cc-select" data-part="hour" aria-label="Giờ"><option value="">Giờ</option>' + range(0,23).map(v=>option(selected.hour,v)).join('') + '</select>' +
+        '<select class="cc-select" data-part="minute" aria-label="Phút"><option value="">Phút</option>' + range(0,59).map(v=>option(selected.minute,v)).join('') + '</select></div></div>';
+    }
+
+    function readMaintenanceDateTime(id) {
+      const root = document.getElementById(id);
+      const parts = ['day','month','year','hour','minute'].reduce((result, part) => { result[part] = root?.querySelector('[data-part="' + part + '"]')?.value || ''; return result; }, {});
+      const filled = Object.values(parts).filter(Boolean).length;
+      if (filled === 0) return '';
+      if (filled !== 5) throw new Error('Vui lòng chọn đầy đủ ngày, tháng, năm, giờ và phút.');
+      const value = parts.year + '-' + parts.month + '-' + parts.day + 'T' + parts.hour + ':' + parts.minute;
+      const date = new Date(Number(parts.year), Number(parts.month) - 1, Number(parts.day), Number(parts.hour), Number(parts.minute));
+      if (date.getFullYear() !== Number(parts.year) || date.getMonth() !== Number(parts.month) - 1 || date.getDate() !== Number(parts.day)) throw new Error('Ngày đã chọn không hợp lệ.');
+      return value;
+    }
+
+    function formatMaintenanceDateTime(value) {
+      const match = String(value || '').match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/);
+      return match ? match[4] + ':' + match[5] + ' ngày ' + match[3] + '/' + match[2] + '/' + match[1] : String(value || '');
     }
 
     function settingsCard(title, note, body, footer = '') {
@@ -3643,12 +3769,13 @@
       return configurationState.data?.branding?.[type] || { url: '', configured: false };
     }
 
-    function brandingAssetCard(type, label, note, wide = false) {
+    function brandingAssetCard(type, label, note, wide = false, saveLabel = '') {
       const asset = brandingAsset(type);
       const pending = configurationState.assetFiles[type];
       const previewUrl = pending?.previewUrl || asset.url || '';
       const preview = previewUrl ? '<img src="' + previewUrl.replace(/"/g, '&quot;') + '" alt="' + label + '">' : '<span>Chưa có ảnh</span>';
-      return '<article class="branding-upload-card" data-branding-card="' + type + '"><div><strong>' + label + '</strong><div class="settings-readonly">' + note + '</div></div><div class="branding-preview' + (wide ? ' wide' : '') + '">' + preview + '</div><div class="settings-readonly">' + (pending ? ('Đã chọn: ' + pending.file.name) : (asset.configured ? 'Đang dùng ảnh đã lưu' : 'Đang dùng mặc định')) + '</div><input class="branding-file" id="asset_' + type + '" type="file" data-branding-file="' + type + '" accept="' + brandingAccept(type) + '"><div class="branding-actions"><button class="cc-btn" type="button" data-cc-action="configuration.chooseAsset" data-asset-type="' + type + '"><i class="fa-solid fa-image"></i>' + (asset.configured ? 'Thay ảnh' : 'Chọn ảnh') + '</button><button class="cc-btn danger" type="button" data-cc-action="configuration.resetAsset" data-asset-type="' + type + '"' + (!asset.configured && !pending ? ' disabled' : '') + '><i class="fa-solid fa-rotate-left"></i>Khôi phục mặc định</button></div></article>';
+      const save = saveLabel ? '<button class="cc-btn primary" id="save_asset_' + type + '" type="button" data-cc-action="configuration.saveAsset" data-asset-type="' + type + '"' + (!pending ? ' disabled' : '') + '><i class="fa-solid fa-floppy-disk"></i>' + saveLabel + '</button>' : '';
+      return '<article class="branding-upload-card" data-branding-card="' + type + '"><div><strong>' + label + '</strong><div class="settings-readonly">' + note + '</div></div><div class="branding-preview' + (wide ? ' wide' : '') + '">' + preview + '</div><div class="settings-readonly">' + (pending ? ('Đã chọn: ' + pending.file.name) : (asset.configured ? 'Đang dùng ảnh đã lưu' : 'Đang dùng mặc định')) + '</div><input class="branding-file" id="asset_' + type + '" name="file" type="file" data-branding-file="' + type + '" accept="' + brandingAccept(type) + '"><div class="branding-actions"><button class="cc-btn" type="button" data-cc-action="configuration.chooseAsset" data-asset-type="' + type + '"><i class="fa-solid fa-image"></i>' + (asset.configured ? 'Thay ảnh' : 'Chọn ảnh mới') + '</button>' + save + '<button class="cc-btn danger" type="button" data-cc-action="configuration.resetAsset" data-asset-type="' + type + '"' + (!asset.configured && !pending ? ' disabled' : '') + '><i class="fa-solid fa-rotate-left"></i>Khôi phục mặc định</button></div></article>';
     }
 
     function brandingAccept(type) {
@@ -3678,6 +3805,39 @@
       }
     }
 
+    function validateBrandingFile(type, file) {
+      if (!file) return type === 'control_center_login_background' ? 'Vui lòng chọn ảnh nền.' : 'Vui lòng chọn file ảnh.';
+      const extension = String(file.name || '').split('.').pop().toLowerCase();
+      const allowed = type === 'favicon' ? ['png', 'ico'] : ['png', 'jpg', 'jpeg', 'webp'];
+      if (!allowed.includes(extension) || (type !== 'favicon' && file.type && !['image/png', 'image/jpeg', 'image/webp'].includes(file.type))) {
+        return type === 'control_center_login_background' ? 'Ảnh phải có định dạng PNG, JPEG hoặc WebP.' : 'Định dạng ảnh không được phép.';
+      }
+      const limit = type === 'favicon' ? 1048576 : (type === 'default_login_background' ? 5242880 : 2097152);
+      if (file.size <= 0) return 'File ảnh không có dữ liệu.';
+      if (file.size > limit) return type === 'control_center_login_background' ? 'Ảnh không được vượt quá 2 MB.' : 'Dung lượng ảnh không hợp lệ.';
+      return '';
+    }
+
+    async function uploadBrandingAsset(type) {
+      const record = configurationState.assetFiles[type];
+      const validation = validateBrandingFile(type, record?.file);
+      if (validation) { setConfigurationAlert(validation); return; }
+      try {
+        const form = new FormData();
+        form.append('asset_type', type);
+        form.append('file', record.file);
+        const result = await apiForm('/api/platform/settings/assets', form);
+        configurationState.data = result.configuration || configurationState.data;
+        if (record.previewUrl) URL.revokeObjectURL(record.previewUrl);
+        delete configurationState.assetFiles[type];
+        const warning = result.asset?.warnings?.[0];
+        setConfigurationAlert(warning ? ('Đã lưu ảnh nền. ' + warning) : 'Đã lưu ảnh nền trang đăng nhập.');
+        renderConfiguration();
+      } catch (error) {
+        setConfigurationAlert(error.message || 'Không thể tải ảnh nền lên. Vui lòng thử lại.');
+      }
+    }
+
     function chooseBrandingAsset(type) {
       document.getElementById('asset_' + type)?.click();
     }
@@ -3687,6 +3847,8 @@
       const type = input?.dataset?.brandingFile;
       const file = input?.files?.[0];
       if (!type || !file) return;
+      const validation = validateBrandingFile(type, file);
+      if (validation) { input.value = ''; setConfigurationAlert(validation); return; }
       if (configurationState.assetFiles[type]?.previewUrl) URL.revokeObjectURL(configurationState.assetFiles[type].previewUrl);
       configurationState.assetFiles[type] = { file, previewUrl: URL.createObjectURL(file) };
       renderConfiguration();
@@ -3732,6 +3894,26 @@
           '</div>';
         return settingsCard('Cấu hình chung', 'Thông tin hiển thị và thiết lập mặc định của nền tảng.', body, '<button class="cc-btn primary" type="button" data-cc-action="configuration.save" data-group="general"><i class="fa-solid fa-floppy-disk"></i>Lưu thay đổi</button>');
       }
+      if (id === 'login_content') {
+        const body = '<div class="settings-grid">' +
+          configInput('login_content.brand_name', 'Tên thương hiệu') +
+          configInput('login_content.brand_tagline', 'Dòng phụ thương hiệu') +
+          configInput('login_content.eyebrow', 'Thông điệp mở đầu') +
+          configTextarea('login_content.headline', 'Tiêu đề lớn', 3) +
+          configTextarea('login_content.capability_1', 'Năng lực 1', 2) +
+          configTextarea('login_content.capability_2', 'Năng lực 2', 2) +
+          configTextarea('login_content.capability_3', 'Năng lực 3', 2) +
+          configTextarea('login_content.capability_4', 'Năng lực 4', 2) +
+          configInput('login_content.slogan', 'Khẩu hiệu') +
+          configTextarea('login_content.quote', 'Trích dẫn', 3) +
+          configInput('login_content.admin_title', 'Tiêu đề khối đăng nhập') +
+          configInput('login_content.platform_name', 'Tên nền tảng trong khối đăng nhập') +
+          configInput('login_content.admin_description', 'Mô tả khối đăng nhập') +
+          configInput('login_content.footer_primary', 'Chân trang chính') +
+          configInput('login_content.footer_secondary', 'Chân trang phụ') +
+          '</div>';
+        return settingsCard('Nội dung trang đăng nhập', 'Chỉnh sửa 15 nội dung nhận diện; xuống dòng trong tiêu đề, năng lực và trích dẫn được giữ nguyên khi hiển thị.', body, '<button class="cc-btn" type="button" data-cc-action="configuration.resetLoginContent"><i class="fa-solid fa-rotate-left"></i>Khôi phục nội dung mặc định</button><button class="cc-btn primary" type="button" data-cc-action="configuration.save" data-group="login_content"><i class="fa-solid fa-floppy-disk"></i>Lưu nội dung</button>');
+      }
       if (id === 'identity') {
         const body = '<div class="settings-grid">' +
           configInput('identity.system_name', 'Tên hệ thống') + configInput('identity.short_name', 'Tên rút gọn') +
@@ -3740,6 +3922,7 @@
           brandingAssetCard('favicon', 'Favicon', 'PNG/ICO, tối đa 1MB') +
           brandingAssetCard('default_tenant_logo', 'Logo mặc định tenant', 'Tenant chưa có logo riêng sẽ kế thừa ảnh này') +
           brandingAssetCard('default_login_background', 'Hình nền đăng nhập mặc định', 'Tenant chưa có hình nền riêng sẽ kế thừa ảnh này', true) +
+          brandingAssetCard('control_center_login_background', 'Ảnh nền trang đăng nhập', 'PNG/JPEG/WebP, tối đa 2 MB. Khuyến nghị: 1600 × 1000 px (16:10); ảnh rộng dưới 1600px sẽ hiển thị cảnh báo.', true, 'Lưu ảnh nền') +
           '</div>';
         return settingsCard('Nhận diện hệ thống', 'Quản lý tên và tài sản nhận diện cấp nền tảng.', body, '<button class="cc-btn primary" type="button" data-cc-action="configuration.save" data-group="identity"><i class="fa-solid fa-floppy-disk"></i>Lưu thay đổi</button>');
       }
@@ -3771,8 +3954,11 @@
       }
       const system = configurationState.data.system || {};
       const maintenance = configValue('maintenance.platform_enabled', false);
-      const body = renderStatusRows([{name:'Phiên bản ứng dụng',status:'OK',note:system.version || ''},{name:'Commit đang chạy',status:'OK',note:system.commit || 'Không xác định'},{name:'Môi trường',status:'OK',note:system.environment || ''},{name:'PHP version',status:'OK',note:system.phpVersion || ''},{name:'Database version',status:system.databaseVersion ? 'OK':'UNKNOWN',note:system.databaseVersion || ''},{name:'Thời gian server',status:'OK',note:system.serverTime || ''},{name:'Tenant Guard',status:system.tenantGuard || 'ERROR'},{name:'Central Registry',status:system.centralRegistry || 'ERROR'}]) + '<label class="settings-toggle-row"><span>Chế độ bảo trì toàn nền tảng<div class="settings-readonly">Community Control Center vẫn truy cập được để tắt bảo trì.</div></span><input type="checkbox" id="platformMaintenanceToggle" ' + (maintenance ? 'checked' : '') + '></label>';
-      return settingsCard('Hệ thống & bảo trì', 'Thông tin runtime chỉ đọc và công tắc bảo trì thật ở TenantGuard.', body, '<button class="cc-btn primary" type="button" data-cc-action="configuration.maintenance"><i class="fa-solid fa-screwdriver-wrench"></i>Cập nhật bảo trì</button>');
+      const noticeEnabled = configValue('maintenance_notice.enabled', false);
+      const runtime = renderStatusRows([{name:'Phiên bản ứng dụng',status:'OK',note:system.version || ''},{name:'Commit đang chạy',status:'OK',note:system.commit || 'Không xác định'},{name:'Môi trường',status:'OK',note:system.environment || ''},{name:'PHP version',status:'OK',note:system.phpVersion || ''},{name:'Database version',status:system.databaseVersion ? 'OK':'UNKNOWN',note:system.databaseVersion || ''},{name:'Thời gian server',status:'OK',note:system.serverTime || ''},{name:'Tenant Guard',status:system.tenantGuard || 'ERROR'},{name:'Central Registry',status:system.centralRegistry || 'ERROR'}]);
+      const guard = '<label class="settings-toggle-row"><span>Chế độ bảo trì toàn nền tảng<div class="settings-readonly">Chặn tenant bằng HTTP 503; Control Center vẫn truy cập được để tắt bảo trì.</div></span><input type="checkbox" id="platformMaintenanceToggle" ' + (maintenance ? 'checked' : '') + '></label>';
+      const notice = '<label class="settings-toggle-row"><span>Bật thông báo bảo trì<div class="settings-readonly">Chỉ hiển thị một lần sau khi đăng nhập, không chặn sử dụng hệ thống.</div></span><input type="checkbox" id="maintenanceNoticeToggle" ' + (noticeEnabled ? 'checked' : '') + '></label><div class="settings-grid"><div class="settings-field" style="grid-column:1/-1"><label>Tiêu đề thông báo</label><input class="cc-input" id="maintenanceNoticeTitle" maxlength="160" value="'+escapeHtml(configValue('maintenance_notice.title','Thông báo bảo trì'))+'"></div>' + maintenanceDateTimePicker('maintenanceNoticeStartAt', 'Thời gian bắt đầu', configValue('maintenance_notice.start_at','')) + maintenanceDateTimePicker('maintenanceNoticeExpectedEndAt', 'Kết thúc dự kiến', configValue('maintenance_notice.expected_end_at','')) + '<div class="settings-field" style="grid-column:1/-1"><label>Nội dung bảo trì</label><textarea class="cc-input" id="maintenanceNoticeMessage" rows="5" maxlength="2000">'+escapeHtml(configValue('maintenance_notice.message',''))+'</textarea></div></div>';
+      return settingsCard('Trạng thái hệ thống', 'Thông tin runtime đang chạy trên host.', runtime) + settingsCard('Chế độ bảo trì toàn nền tảng', 'Cơ chế chặn thật tại TenantGuard, độc lập với popup thông báo.', guard, '<button class="cc-btn primary" type="button" data-cc-action="configuration.maintenance"><i class="fa-solid fa-screwdriver-wrench"></i>Cập nhật chế độ bảo trì</button>') + settingsCard('Thông báo bảo trì', 'Cấu hình tập trung, áp dụng cho mọi tenant.', notice, '<button class="cc-btn" type="button" data-cc-action="configuration.previewMaintenanceNotice"><i class="fa-solid fa-eye"></i>Xem trước popup</button><button class="cc-btn primary" type="button" data-cc-action="configuration.maintenanceNotice"><i class="fa-solid fa-floppy-disk"></i>Lưu thông báo</button>');
     }
 
     function configurationGroupKeys(group) {
@@ -3807,7 +3993,8 @@
         else settings[key] = field.value;
       });
       try {
-        configurationState.data = await api('/api/control-center/configuration', { method: 'PUT', body: { settings } });
+        const endpoint = group === 'login_content' ? '/api/control-center/configuration/login-content' : '/api/control-center/configuration';
+        configurationState.data = await api(endpoint, { method: 'PUT', body: { settings } });
         if (group === 'identity') await uploadPendingBrandingAssets();
         setConfigurationAlert('Đã lưu cấu hình.');
         renderConfiguration();
@@ -3816,6 +4003,16 @@
       }
     }
 
+    async function resetLoginContent() {
+      if (!confirm('Khôi phục 15 nội dung trang đăng nhập về mặc định?')) return;
+      try {
+        configurationState.data = await api('/api/control-center/configuration/login-content/reset', { method: 'POST' });
+        setConfigurationAlert('Đã khôi phục nội dung mặc định.');
+        renderConfiguration();
+      } catch (error) {
+        setConfigurationAlert(error.message || 'Không khôi phục được nội dung mặc định');
+      }
+    }
     async function updateSmtpSecret() {
       const field = document.getElementById('smtpSecretValue');
       const value = field ? field.value : '';
@@ -3837,6 +4034,44 @@
         renderConfiguration();
       } catch (error) {
         setConfigurationAlert(error.message || 'Không cập nhật được bảo trì');
+      }
+    }
+
+    function maintenanceNoticeFormValue() {
+      return {
+        enabled: Boolean(document.getElementById('maintenanceNoticeToggle')?.checked),
+        title: document.getElementById('maintenanceNoticeTitle')?.value.trim() || 'Thông báo bảo trì',
+        start_at: readMaintenanceDateTime('maintenanceNoticeStartAt'),
+        expected_end_at: readMaintenanceDateTime('maintenanceNoticeExpectedEndAt'),
+        message: document.getElementById('maintenanceNoticeMessage')?.value.trim() || ''
+      };
+    }
+
+    function previewMaintenanceNotice() {
+      const notice = maintenanceNoticeFormValue();
+      let modal = document.getElementById('maintenanceNoticePreview');
+      if (modal) modal.remove();
+      modal = document.createElement('div');
+      modal.id = 'maintenanceNoticePreview';
+      Object.assign(modal.style, {position:'fixed',inset:'0',zIndex:'100000',display:'grid',placeItems:'center',padding:'18px',background:'rgba(20,49,56,.48)',backdropFilter:'blur(7px)'});
+      const card = document.createElement('section');
+      Object.assign(card.style, {width:'min(520px,100%)',padding:'32px',borderRadius:'24px',background:'linear-gradient(145deg,#fff,#f5fffc)',boxShadow:'0 28px 80px rgba(10,48,54,.24)',textAlign:'center',color:'#18323a'});
+      const tool = document.createElement('div'); tool.textContent='🛠'; Object.assign(tool.style,{fontSize:'38px',marginBottom:'12px'});
+      const title = document.createElement('h2'); title.textContent = notice.title; title.style.margin='0 0 18px';
+      const details = document.createElement('div'); Object.assign(details.style,{display:'grid',gap:'9px',textAlign:'left'});
+      [['Bắt đầu',notice.start_at],['Kết thúc dự kiến',notice.expected_end_at]].forEach(([label,value]) => { if (!value) return; const row=document.createElement('div'); Object.assign(row.style,{padding:'12px 14px',borderRadius:'12px',background:'#eef8f6'}); const strong=document.createElement('strong'); strong.textContent=label+': '; const text=document.createTextNode(formatMaintenanceDateTime(value)); row.append(strong,text); details.appendChild(row); });
+      if (notice.message) { const message=document.createElement('div'); message.textContent=notice.message; Object.assign(message.style,{padding:'12px 14px',borderRadius:'12px',background:'#eef8f6',whiteSpace:'pre-wrap',lineHeight:'1.55'}); details.appendChild(message); }
+      const button=document.createElement('button'); button.type='button'; button.textContent='Đã hiểu'; Object.assign(button.style,{marginTop:'22px',border:'0',borderRadius:'12px',padding:'12px 24px',background:'#0f766e',color:'#fff',fontWeight:'750',cursor:'pointer'}); button.addEventListener('click',()=>modal.remove());
+      card.append(tool,title,details,button); modal.appendChild(card); document.body.appendChild(modal); button.focus();
+    }
+
+    async function updateMaintenanceNotice() {
+      try {
+        configurationState.data = await api('/api/control-center/configuration/maintenance-notice', { method: 'PATCH', body: maintenanceNoticeFormValue() });
+        setConfigurationAlert('Đã lưu thông báo bảo trì dùng chung cho tất cả tenant.');
+        renderConfiguration();
+      } catch (error) {
+        setConfigurationAlert(error.message || 'Không lưu được thông báo bảo trì');
       }
     }
 
@@ -3994,10 +4229,14 @@
       registerControlCenterAction('configuration.tab', ({ dataset }) => { configurationState.activeTab = dataset.tab || 'general'; renderConfiguration(); });
       registerControlCenterAction('configuration.refresh', () => loadConfiguration());
       registerControlCenterAction('configuration.save', ({ dataset }) => saveConfigurationGroup(dataset.group));
+      registerControlCenterAction('configuration.resetLoginContent', () => resetLoginContent());
       registerControlCenterAction('configuration.chooseAsset', ({ dataset }) => chooseBrandingAsset(dataset.assetType));
+      registerControlCenterAction('configuration.saveAsset', ({ dataset }) => uploadBrandingAsset(dataset.assetType));
       registerControlCenterAction('configuration.resetAsset', ({ dataset }) => resetBrandingAsset(dataset.assetType));
       registerControlCenterAction('configuration.secret', () => updateSmtpSecret());
       registerControlCenterAction('configuration.maintenance', () => updateMaintenance());
+      registerControlCenterAction('configuration.maintenanceNotice', () => updateMaintenanceNotice());
+      registerControlCenterAction('configuration.previewMaintenanceNotice', () => previewMaintenanceNotice());
       registerControlCenterAction('configuration.registry', () => runConfigurationCheck('registry'));
       registerControlCenterAction('configuration.backup', () => runConfigurationCheck('backup'));
       registerControlCenterAction('configuration.testEmail', async () => { try { await api('/api/control-center/configuration/test-email', { method: 'POST' }); setConfigurationAlert('Đã gửi email kiểm tra.'); } catch (error) { setConfigurationAlert(error.message || 'SMTP chưa sẵn sàng'); } });
@@ -4060,6 +4299,17 @@
       }
     });
 
+    document.getElementById('loginPasswordToggle').addEventListener('click', function () {
+      const password = document.getElementById('loginPassword');
+      const showing = password.type === 'text';
+      password.type = showing ? 'password' : 'text';
+      this.setAttribute('aria-pressed', showing ? 'false' : 'true');
+      this.setAttribute('aria-label', showing ? 'Hiện mật khẩu' : 'Ẩn mật khẩu');
+      const icon = this.querySelector('i');
+      icon.classList.toggle('fa-eye', showing);
+      icon.classList.toggle('fa-eye-slash', !showing);
+      password.focus({ preventScroll: true });
+    });
     document.getElementById('loginForm').addEventListener('submit', login);
     document.getElementById('globalSearch').addEventListener('keydown', (event) => {
       if (event.key !== 'Enter') return;

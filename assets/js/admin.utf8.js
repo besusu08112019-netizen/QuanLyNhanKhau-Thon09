@@ -59,11 +59,31 @@
       const residenceClass = row.presence_status === 'MOVED_OUT' || row.residency_status === 'TRANSFERRED_OUT' ? 'person-badge-muted' : (row.presence_status === 'AWAY' ? 'person-badge-away' : (row.residency_status === 'TEMPORARY' ? 'person-badge-temp' : 'person-badge-home'));
       const residenceText = row.presence_status === 'MOVED_OUT' || row.residency_status === 'TRANSFERRED_OUT' ? 'Đã chuyển đi' : (row.presence_status === 'AWAY' ? 'Tạm vắng' : (typeof residencyLabel === 'function' ? residencyLabel(row.residency_status) : (row.residency_status || 'Thường trú')));
       const age = ageExact(row.date_of_birth);
+      const area = text(row.area_code || row.areaCode || '');
+      const bhytGroup = text(row.health_insurance_group || row.healthInsuranceGroup || '');
+      const bhytEnd = fmtDate(row.health_insurance_end_date ?? row.healthInsuranceEndDate ?? '');
+      const hasBhyt = Number(row.has_health_insurance ?? row.hasHealthInsurance ?? row.health_insurance ?? row.healthInsurance ?? 0) === 1;
       const canDeleteCitizen = canAccess('citizen', 'delete');
       const canUpdateCitizen = canAccess('citizen', 'update');
+      const bhytLine1 = hasBhyt && bhytGroup ? safe(bhytGroup) : '';
+      let bhytLine2 = '';
+      let bhytLine2Class = 'person-bhyt-compact-status';
+      if (!hasBhyt) {
+        bhytLine2 = 'Ch\u01b0a tham gia';
+        bhytLine2Class += ' person-badge person-bhyt-neutral';
+      } else if (bhyt.key === 'normal' || bhyt.key === 'valid') {
+        bhytLine2 = bhytEnd ? 'H\u1ea1n ' + bhytEnd : (bhyt.detailLabel || bhyt.label || 'Thi\u1ebfu ng\u00e0y h\u1ebft h\u1ea1n');
+        bhytLine2Class += bhytEnd ? ' person-bhyt-compact-date' : ' person-badge person-bhyt-warning person-badge-bhyt-missing';
+      } else {
+        bhytLine2 = bhyt.detailLabel || bhyt.label || (bhytEnd ? 'H\u1ea1n ' + bhytEnd : 'Thi\u1ebfu ng\u00e0y h\u1ebft h\u1ea1n');
+        bhytLine2Class += ' person-badge ' + bhyt.className;
+      }
+      const bhytCell = '<div class="person-bhyt-compact">' + (bhytLine1 ? '<span class="person-bhyt-compact-main">' + bhytLine1 + '</span>' : '') + '<span class="' + bhytLine2Class + '" title="' + safe(bhyt.tooltip || bhytLine2) + '">' + safe(bhytLine2) + '</span></div>';
+      const actionMenu = '<td class="text-end"><div class="dropdown person-action-menu"><button class="btn btn-sm person-action-toggle" type="button" aria-expanded="false" aria-haspopup="menu" aria-label="Thao tác">&#8942;</button><div class="dropdown-menu person-action-popover" role="menu"><button class="dropdown-item" type="button" data-platform-action="persons.detail" data-id="' + Number(row.id || 0) + '">Xem</button>' + (canUpdateCitizen ? '<button class="dropdown-item" type="button" data-platform-action="persons.edit" data-id="' + Number(row.id || 0) + '">S\u1eeda</button>' : '') + (canDeleteCitizen ? '<button class="dropdown-item text-danger" type="button" data-platform-action="persons.delete" data-id="' + Number(row.id || 0) + '">X\u00f3a</button>' : '') + '</div></div></td>';
       return '<tr>'
         + '<td>' + (canDeleteCitizen ? '<input type="checkbox" class="person-check" value="' + safe(row.id || '') + '">' : '') + '</td>'
-        + '<td><strong>' + safe(row.household_code || '') + '</strong>' + (row.head_citizen_name ? '<div class="small text-muted">Chủ hộ: ' + safe(row.head_citizen_name) + '</div>' : '') + '</td>'
+        + '<td>' + safe(row.household_code || '') + '</td>'
+        + '<td>' + safe(area || '—') + '</td>'
         + '<td>' + safe(row.person_code || row.citizen_code || '') + '</td>'
         + '<td><button class="btn btn-link person-name-link" type="button" data-platform-action="persons.detail" data-id="' + Number(row.id || 0) + '">' + safe(row.full_name || '') + '</button></td>'
         + '<td>' + safe(relationshipOf(row)) + '</td>'
@@ -73,8 +93,8 @@
         + '<td>' + safe(row.identity_number || '') + '</td>'
         + '<td><span class="person-badge ' + residenceClass + '">' + safe(residenceText) + '</span></td>'
         + '<td><span class="person-badge ' + (party ? 'person-badge-party' : 'person-badge-muted') + '">' + (party ? 'Có' : 'Không') + '</span></td>'
-        + '<td><span class="person-badge ' + bhyt.className + '" title="' + safe(bhyt.tooltip) + '">' + safe(bhyt.label) + '</span></td>'
-        + '<td class="text-end"><button class="btn btn-sm person-row-btn" type="button" data-platform-action="persons.detail" data-id="' + Number(row.id || 0) + '">Xem</button>' + (canUpdateCitizen ? ' <button class="btn btn-sm person-row-btn person-row-edit" type="button" data-platform-action="persons.edit" data-id="' + Number(row.id || 0) + '">Sửa</button>' : '') + (canDeleteCitizen ? ' <button class="btn btn-sm btn-outline-danger" type="button" data-platform-action="persons.delete" data-id="' + Number(row.id || 0) + '">Xóa</button>' : '') + '</td>'
+        + '<td>' + bhytCell + '</td>'
+        + actionMenu
         + '</tr>';
     };
     registerPersonTableActions();
@@ -88,6 +108,9 @@
         const params = new URLSearchParams({ page: App.persons.page, pageSize: App.persons.pageSize });
         if (householdText) params.set('householdId', householdText);
         if (App.persons.search) params.set('search', App.persons.search);
+        document.querySelectorAll('[data-person-filter]').forEach(control => { const key = control.name; const value = control.value; if (key && value) params.set(key, value); });
+        if (App.persons.healthInsuranceExpiry) params.set('healthInsuranceExpiry', App.persons.healthInsuranceExpiry);
+        if (typeof window.closePersonActionMenu === 'function') window.closePersonActionMenu();
         const data = await api('/api/persons?' + params.toString(), { cacheTtl: 12000 });
         items = data.items || [];
         total = data.total || 0;

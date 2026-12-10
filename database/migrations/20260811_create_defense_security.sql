@@ -1,4 +1,4 @@
-﻿-- Additive migration: Quoc phong - An ninh module.
+-- Additive migration: Quoc phong - An ninh module.
 CREATE TABLE IF NOT EXISTS defense_security_settings (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   village_id BIGINT UNSIGNED NOT NULL,
@@ -99,4 +99,134 @@ CREATE TABLE IF NOT EXISTS defense_security_force_records (
   KEY idx_defense_security_force_citizen (citizen_id),
   KEY idx_defense_security_force_team (village_id, team_name),
   CONSTRAINT fk_defense_security_force_citizen FOREIGN KEY (citizen_id) REFERENCES citizens(id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS defense_security_records (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  village_id BIGINT UNSIGNED NOT NULL,
+  citizen_id BIGINT UNSIGNED NOT NULL,
+  record_type ENUM('CRIMINAL_RECORD','ADMINISTRATIVE_RECORD','WATCHLIST') NOT NULL DEFAULT 'WATCHLIST',
+  classification VARCHAR(120) NULL,
+  summary TEXT NULL,
+  legal_basis VARCHAR(255) NULL,
+  decision_number VARCHAR(120) NULL,
+  issuing_authority VARCHAR(255) NULL,
+  occurred_date DATE NULL,
+  start_date DATE NULL,
+  completion_date DATE NULL,
+  source VARCHAR(255) NULL,
+  measures TEXT NULL,
+  result TEXT NULL,
+  current_status ENUM('ACTIVE','MONITORING','COMPLETED','CLOSED') NOT NULL DEFAULT 'ACTIVE',
+  next_review_date DATE NULL,
+  note TEXT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
+  created_by BIGINT UNSIGNED NULL,
+  updated_by BIGINT UNSIGNED NULL,
+  deleted_at DATETIME NULL,
+  deleted_by BIGINT UNSIGNED NULL,
+  status ENUM('ACTIVE','DELETED') NOT NULL DEFAULT 'ACTIVE',
+  KEY idx_defense_security_records_village (village_id),
+  KEY idx_defense_security_records_citizen (citizen_id),
+  KEY idx_defense_security_records_type (village_id, record_type),
+  KEY idx_defense_security_records_review (village_id, next_review_date, current_status),
+  CONSTRAINT fk_defense_security_records_citizen FOREIGN KEY (citizen_id) REFERENCES citizens(id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS defense_security_record_logs (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  village_id BIGINT UNSIGNED NOT NULL,
+  record_id BIGINT UNSIGNED NOT NULL,
+  event_date DATE NOT NULL,
+  event_type VARCHAR(120) NULL,
+  content TEXT NOT NULL,
+  result TEXT NULL,
+  next_review_date DATE NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  created_by BIGINT UNSIGNED NULL,
+  status ENUM('ACTIVE','DELETED') NOT NULL DEFAULT 'ACTIVE',
+  KEY idx_defense_security_record_logs_village (village_id),
+  KEY idx_defense_security_record_logs_record (record_id),
+  CONSTRAINT fk_defense_security_record_logs_record FOREIGN KEY (record_id) REFERENCES defense_security_records(id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS defense_security_incident_types (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  village_id BIGINT UNSIGNED NOT NULL,
+  code VARCHAR(60) NOT NULL,
+  name VARCHAR(180) NOT NULL,
+  description VARCHAR(255) NULL,
+  display_order INT NOT NULL DEFAULT 0,
+  is_active TINYINT(1) NOT NULL DEFAULT 1,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_defense_security_incident_type (village_id, code),
+  KEY idx_defense_security_incident_types_village (village_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS defense_security_incidents (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  village_id BIGINT UNSIGNED NOT NULL,
+  incident_code VARCHAR(80) NOT NULL,
+  incident_type_code VARCHAR(60) NOT NULL,
+  occurred_date DATE NOT NULL,
+  occurred_time TIME NULL,
+  location VARCHAR(255) NULL,
+  area_code VARCHAR(120) NULL,
+  summary TEXT NOT NULL,
+  asset_description TEXT NULL,
+  estimated_damage DECIMAL(15,2) NULL,
+  reporter_name VARCHAR(180) NULL,
+  receiving_agency VARCHAR(255) NULL,
+  handling_direction TEXT NULL,
+  result TEXT NULL,
+  incident_status ENUM('NEW','VERIFYING','PROCESSING','COORDINATING','TRANSFERRED','RESOLVED','CLOSED','OTHER') NOT NULL DEFAULT 'NEW',
+  note TEXT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
+  created_by BIGINT UNSIGNED NULL,
+  updated_by BIGINT UNSIGNED NULL,
+  deleted_at DATETIME NULL,
+  deleted_by BIGINT UNSIGNED NULL,
+  status ENUM('ACTIVE','DELETED') NOT NULL DEFAULT 'ACTIVE',
+  UNIQUE KEY uq_defense_security_incident_code (village_id, incident_code),
+  KEY idx_defense_security_incidents_village (village_id),
+  KEY idx_defense_security_incidents_type (village_id, incident_type_code),
+  KEY idx_defense_security_incidents_date (village_id, occurred_date),
+  KEY idx_defense_security_incidents_status (village_id, incident_status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS defense_security_incident_people (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  village_id BIGINT UNSIGNED NOT NULL,
+  incident_id BIGINT UNSIGNED NOT NULL,
+  citizen_id BIGINT UNSIGNED NULL,
+  role_code ENUM('REPORTER','AFFECTED','WITNESS','REPORTED','RELATED','OTHER') NOT NULL DEFAULT 'RELATED',
+  external_name VARCHAR(180) NULL,
+  external_contact VARCHAR(120) NULL,
+  description VARCHAR(255) NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  created_by BIGINT UNSIGNED NULL,
+  status ENUM('ACTIVE','DELETED') NOT NULL DEFAULT 'ACTIVE',
+  KEY idx_defense_security_incident_people_village (village_id),
+  KEY idx_defense_security_incident_people_incident (incident_id),
+  KEY idx_defense_security_incident_people_citizen (citizen_id),
+  CONSTRAINT fk_defense_security_incident_people_incident FOREIGN KEY (incident_id) REFERENCES defense_security_incidents(id) ON DELETE RESTRICT,
+  CONSTRAINT fk_defense_security_incident_people_citizen FOREIGN KEY (citizen_id) REFERENCES citizens(id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS defense_security_incident_logs (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  village_id BIGINT UNSIGNED NOT NULL,
+  incident_id BIGINT UNSIGNED NOT NULL,
+  event_at DATETIME NOT NULL,
+  event_type VARCHAR(120) NULL,
+  content TEXT NOT NULL,
+  new_status ENUM('NEW','VERIFYING','PROCESSING','COORDINATING','TRANSFERRED','RESOLVED','CLOSED','OTHER') NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  created_by BIGINT UNSIGNED NULL,
+  status ENUM('ACTIVE','DELETED') NOT NULL DEFAULT 'ACTIVE',
+  KEY idx_defense_security_incident_logs_village (village_id),
+  KEY idx_defense_security_incident_logs_incident (incident_id),
+  CONSTRAINT fk_defense_security_incident_logs_incident FOREIGN KEY (incident_id) REFERENCES defense_security_incidents(id) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

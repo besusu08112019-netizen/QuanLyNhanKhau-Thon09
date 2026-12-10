@@ -229,14 +229,12 @@ final class CitizenInsightEngine extends BaseModel
     private function eligibleHealthInsuranceByPolicy(array $filters): int
     {
         [$where, $params] = $this->citizenWhere($filters);
-        $age = AgePolicy::ageSql('c');
-        $student = StudentStatusService::studentSql('c');
         $row = $this->fetchOne(
             "SELECT COUNT(*) AS total
              FROM citizens c
              INNER JOIN households h ON h.id = c.household_id
              $where
-             AND (($age >= " . InsurancePolicy::DEFAULT_AGE . ") OR ($student))",
+             AND " . InsurancePolicy::defaultEligibilitySql('c'),
             $params
         ) ?: [];
         return $this->int($row, 'total');

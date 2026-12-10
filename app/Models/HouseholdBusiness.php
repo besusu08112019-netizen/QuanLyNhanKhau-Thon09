@@ -85,11 +85,11 @@ final class HouseholdBusiness extends BaseModel
         $this->ensureSchema();
         [$page, $pageSize, $offset] = $this->page((int) ($filters['page'] ?? 1), (int) ($filters['pageSize'] ?? 20));
         [$where, $params, $order] = $this->where($filters);
-        $total = (int) (($this->fetchOne("SELECT COUNT(*) AS total FROM household_business hb INNER JOIN households h ON h.id = hb.household_id $where", $params) ?: [])['total'] ?? 0);
+        $total = (int) (($this->fetchOne("SELECT COUNT(*) AS total FROM household_business hb LEFT JOIN households h ON h.id = hb.household_id AND " . $this->tenantWhere('h', 'households') . " $where", $params) ?: [])['total'] ?? 0);
         $rows = $this->fetchAll(
-            "SELECT hb.*, h.id AS household_id_real, h.household_code, h.head_citizen_name, h.phone AS household_phone, h.address AS household_address, h.area_code, h.latitude AS household_latitude, h.longitude AS household_longitude, COALESCE(v.total_members,0) AS member_count
+            "SELECT hb.*, h.id AS household_id_real, h.household_code, h.head_citizen_name, h.phone AS household_phone, h.address AS household_address, h.area_code AS household_area_code, h.latitude AS household_latitude, h.longitude AS household_longitude, COALESCE(v.total_members,0) AS member_count
              FROM household_business hb
-             INNER JOIN households h ON h.id = hb.household_id
+             LEFT JOIN households h ON h.id = hb.household_id AND " . $this->tenantWhere('h', 'households') . "
              LEFT JOIN v_household_member_counts v ON v.household_id = h.id
              $where
              $order
@@ -101,36 +101,7 @@ final class HouseholdBusiness extends BaseModel
 
     public function paginateHouseholds(array $filters): array
     {
-        $this->ensureSchema();
-        [$page, $pageSize, $offset] = $this->page((int) ($filters['page'] ?? 1), (int) ($filters['pageSize'] ?? 20));
-        [$where, $params] = $this->where($filters);
-        $total = (int) (($this->fetchOne("SELECT COUNT(DISTINCT h.id) AS total FROM households h INNER JOIN household_business hb ON hb.household_id = h.id $where", $params) ?: [])['total'] ?? 0);
-        $order = $this->householdOrder($filters);
-        $idRows = $this->fetchAll(
-            "SELECT h.id,
-                    MAX(COALESCE(hb.updated_at, hb.created_at)) AS activity_updated_at,
-                    COALESCE(SUM(hb.worker_count),0) AS worker_count,
-                    MIN(NULLIF(hb.business_name,'')) AS business_name_sort,
-                    MIN(hb.business_type) AS business_type_sort,
-                    MIN(NULLIF(hb.economic_type,'')) AS economic_type_sort,
-                    MIN(NULLIF(hb.business_scale,'')) AS business_scale_sort,
-                    MIN(COALESCE(NULLIF(hb.production_sector,''), NULLIF(hb.business_sector,''))) AS sector_sort,
-                    MIN(hb.status) AS status_sort
-             FROM households h
-             INNER JOIN household_business hb ON hb.household_id = h.id
-             $where
-             GROUP BY h.id, h.household_code, h.head_citizen_name
-             $order
-             LIMIT $pageSize OFFSET $offset",
-            $params
-        );
-        $ids = array_map(fn($row) => (int) $row['id'], $idRows);
-        $items = $ids ? $this->householdSummaries($ids) : [];
-        $byId = [];
-        foreach ($items as $item) $byId[(int) $item['household_id']] = $item;
-        $ordered = [];
-        foreach ($ids as $id) if (isset($byId[$id])) $ordered[] = $byId[$id];
-        return $this->paginated($ordered, $page, $pageSize, $total);
+        return $this->paginate($filters);
     }
 
     public function findHouseholdSummary(int $householdId): ?array
@@ -153,14 +124,14 @@ final class HouseholdBusiness extends BaseModel
         }
         $in = implode(',', $placeholders);
         $households = $this->fetchAll(
-            "SELECT h.id AS household_id_real, h.household_code, h.head_citizen_name, h.phone AS household_phone, h.address AS household_address, h.area_code, h.latitude AS household_latitude, h.longitude AS household_longitude, COALESCE(v.total_members,0) AS member_count
+            "SELECT h.id AS household_id_real, h.household_code, h.head_citizen_name, h.phone AS household_phone, h.address AS household_address, h.area_code AS household_area_code, h.latitude AS household_latitude, h.longitude AS household_longitude, COALESCE(v.total_members,0) AS member_count
              FROM households h
              LEFT JOIN v_household_member_counts v ON v.household_id = h.id
              WHERE h.id IN ($in) AND h.status NOT IN ('DELETED','ENDED','MERGED','TRANSFERRED_OUT','MOVED_OUT','INACTIVE') AND " . $this->tenantWhere('h', 'households'),
             $params
         );
         $activityRows = $this->fetchAll(
-            "SELECT hb.*, h.id AS household_id_real, h.household_code, h.head_citizen_name, h.phone AS household_phone, h.address AS household_address, h.area_code, h.latitude AS household_latitude, h.longitude AS household_longitude, COALESCE(v.total_members,0) AS member_count
+            "SELECT hb.*, h.id AS household_id_real, h.household_code, h.head_citizen_name, h.phone AS household_phone, h.address AS household_address, h.area_code AS household_area_code, h.latitude AS household_latitude, h.longitude AS household_longitude, COALESCE(v.total_members,0) AS member_count
              FROM household_business hb
              INNER JOIN households h ON h.id = hb.household_id
              LEFT JOIN v_household_member_counts v ON v.household_id = h.id
@@ -187,12 +158,12 @@ final class HouseholdBusiness extends BaseModel
     {
         $this->ensureSchema();
         $row = $this->fetchOne(
-            'SELECT hb.*, h.id AS household_id_real, h.household_code, h.head_citizen_name, h.phone AS household_phone, h.address AS household_address, h.area_code, h.latitude AS household_latitude, h.longitude AS household_longitude,
+            'SELECT hb.*, h.id AS household_id_real, h.household_code, h.head_citizen_name, h.phone AS household_phone, h.address AS household_address, h.area_code AS household_area_code, h.latitude AS household_latitude, h.longitude AS household_longitude,
                     COALESCE(v.total_members,0) AS member_count
              FROM household_business hb
-             INNER JOIN households h ON h.id = hb.household_id
+             LEFT JOIN households h ON h.id = hb.household_id AND ' . $this->tenantWhere('h', 'households') . '
              LEFT JOIN v_household_member_counts v ON v.household_id = h.id
-             WHERE hb.id = :id AND hb.status <> "DELETED" AND h.status <> "DELETED" AND ' . $this->tenantWhere('hb', 'household_business') . ' AND ' . $this->tenantWhere('h', 'households'),
+             WHERE hb.id = :id AND hb.status <> "DELETED" AND ((hb.owner_type="LOCAL" AND h.id IS NOT NULL AND h.status <> "DELETED") OR hb.owner_type="EXTERNAL") AND ' . $this->tenantWhere('hb', 'household_business'),
             $this->withTenant(['id' => $id])
         );
         return $row ? $this->normalize($row) : null;
@@ -208,7 +179,7 @@ final class HouseholdBusiness extends BaseModel
     {
         $this->ensureSchema();
         $rows = $this->fetchAll(
-            'SELECT hb.*, h.id AS household_id_real, h.household_code, h.head_citizen_name, h.phone AS household_phone, h.address AS household_address, h.area_code, h.latitude AS household_latitude, h.longitude AS household_longitude, COALESCE(v.total_members,0) AS member_count
+            'SELECT hb.*, h.id AS household_id_real, h.household_code, h.head_citizen_name, h.phone AS household_phone, h.address AS household_address, h.area_code AS household_area_code, h.latitude AS household_latitude, h.longitude AS household_longitude, COALESCE(v.total_members,0) AS member_count
              FROM household_business hb
              INNER JOIN households h ON h.id = hb.household_id
              LEFT JOIN v_household_member_counts v ON v.household_id = h.id
@@ -269,7 +240,7 @@ final class HouseholdBusiness extends BaseModel
 
         if ($id) {
             $this->execute(
-                'UPDATE household_business SET household_id=:household_id,business_type=:business_type,economic_type=:economic_type,main_products=:main_products,business_scale=:business_scale,is_ocop=:is_ocop,ocop_product=:ocop_product,ocop_star=:ocop_star,food_safety_certified=:food_safety_certified,food_safety_certificate_no=:food_safety_certificate_no,food_safety_expired_date=:food_safety_expired_date,social_insurance=:social_insurance,insured_workers=:insured_workers,business_name=:business_name,owner_name=:owner_name,production_sector=:production_sector,business_sector=:business_sector,business_license=:business_license,license_date=:license_date,license_place=:license_place,tax_code=:tax_code,start_date=:start_date,worker_count=:worker_count,annual_revenue=:annual_revenue,phone=:phone,email=:email,address=:address,latitude=:latitude,longitude=:longitude,gps_source=:gps_source,status=:status,note=:note,updated_by=:user WHERE id=:id',
+                'UPDATE household_business SET owner_type=:owner_type,owner_phone=:owner_phone,household_id=:household_id,external_owner_name=:external_owner_name,external_owner_contact=:external_owner_contact,external_owner_address=:external_owner_address,business_type=:business_type,economic_type=:economic_type,main_products=:main_products,business_scale=:business_scale,is_ocop=:is_ocop,ocop_product=:ocop_product,ocop_star=:ocop_star,food_safety_certified=:food_safety_certified,food_safety_certificate_no=:food_safety_certificate_no,food_safety_expired_date=:food_safety_expired_date,social_insurance=:social_insurance,insured_workers=:insured_workers,business_name=:business_name,owner_name=:owner_name,production_sector=:production_sector,business_sector=:business_sector,business_license=:business_license,license_date=:license_date,license_place=:license_place,tax_code=:tax_code,start_date=:start_date,worker_count=:worker_count,annual_revenue=:annual_revenue,phone=:phone,email=:email,address=:address,area_code=:area_code,latitude=:latitude,longitude=:longitude,gps_source=:gps_source,status=:status,note=:note,updated_by=:user WHERE id=:id',
                 $params
             );
             return $this->find($id);
@@ -279,7 +250,7 @@ final class HouseholdBusiness extends BaseModel
         $insertParams['created_by'] = $userId;
         $insertParams['updated_by'] = $userId;
         unset($insertParams['user']);
-        $columns = ['household_id','business_type','economic_type','main_products','business_scale','is_ocop','ocop_product','ocop_star','food_safety_certified','food_safety_certificate_no','food_safety_expired_date','social_insurance','insured_workers','business_name','owner_name','production_sector','business_sector','business_license','license_date','license_place','tax_code','start_date','worker_count','annual_revenue','phone','email','address','latitude','longitude','gps_source','status','note','created_by','updated_by'];
+        $columns = ['owner_type','owner_phone','household_id','external_owner_name','external_owner_contact','external_owner_address','business_type','economic_type','main_products','business_scale','is_ocop','ocop_product','ocop_star','food_safety_certified','food_safety_certificate_no','food_safety_expired_date','social_insurance','insured_workers','business_name','owner_name','production_sector','business_sector','business_license','license_date','license_place','tax_code','start_date','worker_count','annual_revenue','phone','email','address','area_code','latitude','longitude','gps_source','status','note','created_by','updated_by'];
         $this->addTenantInsert('household_business', $columns, $insertParams);
         $insertSql = 'INSERT INTO household_business (' . implode(',', $columns) . ') VALUES (:' . implode(',:', $columns) . ')';
         $this->debugSql('household_business.insert', $insertSql, $insertParams);
@@ -308,23 +279,25 @@ final class HouseholdBusiness extends BaseModel
         [$where, $params] = $this->where($filters);
         $row = $this->fetchOne(
             "SELECT
-                COUNT(DISTINCT hb.household_id) AS economic_households,
+                COUNT(DISTINCT CASE WHEN hb.owner_type='LOCAL' THEN hb.household_id END) AS economic_households,
+                COUNT(DISTINCT CASE WHEN hb.owner_type='EXTERNAL' THEN hb.id END) AS external_owner_establishments,
                 COUNT(*) AS establishment_total,
-                COUNT(DISTINCT CASE WHEN hb.business_type = \"PRODUCTION\" THEN hb.household_id END) AS production_households,
-                COUNT(DISTINCT CASE WHEN hb.business_type = \"BUSINESS\" THEN hb.household_id END) AS business_households,
-                COUNT(DISTINCT CASE WHEN hb.business_type = \"BOTH\" THEN hb.household_id END) AS both_households,
+                COUNT(DISTINCT CASE WHEN hb.business_type = \"PRODUCTION\" AND hb.owner_type='LOCAL' THEN hb.household_id END) AS production_households,
+                COUNT(DISTINCT CASE WHEN hb.business_type = \"BUSINESS\" AND hb.owner_type='LOCAL' THEN hb.household_id END) AS business_households,
+                COUNT(DISTINCT CASE WHEN hb.business_type = \"BOTH\" AND hb.owner_type='LOCAL' THEN hb.household_id END) AS both_households,
                 COALESCE(SUM(hb.worker_count),0) AS workers,
-                COUNT(DISTINCT CASE WHEN hb.is_ocop=1 THEN hb.household_id END) AS ocop_households,
-                COUNT(DISTINCT CASE WHEN hb.food_safety_certified=1 THEN hb.household_id END) AS food_safety_households,
-                COUNT(DISTINCT CASE WHEN hb.social_insurance=1 THEN hb.household_id END) AS social_insurance_households,
+                COUNT(DISTINCT CASE WHEN hb.is_ocop=1 AND hb.owner_type='LOCAL' THEN hb.household_id END) AS ocop_households,
+                COUNT(DISTINCT CASE WHEN hb.food_safety_certified=1 AND hb.owner_type='LOCAL' THEN hb.household_id END) AS food_safety_households,
+                COUNT(DISTINCT CASE WHEN hb.social_insurance=1 AND hb.owner_type='LOCAL' THEN hb.household_id END) AS social_insurance_households,
                 COALESCE(SUM(hb.insured_workers),0) AS insured_workers
              FROM household_business hb
-             INNER JOIN households h ON h.id = hb.household_id
+             LEFT JOIN households h ON h.id = hb.household_id AND " . $this->tenantWhere('h', 'households') . "
              $where",
             $params
         ) ?: [];
         return [
             'economic_households' => (int) ($row['economic_households'] ?? 0),
+            'external_owner_establishments' => (int) ($row['external_owner_establishments'] ?? 0),
             'establishment_total' => (int) ($row['establishment_total'] ?? 0),
             'production_households' => (int) ($row['production_households'] ?? 0),
             'business_households' => (int) ($row['business_households'] ?? 0),
@@ -342,16 +315,16 @@ final class HouseholdBusiness extends BaseModel
         $this->ensureSchema();
         [$where, $params] = $this->where($filters);
         return [
-            'types' => $this->fetchAll("SELECT hb.business_type AS code, hb.business_type AS label, COUNT(*) AS value FROM household_business hb INNER JOIN households h ON h.id = hb.household_id $where GROUP BY hb.business_type ORDER BY hb.business_type", $params),
-            'economicTypes' => $this->fetchAll("SELECT COALESCE(NULLIF(hb.economic_type,\"\"),CONVERT(UNHEX('4368C6B0612063E1BAAD70206E68E1BAAD74') USING utf8mb4)) AS label, COUNT(*) AS value FROM household_business hb INNER JOIN households h ON h.id = hb.household_id $where GROUP BY label ORDER BY value DESC, label LIMIT 10", $params),
-            'sectors' => $this->fetchAll("SELECT COALESCE(NULLIF(hb.production_sector,\"\"), NULLIF(hb.business_sector,\"\"), CONVERT(UNHEX('4368C6B0612063E1BAAD70206E68E1BAAD74') USING utf8mb4)) AS label, COUNT(*) AS value FROM household_business hb INNER JOIN households h ON h.id = hb.household_id $where GROUP BY label ORDER BY value DESC, label LIMIT 10", $params),
-            'scales' => $this->fetchAll("SELECT COALESCE(NULLIF(hb.business_scale,\"\"),CONVERT(UNHEX('4368C6B0612063E1BAAD70206E68E1BAAD74') USING utf8mb4)) AS label, COUNT(*) AS value FROM household_business hb INNER JOIN households h ON h.id = hb.household_id $where GROUP BY label ORDER BY value DESC, label LIMIT 10", $params),
-            'statuses' => $this->fetchAll("SELECT hb.status AS label, COUNT(*) AS value FROM household_business hb INNER JOIN households h ON h.id = hb.household_id $where GROUP BY hb.status ORDER BY hb.status", $params),
-            'ocop' => $this->fetchAll("SELECT CASE WHEN hb.is_ocop=1 THEN \"Tham gia OCOP\" ELSE CONVERT(UNHEX('4B68C3B46E67204F434F50') USING utf8mb4) END AS label, COUNT(*) AS value FROM household_business hb INNER JOIN households h ON h.id = hb.household_id $where GROUP BY hb.is_ocop ORDER BY hb.is_ocop DESC", $params),
-            'ocopStars' => $this->fetchAll("SELECT CONCAT(hb.ocop_star,\" sao\") AS label, COUNT(*) AS value FROM household_business hb INNER JOIN households h ON h.id = hb.household_id $where AND hb.is_ocop=1 AND hb.ocop_star IS NOT NULL GROUP BY hb.ocop_star ORDER BY hb.ocop_star", $params),
-            'foodSafety' => $this->fetchAll("SELECT CASE WHEN hb.food_safety_certified=1 THEN CONVERT(UNHEX('43C3B32041545450') USING utf8mb4) ELSE CONVERT(UNHEX('4368C6B0612063C3B32041545450') USING utf8mb4) END AS label, COUNT(*) AS value FROM household_business hb INNER JOIN households h ON h.id = hb.household_id $where GROUP BY hb.food_safety_certified ORDER BY hb.food_safety_certified DESC", $params),
-            'socialInsurance' => $this->fetchAll("SELECT CASE WHEN hb.social_insurance=1 THEN CONVERT(UNHEX('43C3B32042485848') USING utf8mb4) ELSE CONVERT(UNHEX('4368C6B0612063C3B32042485848') USING utf8mb4) END AS label, COUNT(*) AS value FROM household_business hb INNER JOIN households h ON h.id = hb.household_id $where GROUP BY hb.social_insurance ORDER BY hb.social_insurance DESC", $params),
-            'workers' => $this->fetchAll("SELECT CASE WHEN hb.worker_count=0 THEN \"0\" WHEN hb.worker_count<=2 THEN \"1-2\" WHEN hb.worker_count<=5 THEN \"3-5\" WHEN hb.worker_count<=10 THEN \"6-10\" ELSE CONVERT(UNHEX('5472C3AA6E203130') USING utf8mb4) END AS label, COUNT(*) AS value FROM household_business hb INNER JOIN households h ON h.id = hb.household_id $where GROUP BY label ORDER BY MIN(hb.worker_count)", $params),
+            'types' => $this->fetchAll("SELECT hb.business_type AS code, hb.business_type AS label, COUNT(*) AS value FROM household_business hb LEFT JOIN households h ON h.id = hb.household_id AND ".$this->tenantWhere('h', 'households')." $where GROUP BY hb.business_type ORDER BY hb.business_type", $params),
+            'economicTypes' => $this->fetchAll("SELECT COALESCE(NULLIF(hb.economic_type,\"\"),CONVERT(UNHEX('4368C6B0612063E1BAAD70206E68E1BAAD74') USING utf8mb4)) AS label, COUNT(*) AS value FROM household_business hb LEFT JOIN households h ON h.id = hb.household_id AND ".$this->tenantWhere('h', 'households')." $where GROUP BY label ORDER BY value DESC, label LIMIT 10", $params),
+            'sectors' => $this->fetchAll("SELECT COALESCE(NULLIF(hb.production_sector,\"\"), NULLIF(hb.business_sector,\"\"), CONVERT(UNHEX('4368C6B0612063E1BAAD70206E68E1BAAD74') USING utf8mb4)) AS label, COUNT(*) AS value FROM household_business hb LEFT JOIN households h ON h.id = hb.household_id AND ".$this->tenantWhere('h', 'households')." $where GROUP BY label ORDER BY value DESC, label LIMIT 10", $params),
+            'scales' => $this->fetchAll("SELECT COALESCE(NULLIF(hb.business_scale,\"\"),CONVERT(UNHEX('4368C6B0612063E1BAAD70206E68E1BAAD74') USING utf8mb4)) AS label, COUNT(*) AS value FROM household_business hb LEFT JOIN households h ON h.id = hb.household_id AND ".$this->tenantWhere('h', 'households')." $where GROUP BY label ORDER BY value DESC, label LIMIT 10", $params),
+            'statuses' => $this->fetchAll("SELECT hb.status AS label, COUNT(*) AS value FROM household_business hb LEFT JOIN households h ON h.id = hb.household_id AND ".$this->tenantWhere('h', 'households')." $where GROUP BY hb.status ORDER BY hb.status", $params),
+            'ocop' => $this->fetchAll("SELECT CASE WHEN hb.is_ocop=1 THEN \"Tham gia OCOP\" ELSE CONVERT(UNHEX('4B68C3B46E67204F434F50') USING utf8mb4) END AS label, COUNT(*) AS value FROM household_business hb LEFT JOIN households h ON h.id = hb.household_id AND ".$this->tenantWhere('h', 'households')." $where GROUP BY hb.is_ocop ORDER BY hb.is_ocop DESC", $params),
+            'ocopStars' => $this->fetchAll("SELECT CONCAT(hb.ocop_star,\" sao\") AS label, COUNT(*) AS value FROM household_business hb LEFT JOIN households h ON h.id = hb.household_id AND ".$this->tenantWhere('h', 'households')." $where AND hb.is_ocop=1 AND hb.ocop_star IS NOT NULL GROUP BY hb.ocop_star ORDER BY hb.ocop_star", $params),
+            'foodSafety' => $this->fetchAll("SELECT CASE WHEN hb.food_safety_certified=1 THEN CONVERT(UNHEX('43C3B32041545450') USING utf8mb4) ELSE CONVERT(UNHEX('4368C6B0612063C3B32041545450') USING utf8mb4) END AS label, COUNT(*) AS value FROM household_business hb LEFT JOIN households h ON h.id = hb.household_id AND ".$this->tenantWhere('h', 'households')." $where GROUP BY hb.food_safety_certified ORDER BY hb.food_safety_certified DESC", $params),
+            'socialInsurance' => $this->fetchAll("SELECT CASE WHEN hb.social_insurance=1 THEN CONVERT(UNHEX('43C3B32042485848') USING utf8mb4) ELSE CONVERT(UNHEX('4368C6B0612063C3B32042485848') USING utf8mb4) END AS label, COUNT(*) AS value FROM household_business hb LEFT JOIN households h ON h.id = hb.household_id AND ".$this->tenantWhere('h', 'households')." $where GROUP BY hb.social_insurance ORDER BY hb.social_insurance DESC", $params),
+            'workers' => $this->fetchAll("SELECT CASE WHEN hb.worker_count=0 THEN \"0\" WHEN hb.worker_count<=2 THEN \"1-2\" WHEN hb.worker_count<=5 THEN \"3-5\" WHEN hb.worker_count<=10 THEN \"6-10\" ELSE CONVERT(UNHEX('5472C3AA6E203130') USING utf8mb4) END AS label, COUNT(*) AS value FROM household_business hb LEFT JOIN households h ON h.id = hb.household_id AND ".$this->tenantWhere('h', 'households')." $where GROUP BY label ORDER BY MIN(hb.worker_count)", $params),
         ];
     }
     public function report(string $mode, array $filters = []): array
@@ -386,7 +359,7 @@ final class HouseholdBusiness extends BaseModel
 
     private function where(array $filters): array
     {
-        $where = ['hb.status <> "DELETED"', 'h.status NOT IN ("DELETED","ENDED","MERGED","TRANSFERRED_OUT","MOVED_OUT","INACTIVE")', $this->tenantWhere('hb', 'household_business'), $this->tenantWhere('h', 'households')];
+        $where = ['hb.status <> "DELETED"', $this->tenantWhere('hb', 'household_business'), '((hb.owner_type="LOCAL" AND h.id IS NOT NULL AND h.status NOT IN ("DELETED","ENDED","MERGED","TRANSFERRED_OUT","MOVED_OUT","INACTIVE")) OR hb.owner_type="EXTERNAL")'];
         $params = $this->withTenant();
         $search = trim((string) ($filters['search'] ?? $filters['q'] ?? ''));
         if ($search !== '') {
@@ -400,6 +373,9 @@ final class HouseholdBusiness extends BaseModel
                 'hb.production_sector' => 'q_production_sector',
                 'hb.business_sector' => 'q_business_sector',
                 'hb.phone' => 'q_phone',
+                'hb.owner_phone' => 'q_owner_phone',
+                'hb.external_owner_name' => 'q_external_owner_name',
+                'hb.external_owner_contact' => 'q_external_owner_contact',
                 'hb.tax_code' => 'q_tax_code',
                 'hb.economic_type' => 'q_economic_type',
                 'hb.business_scale' => 'q_business_scale',
@@ -439,6 +415,11 @@ final class HouseholdBusiness extends BaseModel
             $where[] = 'hb.status = :status';
             $params['status'] = $status;
         }
+        $ownerType = strtoupper(trim((string) ($filters['owner_type'] ?? $filters['ownerType'] ?? '')));
+        if (in_array($ownerType, ['LOCAL','EXTERNAL'], true)) {
+            $where[] = 'hb.owner_type = :owner_type';
+            $params['owner_type'] = $ownerType;
+        }
         foreach (['license' => 'business_license', 'tax' => 'tax_code'] as $filter => $column) {
             $value = trim((string) ($filters[$filter] ?? ''));
             if ($value === '1') $where[] = "hb.$column IS NOT NULL AND hb.$column <> ''";
@@ -448,8 +429,8 @@ final class HouseholdBusiness extends BaseModel
         if ($located === '1') $where[] = '((hb.gps_source = "activity" AND hb.latitude IS NOT NULL AND hb.longitude IS NOT NULL) OR (hb.gps_source <> "activity" AND h.latitude IS NOT NULL AND h.longitude IS NOT NULL))';
         if ($located === '0') $where[] = '((hb.gps_source = "activity" AND (hb.latitude IS NULL OR hb.longitude IS NULL)) OR (hb.gps_source <> "activity" AND (h.latitude IS NULL OR h.longitude IS NULL)))';
         $sortMap = [
-            'household_code' => 'h.household_code',
-            'head_citizen_name' => 'h.head_citizen_name',
+            'household_code' => 'COALESCE(h.household_code, "")',
+            'head_citizen_name' => 'COALESCE(h.head_citizen_name, hb.external_owner_name, hb.owner_name, "")',
             'business_name' => 'hb.business_name',
             'business_type' => 'hb.business_type',
             'economic_type' => 'hb.economic_type',
@@ -538,7 +519,7 @@ final class HouseholdBusiness extends BaseModel
             'longitude' => $lng !== null && $lng !== '' ? (float) $lng : null,
             'status' => (string) ($first['status'] ?? 'ACTIVE'),
             'status_label' => (string) ($first['status_label'] ?? ''),
-            'area_code' => (string) ($household['area_code'] ?? ''),
+            'area_code' => (string) ($household['area_code'] ?? $household['household_area_code'] ?? ''),
             'member_count' => (int) ($household['member_count'] ?? 0),
             'business_count' => count($activities),
             'activities' => array_values($activities),
@@ -549,9 +530,20 @@ final class HouseholdBusiness extends BaseModel
 
     private function params(array $data, int $userId): array
     {
+        $ownerType = strtoupper(trim((string) ($data['owner_type'] ?? $data['ownerType'] ?? 'LOCAL')));
+        if (!in_array($ownerType, ['LOCAL','EXTERNAL'], true)) $ownerType = 'LOCAL';
         $householdId = (int) ($data['household_id'] ?? $data['householdId'] ?? 0);
-        if ($householdId <= 0) throw new \RuntimeException('Hộ gia đình là bắt buộc');
-        if (!$this->fetchOne('SELECT h.id FROM households h WHERE h.id = :id AND h.status <> "DELETED" AND ' . $this->tenantWhere('h', 'households'), $this->withTenant(['id' => $householdId]))) throw new \RuntimeException('Không tìm thấy hộ gia đình liên kết');
+        if ($ownerType === 'LOCAL' && $householdId <= 0) throw new \RuntimeException('Hộ gia đình là bắt buộc');
+        if ($ownerType === 'LOCAL' && !$this->fetchOne('SELECT h.id FROM households h WHERE h.id = :id AND h.status <> "DELETED" AND ' . $this->tenantWhere('h', 'households'), $this->withTenant(['id' => $householdId]))) throw new \RuntimeException('Không tìm thấy hộ gia đình liên kết');
+        if ($ownerType === 'EXTERNAL') $householdId = 0;
+        $externalName = trim((string) ($data['external_owner_name'] ?? $data['externalOwnerName'] ?? $data['owner_name'] ?? $data['ownerName'] ?? ''));
+        if ($ownerType === 'EXTERNAL' && $externalName === '') throw new \RuntimeException('Ten chu the ben ngoai la bat buoc');
+        $externalContact = $this->nullable($data['owner_phone'] ?? $data['ownerPhone'] ?? $data['external_owner_contact'] ?? $data['externalOwnerContact'] ?? $data['phone'] ?? null);
+        $externalAddress = $this->nullable($data['external_owner_address'] ?? $data['externalOwnerAddress'] ?? $data['address'] ?? null);
+        $areaCode = $this->nullable($data['area_code'] ?? $data['areaCode'] ?? null);
+        if ($ownerType === 'EXTERNAL' && $externalContact === null) throw new \RuntimeException('So dien thoai chu the ben ngoai la bat buoc');
+        if ($ownerType === 'EXTERNAL' && $externalAddress === null) throw new \RuntimeException('Dia chi chu the ben ngoai la bat buoc');
+        if ($ownerType === 'EXTERNAL' && $areaCode === null) throw new \RuntimeException('Khu vuc hoat dong la bat buoc');
         $workerCount = max(0, (int) ($data['worker_count'] ?? $data['workerCount'] ?? 0));
         $isOcop = $this->boolValue($data['is_ocop'] ?? $data['isOcop'] ?? 0);
         $ocopStar = $isOcop ? (int) ($data['ocop_star'] ?? $data['ocopStar'] ?? 0) : null;
@@ -562,7 +554,12 @@ final class HouseholdBusiness extends BaseModel
         if (!$socialInsurance) $insuredWorkers = 0;
         if ($workerCount > 0 && $insuredWorkers > $workerCount) throw new \RuntimeException('Số lao động tham gia BHXH không được lớn hơn tổng số lao động');
         return [
-            'household_id' => $householdId,
+            'owner_type' => $ownerType,
+            'owner_phone' => $ownerType === 'EXTERNAL' ? $externalContact : null,
+            'household_id' => $ownerType === 'LOCAL' ? $householdId : null,
+            'external_owner_name' => $ownerType === 'EXTERNAL' ? $externalName : null,
+            'external_owner_contact' => $ownerType === 'EXTERNAL' ? $externalContact : null,
+            'external_owner_address' => $ownerType === 'EXTERNAL' ? $externalAddress : null,
             'business_type' => $this->businessType($data['business_type'] ?? $data['businessType'] ?? 'RESIDENT') ?: 'RESIDENT',
             'economic_type' => $this->catalogValue('economic_type', $data['economic_type'] ?? $data['economicType'] ?? null),
             'main_products' => json_encode($this->products($data['main_products'] ?? $data['mainProducts'] ?? []), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
@@ -589,6 +586,7 @@ final class HouseholdBusiness extends BaseModel
             'phone' => $this->nullable($data['phone'] ?? null),
             'email' => $this->nullable($data['email'] ?? null),
             'address' => $this->nullable($data['address'] ?? null),
+            'area_code' => $areaCode,
             'latitude' => $this->gpsSource($data) === 'activity' ? $this->coordinateOrNull($data['latitude'] ?? null, -90, 90) : null,
             'longitude' => $this->gpsSource($data) === 'activity' ? $this->coordinateOrNull($data['longitude'] ?? null, -180, 180) : null,
             'gps_source' => $this->gpsSource($data),
@@ -623,10 +621,10 @@ final class HouseholdBusiness extends BaseModel
     {
         return [
             'household_business' => [
-                'id','village_id','household_id','business_type','economic_type','main_products','business_scale','is_ocop','ocop_product','ocop_star',
+                'id','village_id','owner_type','owner_phone','household_id','external_owner_name','external_owner_contact','external_owner_address','business_type','economic_type','main_products','business_scale','is_ocop','ocop_product','ocop_star',
                 'food_safety_certified','food_safety_certificate_no','food_safety_expired_date','social_insurance','insured_workers',
                 'business_name','owner_name','production_sector','business_sector','business_license','license_date','license_place','tax_code','start_date',
-                'worker_count','annual_revenue','phone','email','address','latitude','longitude','gps_source','status','note',
+                'worker_count','annual_revenue','phone','email','address','area_code','latitude','longitude','gps_source','status','note',
                 'created_at','updated_at','created_by','updated_by','deleted_at','deleted_by',
             ],
             'household_business_catalogs' => ['id','catalog_type','value','label','sort_order','status','created_at','updated_at'],
@@ -637,7 +635,7 @@ final class HouseholdBusiness extends BaseModel
     private function requiredIndexes(): array
     {
         return [
-            'household_business' => ['PRIMARY','idx_household_business_household','idx_household_business_type','idx_household_business_status','idx_household_business_sector','idx_household_business_license','idx_household_business_tax','idx_household_business_location','idx_household_business_village'],
+            'household_business' => ['PRIMARY','idx_household_business_owner_type','idx_household_business_household','idx_household_business_type','idx_household_business_status','idx_household_business_sector','idx_household_business_license','idx_household_business_tax','idx_household_business_area','idx_household_business_location','idx_household_business_village'],
             'household_business_catalogs' => ['PRIMARY','uq_hb_catalog','idx_hb_catalog_type'],
             'household_business_files' => ['PRIMARY','idx_hb_files_business','idx_hb_files_category'],
         ];
@@ -648,7 +646,12 @@ final class HouseholdBusiness extends BaseModel
         $contracts = [
             'household_business' => [
                 'village_id' => ['bigint unsigned', 'NO', null],
-                'household_id' => ['bigint unsigned', 'NO', null],
+                'owner_type' => ["enum('LOCAL','EXTERNAL')", 'NO', 'LOCAL'],
+                'owner_phone' => ['varchar(120)', 'YES', null],
+                'household_id' => ['bigint unsigned', 'YES', null],
+                'external_owner_name' => ['varchar(180)', 'YES', null],
+                'external_owner_contact' => ['varchar(120)', 'YES', null],
+                'external_owner_address' => ['varchar(255)', 'YES', null],
                 'business_type' => ["enum('RESIDENT','PRODUCTION','BUSINESS','BOTH')", 'NO', 'RESIDENT'],
                 'economic_type' => ['varchar(120)', 'YES', null],
                 'main_products' => ['text', 'YES', null],
@@ -660,6 +663,7 @@ final class HouseholdBusiness extends BaseModel
                 'insured_workers' => ['int unsigned', 'NO', '0'],
                 'worker_count' => ['int unsigned', 'NO', '0'],
                 'annual_revenue' => ['decimal(18,2)', 'YES', null],
+                'area_code' => ['varchar(80)', 'YES', null],
                 'latitude' => ['decimal(10,8)', 'YES', null],
                 'longitude' => ['decimal(11,8)', 'YES', null],
                 'gps_source' => ["enum('household','activity')", 'NO', 'household'],
@@ -735,15 +739,17 @@ final class HouseholdBusiness extends BaseModel
     {
         [$where, $params] = $this->where($filters);
         $rows = $this->fetchAll(
-            'SELECT h.household_code, h.head_citizen_name, COALESCE(NULLIF(h.address,""),"") AS address,
+            'SELECT COALESCE(h.household_code,"") AS household_code,
+                    COALESCE(NULLIF(h.head_citizen_name,""), NULLIF(hb.external_owner_name,""), NULLIF(hb.owner_name,""), "") AS head_citizen_name,
+                    COALESCE(NULLIF(hb.address,""), NULLIF(hb.external_owner_address,""), NULLIF(h.address,""), "") AS address,
                     COUNT(hb.id) AS activity_count,
                     COALESCE(SUM(hb.worker_count),0) AS worker_count,
                     GROUP_CONCAT(CONCAT(COALESCE(NULLIF(hb.business_name,""),CONVERT(UNHEX("4368C6B06120C491E1BAB7742074C3AA6E") USING utf8mb4)), " - ", COALESCE(NULLIF(hb.economic_type,""), NULLIF(hb.production_sector,""), NULLIF(hb.business_sector,""), CONVERT(UNHEX("4368C6B0612063E1BAAD70206E68E1BAAD74") USING utf8mb4))) ORDER BY hb.id SEPARATOR "; ") AS activities
              FROM household_business hb
-             INNER JOIN households h ON h.id = hb.household_id
+             LEFT JOIN households h ON h.id = hb.household_id AND ' . $this->tenantWhere('h', 'households') . '
              ' . $where . '
-             GROUP BY h.id, h.household_code, h.head_citizen_name, h.address
-             ORDER BY h.household_code ASC
+             GROUP BY COALESCE(h.id, hb.id), h.household_code, h.head_citizen_name, hb.external_owner_name, hb.owner_name, h.address, hb.address, hb.external_owner_address
+             ORDER BY COALESCE(h.household_code, hb.external_owner_name, hb.business_name, hb.id) ASC
              LIMIT 100',
             $params
         );
@@ -784,9 +790,15 @@ final class HouseholdBusiness extends BaseModel
         }
         return [
             'id' => isset($row['id']) ? (int) $row['id'] : null,
-            'household_id' => (int) ($row['household_id'] ?? $row['household_id_real'] ?? 0),
+            'owner_type' => (string) ($row['owner_type'] ?? 'LOCAL'),
+            'is_external_owner' => (string) ($row['owner_type'] ?? 'LOCAL') === 'EXTERNAL',
+            'owner_phone' => (string) ($row['owner_phone'] ?? $row['external_owner_contact'] ?? ''),
+            'household_id' => ($row['household_id'] ?? $row['household_id_real'] ?? null) !== null ? (int) ($row['household_id'] ?? $row['household_id_real']) : null,
             'household_code' => (string) ($row['household_code'] ?? ''),
             'head_citizen_name' => (string) ($row['head_citizen_name'] ?? ''),
+            'external_owner_name' => (string) ($row['external_owner_name'] ?? ''),
+            'external_owner_contact' => (string) ($row['external_owner_contact'] ?? $row['owner_phone'] ?? ''),
+            'external_owner_address' => (string) ($row['external_owner_address'] ?? ''),
             'business_type' => $type,
             'business_type_label' => self::TYPE_LABELS[$type] ?? $type,
             'economic_type' => (string) ($row['economic_type'] ?? ''),
@@ -801,7 +813,7 @@ final class HouseholdBusiness extends BaseModel
             'social_insurance' => (int) ($row['social_insurance'] ?? 0) === 1,
             'insured_workers' => (int) ($row['insured_workers'] ?? 0),
             'business_name' => (string) ($row['business_name'] ?? ''),
-            'owner_name' => (string) ($row['owner_name'] ?? $row['head_citizen_name'] ?? ''),
+            'owner_name' => (string) ($row['owner_name'] ?? $row['external_owner_name'] ?? $row['head_citizen_name'] ?? ''),
             'production_sector' => (string) ($row['production_sector'] ?? ''),
             'business_sector' => (string) ($row['business_sector'] ?? ''),
             'sector_label' => $sector,
@@ -812,9 +824,9 @@ final class HouseholdBusiness extends BaseModel
             'start_date' => $row['start_date'] ?? null,
             'worker_count' => (int) ($row['worker_count'] ?? 0),
             'annual_revenue' => $row['annual_revenue'] ?? null,
-            'phone' => (string) ($row['phone'] ?? $row['household_phone'] ?? ''),
+            'phone' => (string) ($row['phone'] ?? $row['owner_phone'] ?? $row['external_owner_contact'] ?? $row['household_phone'] ?? ''),
             'email' => (string) ($row['email'] ?? ''),
-            'address' => (string) ($row['address'] ?? $row['household_address'] ?? ''),
+            'address' => (string) ($row['address'] ?? $row['external_owner_address'] ?? $row['household_address'] ?? ''),
             'gps_source' => $gpsSource,
             'gps_source_label' => $gpsSource === 'activity' ? 'GPS riêng' : 'GPS hộ gia đình',
             'activity_latitude' => $activityLat !== null && $activityLat !== '' ? (float) $activityLat : null,
@@ -826,7 +838,7 @@ final class HouseholdBusiness extends BaseModel
             'status' => (string) ($row['status'] ?? 'ACTIVE'),
             'status_label' => $this->statusLabel($row['status'] ?? 'ACTIVE'),
             'note' => (string) ($row['note'] ?? ''),
-            'area_code' => (string) ($row['area_code'] ?? ''),
+            'area_code' => (string) ($row['area_code'] ?? $row['household_area_code'] ?? ''),
             'member_count' => (int) ($row['member_count'] ?? 0),
             'created_at' => $row['created_at'] ?? null,
             'updated_at' => $row['updated_at'] ?? null,
@@ -837,15 +849,15 @@ final class HouseholdBusiness extends BaseModel
     {
         $this->ensureSchema();
         $params = $this->withTenant(['id' => $businessId]);
-        $where = 'hbf.household_business_id=:id AND hbf.status="ACTIVE" AND ' . $this->tenantWhere('hb', 'household_business') . ' AND ' . $this->tenantWhere('h', 'households');
+        $where = 'hbf.household_business_id=:id AND hbf.status="ACTIVE" AND hb.status <> "DELETED" AND ' . $this->tenantWhere('hb', 'household_business') . ' AND ((hb.owner_type="LOCAL" AND h.id IS NOT NULL AND h.status <> "DELETED") OR hb.owner_type="EXTERNAL")';
         if ($kind !== '') { $where .= ' AND hbf.file_kind=:kind'; $params['kind'] = strtoupper($kind); }
-        return array_map(fn($r) => $this->normalizeFile($r), $this->fetchAll("SELECT hbf.*, u.display_name AS uploaded_by_name, u.email AS uploaded_by_email FROM household_business_files hbf INNER JOIN household_business hb ON hb.id=hbf.household_business_id INNER JOIN households h ON h.id=hb.household_id LEFT JOIN users u ON u.id=hbf.created_by WHERE $where ORDER BY hbf.created_at DESC, hbf.id DESC", $params));
+        return array_map(fn($r) => $this->normalizeFile($r), $this->fetchAll("SELECT hbf.*, u.display_name AS uploaded_by_name, u.email AS uploaded_by_email FROM household_business_files hbf INNER JOIN household_business hb ON hb.id=hbf.household_business_id LEFT JOIN households h ON h.id=hb.household_id AND " . $this->tenantWhere('h', 'households') . " LEFT JOIN users u ON u.id=hbf.created_by WHERE $where ORDER BY hbf.created_at DESC, hbf.id DESC", $params));
     }
 
     public function file(int $fileId): ?array
     {
         $this->ensureSchema();
-        $row = $this->fetchOne('SELECT hbf.*, hb.household_id FROM household_business_files hbf INNER JOIN household_business hb ON hb.id=hbf.household_business_id INNER JOIN households h ON h.id=hb.household_id WHERE hbf.id=:id AND hbf.status="ACTIVE" AND hb.status <> "DELETED" AND ' . $this->tenantWhere('hb', 'household_business') . ' AND ' . $this->tenantWhere('h', 'households'), $this->withTenant(['id' => $fileId]));
+        $row = $this->fetchOne('SELECT hbf.*, hb.household_id FROM household_business_files hbf INNER JOIN household_business hb ON hb.id=hbf.household_business_id LEFT JOIN households h ON h.id=hb.household_id AND ' . $this->tenantWhere('h', 'households') . ' WHERE hbf.id=:id AND hbf.status="ACTIVE" AND hb.status <> "DELETED" AND ' . $this->tenantWhere('hb', 'household_business') . ' AND ((hb.owner_type="LOCAL" AND h.id IS NOT NULL AND h.status <> "DELETED") OR hb.owner_type="EXTERNAL")', $this->withTenant(['id' => $fileId]));
         return $row ? $this->normalizeFile($row) : null;
     }
 

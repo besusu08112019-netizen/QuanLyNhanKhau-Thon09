@@ -3,8 +3,12 @@
 namespace App\Controllers;
 
 use App\Core\BaseController;
+use App\Core\Database;
+use App\Core\Response;
 use App\Models\Citizen;
 use App\Models\ProfileSummary;
+use App\Models\TemporaryResidenceConflictException;
+use App\Models\TemporaryResidenceHousehold;
 use App\Services\PopulationMovementService;
 
 final class PersonController extends BaseController
@@ -12,6 +16,7 @@ final class PersonController extends BaseController
     private Citizen $citizens;
     private ProfileSummary $summary;
     private PopulationMovementService $movementService;
+    private TemporaryResidenceHousehold $temporaryHouseholds;
 
     private const FLAG_FILTERS = [
         'party_member' => ['partyMember'],
@@ -49,6 +54,7 @@ final class PersonController extends BaseController
         $this->citizens = new Citizen();
         $this->summary = new ProfileSummary();
         $this->movementService = new PopulationMovementService();
+        $this->temporaryHouseholds = new TemporaryResidenceHousehold();
     }
 
     public function index(): void
@@ -62,7 +68,81 @@ final class PersonController extends BaseController
         $this->requirePermission('citizen', 'read');
         $filters = $this->personFilters();
         $filters['residencyStatus'] = 'TEMPORARY';
+        if (empty($filters['temporaryResidenceStatus'])) {
+            $filters['temporaryResidenceStatus'] = 'ACTIVE';
+        }
         $this->ok($this->citizens->paginate($filters));
+    }
+
+    public function temporaryResidenceHouseholds(): void
+    {
+        $this->requirePermission('citizen', 'read');
+        $q = trim((string) ($_GET['q'] ?? ''));
+        if ($q !== '') {
+            $this->ok(['items' => $this->temporaryHouseholds->searchHouseholds($q)]);
+        }
+        $this->ok($this->temporaryHouseholds->grouped($_GET));
+    }
+
+    public function temporaryResidenceHousehold(string $id): void
+    {
+        $this->requirePermission('citizen', 'read');
+        $row = $this->temporaryHouseholds->household((int) $id);
+        $row ? $this->ok($row) : $this->fail('Không tìm thấy hộ gia đình', 404);
+    }
+
+    public function registerTemporaryResidenceHousehold(): void
+    {
+        $user = $this->requirePermission('citizen', 'update');
+        $input = (array) $this->input();
+        try {
+            $changes = $this->temporaryHouseholds->register(
+                (int) ($input['household_id'] ?? 0),
+                (array) ($input['citizen_ids'] ?? []),
+                $this->nullableDate($input['start_date'] ?? null),
+                $this->nullableDate($input['end_date'] ?? null),
+                (array) ($input['expected'] ?? []),
+                array_map('intval', (array) ($input['overwrite_citizen_ids'] ?? [])),
+                (int) $user['id']
+            );
+        } catch (TemporaryResidenceConflictException $error) {
+            Response::json(['ok' => false, 'success' => false, 'message' => $error->getMessage(), 'conflicts' => $error->conflicts], 409);
+        } catch (\RuntimeException $error) {
+            $this->fail($error->getMessage(), 422);
+        }
+        $this->audit($user, 'citizen', 'TEMPORARY_HOUSEHOLD_REGISTER', 'Đăng ký tạm trú cả hộ', (int) ($input['household_id'] ?? 0), [
+            'household_id' => (int) ($input['household_id'] ?? 0), 'citizen_ids' => array_map('intval', (array) ($input['citizen_ids'] ?? [])),
+            'overwrite_citizen_ids' => array_map('intval', (array) ($input['overwrite_citizen_ids'] ?? [])), 'changes' => $changes, 'count' => count($changes),
+        ]);
+        $this->ok(['changes' => $changes, 'count' => count($changes)]);
+    }
+
+    public function extendTemporaryResidenceHousehold(): void
+    {
+        $user = $this->requirePermission('citizen', 'update');
+        $input = (array) $this->input();
+        try {
+            $changes = $this->temporaryHouseholds->extend(
+                (int) ($input['household_id'] ?? 0), (array) ($input['citizen_ids'] ?? []),
+                (string) ($input['end_date'] ?? ''), (array) ($input['expected'] ?? []),
+                array_map('intval', (array) ($input['assign_null_end_citizen_ids'] ?? [])), (int) $user['id']
+            );
+        } catch (TemporaryResidenceConflictException $error) {
+            Response::json(['ok' => false, 'success' => false, 'message' => $error->getMessage(), 'conflicts' => $error->conflicts], 409);
+        } catch (\RuntimeException $error) {
+            $this->fail($error->getMessage(), 422);
+        }
+        $this->audit($user, 'citizen', 'TEMPORARY_HOUSEHOLD_EXTEND', 'Gia hạn tạm trú cả hộ', (int) ($input['household_id'] ?? 0), [
+            'household_id' => (int) ($input['household_id'] ?? 0), 'citizen_ids' => array_map('intval', (array) ($input['citizen_ids'] ?? [])),
+            'changes' => $changes, 'count' => count($changes),
+        ]);
+        $this->ok(['changes' => $changes, 'count' => count($changes)]);
+    }
+
+    private function nullableDate(mixed $value): ?string
+    {
+        $value = trim((string) ($value ?? ''));
+        return $value === '' ? null : $value;
     }
 
     public function temporaryAbsence(): void
@@ -98,13 +178,24 @@ final class PersonController extends BaseController
     public function update(string $id): void
     {
         $user = $this->requirePermission('citizen', 'update');
-        $before = $this->citizens->find((int) $id);
-        if (!$before) $this->fail('Không tìm thấy nhân khẩu', 404);
         $input = $this->input();
-        $row = $this->citizens->update((int) $id, $input, (int) $user['id']);
-        $this->movementService->afterCitizenUpdated($before, $row, $input, (int) $user['id']);
-        $row = $this->citizens->find((int) $id) ?: $row;
-        $this->audit($user, 'citizen', 'update', 'Cập nhật nhân khẩu', $id, ['before' => $before, 'after' => $row]);
+        $db = Database::pdo();
+        $db->beginTransaction();
+        try {
+            $before = $this->citizens->findForUpdate((int) $id);
+            if (!$before) {
+                $db->rollBack();
+                $this->fail('Không tìm thấy nhân khẩu', 404);
+            }
+            $row = $this->citizens->update((int) $id, $input, (int) $user['id']);
+            $this->movementService->afterCitizenUpdated($before, $row, $input, (int) $user['id']);
+            $row = $this->citizens->find((int) $id) ?: $row;
+            $this->audit($user, 'citizen', 'update', 'Cập nhật nhân khẩu', $id, ['before' => $before, 'after' => $row]);
+            $db->commit();
+        } catch (\Throwable $e) {
+            if ($db->inTransaction()) $db->rollBack();
+            throw $e;
+        }
         $this->ok($row);
     }
 
@@ -147,12 +238,24 @@ final class PersonController extends BaseController
             'lifeStatus' => $this->query('lifeStatus', $this->query('life_status', $this->query('status', ''))),
             'presenceStatus' => $this->query('presenceStatus', $this->query('presence_status', '')),
             'residencyStatus' => $this->query('residencyStatus', $this->query('residency_status', '')),
+            'temporaryResidenceStatus' => $this->query('temporaryResidenceStatus', $this->query('temporary_residence_status', '')),
+            'temporaryResidenceEndFrom' => $this->query('temporaryResidenceEndFrom', $this->query('temporary_residence_end_from', '')),
+            'temporaryResidenceEndTo' => $this->query('temporaryResidenceEndTo', $this->query('temporary_residence_end_to', '')),
             'householdId' => $this->query('householdId', $this->query('householdCode', '')),
             'household_type' => $this->queryAny('household_type', ['householdType', 'category']),
             'gender' => $this->query('gender', ''),
+            'healthInsuranceActual' => $this->query('healthInsuranceActual', $this->query('health_insurance_actual', '')),
+            'healthInsuranceCategory' => $this->query('healthInsuranceCategory', $this->query('health_insurance_category', '')),
+            'area_code' => $this->queryAny('area_code', ['areaCode']),
             'ageFrom' => $this->query('ageFrom', $this->query('age_from', '')),
             'ageTo' => $this->query('ageTo', $this->query('age_to', '')),
+            'birthYearFrom' => $this->validatedBirthYear('birthYearFrom', ['birth_year_from']),
+            'birthYearTo' => $this->validatedBirthYear('birthYearTo', ['birth_year_to']),
             'policyAlert' => $this->query('policyAlert', $this->query('policy_alert', '')),
+            'policyReviewAlert' => $this->query('policyReviewAlert', $this->query('policy_review_alert', '')),
+            'policyReviewResult' => $this->query('policyReviewResult', $this->query('policy_review_result', '')),
+            'healthInsuranceExpiry' => $this->query('healthInsuranceExpiry', $this->query('health_insurance_expiry', $this->query('bhytExpiry', $this->query('bhyt_expiry', '')))),
+            'socialAssistanceReceiving' => $this->query('socialAssistanceReceiving', $this->query('social_assistance_receiving', '')),
             'ethnicity' => $this->query('ethnicity', ''),
             'religion' => $this->query('religion', ''),
             'occupation' => $this->query('occupation', ''),
@@ -168,7 +271,22 @@ final class PersonController extends BaseController
             $filters[$field] = $this->queryAny($field, $aliases);
         }
 
+        $from = $filters['birthYearFrom'] === '' ? null : (int) $filters['birthYearFrom'];
+        $to = $filters['birthYearTo'] === '' ? null : (int) $filters['birthYearTo'];
+        if ($from !== null && $to !== null && $from > $to) $this->fail('Năm sinh từ không được lớn hơn năm sinh đến.', 422);
+
         return $filters;
+    }
+
+    private function validatedBirthYear(string $primary, array $aliases): string
+    {
+        $value = $this->queryAny($primary, $aliases);
+        if ($value === '') return '';
+        if (!preg_match('/^\d{4}$/', $value)) $this->fail('Năm sinh không hợp lệ.', 422);
+        $year = (int) $value;
+        $currentYear = (int) date('Y');
+        if ($year < 1900 || $year > $currentYear) $this->fail('Năm sinh không hợp lệ.', 422);
+        return (string) $year;
     }
 
     private function queryAny(string $primary, array $aliases): string
@@ -182,3 +300,4 @@ final class PersonController extends BaseController
         return '';
     }
 }
+
