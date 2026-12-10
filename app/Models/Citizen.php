@@ -304,7 +304,13 @@ final class Citizen extends BaseModel
         if ($meritoriousFilter !== null && $meritoriousFilter !== '') {
             $where[] = $this->meritoriousPolicyCondition('c', $this->boolValue($meritoriousFilter) === 1);
         }
-        foreach ($this->activeExtendedColumns() as $column) {
+        $extendedColumns = $this->activeExtendedColumns();
+        foreach (['wounded_soldier', 'sick_soldier'] as $column) {
+            if (!in_array($column, $extendedColumns, true) && $this->boolValue($filters[$column] ?? $filters[$this->camel($column)] ?? null) === 1) {
+                $where[] = '0=1';
+            }
+        }
+        foreach ($extendedColumns as $column) {
             $value = $filters[$column] ?? $filters[$this->camel($column)] ?? null;
             if ($value !== null && $value !== '') {
                 if ($column === 'pupil') {
