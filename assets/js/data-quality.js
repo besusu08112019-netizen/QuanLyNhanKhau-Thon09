@@ -351,7 +351,7 @@
     const code = group.household_code || group.householdCode || 'Chưa có mã hộ';
     const head = group.head_citizen_name || group.headName || 'Chưa xác định';
     const age = relationshipReviewAge(group.head_age);
-    const birthLabel = relationshipReviewBirthDate(group.head_date_of_birth);
+    const birthLabel = formatBirthDate(group.head_date_of_birth);
     return '<article class="relationship-review-household border rounded-3 p-3 mb-3" data-relationship-review-household="' + householdId + '">' +
       '<header class="d-flex flex-wrap align-items-start justify-content-between gap-2 mb-3"><div><strong class="d-block">Mã hộ: ' + esc(code) + '</strong>' +
       '<span class="d-block">Chủ hộ: ' + esc(head) + ' · ' + esc(age) + ' · Ngày sinh: ' + esc(birthLabel) + ' · Khu vực: ' + esc(group.area_code || 'Chưa cập nhật') + '</span></div>' +
@@ -366,7 +366,7 @@
     return '<span class="badge bg-secondary">Cần rà soát</span>';
   }
 
-  function relationshipReviewBirthDate(value) {
+  function formatBirthDate(value) {
     const parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value || '');
     return parts && Number(parts[1]) && Number(parts[2]) && Number(parts[3])
       ? parts[3] + '/' + parts[2] + '/' + parts[1] : 'Chưa có thông tin';
@@ -378,7 +378,7 @@
 
   function relationshipReviewRow(citizen, options, householdArea) {
     const optionHtml = options.map(option => '<option value="' + esc(option) + '">' + esc(option) + '</option>').join('');
-    const birthDate = relationshipReviewBirthDate(citizen.date_of_birth || citizen.dateOfBirth);
+    const birthDate = formatBirthDate(citizen.date_of_birth || citizen.dateOfBirth);
     const details = [
       citizen.citizenCode || citizen.citizen_code,
       citizen.gender,
@@ -422,7 +422,8 @@
 
   function detailRow(row) {
     const title = row.title || row.full_name || row.head_citizen_name || row.household_code || ('#' + row.entity_id);
-    const info = [row.identity_number, row.phone, row.relationship, row.date_of_birth, row.message, row.duplicate_value].filter(Boolean).join(' · ');
+    const birthDate = Object.hasOwn(row, 'date_of_birth') ? 'Ngày sinh: ' + formatBirthDate(row.date_of_birth) : '';
+    const info = [row.identity_number, row.phone, row.relationship, birthDate, row.message, row.duplicate_value].filter(Boolean).join(' · ');
     const action = row.entity_type === 'household' ? 'dataQuality.openHousehold' : 'dataQuality.openCitizen';
     return '<tr>' +
       '<td><strong>' + esc(title) + '</strong><small class="d-block text-muted">' + esc(row.entity_type || '') + '</small></td>' +
