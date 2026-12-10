@@ -320,7 +320,7 @@
           </div>
         </div>
         <div class="content-card module-list-card">
-          <div class="module-list-head"><div><h3>Danh sách hộ gia đình</h3><span id="householdTotalCount">Tổng số: 0 hộ</span></div><div class="d-flex gap-2 align-items-center flex-wrap"><button id="householdAddBtn" class="btn btn-success d-none" type="button" data-platform-action="households.create"><i class="fa-solid fa-plus"></i> Thêm hộ</button><button id="householdBulkDeleteBtn" class="btn btn-outline-danger btn-sm d-none"><i class="fa-solid fa-trash"></i> Xóa đã chọn</button></div></div>
+          <div class="module-list-head"><div><h3>Danh sách hộ gia đình</h3><div aria-live="polite"><span id="householdTotalCount">Tổng số: 0 hộ</span><span id="householdCategoryCounts"></span></div></div><div class="d-flex gap-2 align-items-center flex-wrap"><button id="householdAddBtn" class="btn btn-success d-none" type="button" data-platform-action="households.create"><i class="fa-solid fa-plus"></i> Thêm hộ</button><button id="householdBulkDeleteBtn" class="btn btn-outline-danger btn-sm d-none"><i class="fa-solid fa-trash"></i> Xóa đã chọn</button></div></div>
           <div class="table-responsive"><table class="table module-table align-middle mb-0"><thead><tr><th><input type="checkbox" id="householdCheckAll"></th><th>Mã hộ</th><th>Chủ hộ</th><th>Địa chỉ</th><th>Ở nhà</th><th>Đi vắng</th><th>Tình trạng sinh sống</th><th>Diện hộ</th><th class="text-end">Thao tác</th></tr></thead><tbody id="householdRows"></tbody></table></div>
           <div id="householdPager" class="pager module-pager"></div>
         </div>
@@ -879,7 +879,7 @@
   <script charset="utf-8" src="/assets/js/i18n.min.js"></script>
   <script charset="utf-8" src="/assets/js/print-framework.min.js"></script>
   <script charset="utf-8" src="/assets/js/app-platform.min.js?v=vn-date-20260914-1"></script>
-  <script charset="utf-8" src="/assets/js/app.utf8.min.js?v=osm-policy-20261027-1"></script>
+  <script charset="utf-8" src="/assets/js/app.utf8.min.js?v=household-category-summary-1"></script>
   <script charset="utf-8" src="/assets/js/csrf.min.js"></script>
   <script charset="utf-8" src="/assets/js/session.min.js"></script>
   <script charset="utf-8" src="/assets/js/admin.utf8.min.js?v=person-table-action-menu-overlap-20260915-1"></script>

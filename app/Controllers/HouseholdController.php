@@ -34,6 +34,7 @@ final class HouseholdController extends BaseController
             'status' => $this->query('status', ''),
             'residenceStatus' => $this->query('residenceStatus', $this->query('residence_status', $this->query('householdResidenceStatus', ''))),
             'includeHistorical' => $this->query('includeHistorical', $this->query('include_historical', '')),
+            'includeCategoryCounts' => $this->query('includeCategoryCounts', ''),
             'household_type' => $category,
             'householdCategory' => $category,
             'category' => $category,

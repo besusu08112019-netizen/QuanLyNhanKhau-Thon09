@@ -43,7 +43,16 @@ final class Household extends BaseModel
     {
         [$page, $pageSize, $offset] = $this->page((int) ($filters['page'] ?? 1), (int) ($filters['pageSize'] ?? 20));
         [$sqlWhere, $params] = $this->where($filters);
-        $total = (int) $this->fetchOne("SELECT COUNT(*) AS total FROM households h LEFT JOIN v_household_member_counts v ON v.household_id = h.id $sqlWhere", $params)['total'];
+        $includeCategoryCounts = $this->bool($filters['includeCategoryCounts'] ?? 0);
+        $countsSelect = $includeCategoryCounts ? ', ' . $this->categoryService()->countsSelect('h') : '';
+        $counts = $this->fetchOne("SELECT COUNT(*) AS total $countsSelect FROM households h LEFT JOIN v_household_member_counts v ON v.household_id = h.id $sqlWhere", $params) ?? [];
+        $total = (int) ($counts['total'] ?? 0);
+        $extra = $includeCategoryCounts ? ['categoryCounts' => [
+            'poor' => (int) ($counts['poor_households'] ?? 0),
+            'near_poor' => (int) ($counts['near_poor_households'] ?? 0),
+            'medium' => (int) ($counts['medium_households'] ?? 0),
+            'policy' => (int) ($counts['policy_households'] ?? 0),
+        ]] : [];
         $order = $this->listOrder($filters, ['household_code' => 'h.household_code', 'head_citizen_name' => 'h.head_citizen_name', 'area_code' => 'h.area_code', 'status' => 'h.status'], 'household_code', 'ASC', ['h.id ASC']);
         $meritoriousHouseholdExpr = $this->meritoriousHouseholdExists('h');
         $disabledHouseholdExpr = $this->disabledHouseholdExists('h');
@@ -52,7 +61,7 @@ final class Household extends BaseModel
         $currentHeadNameExpr = $this->currentHeadValueExpression('h', 'full_name');
         $categoryExpressions = $this->categoryService()->selectExpressions('h');
         $items = $this->fetchAll("SELECT h.id, h.household_code, h.head_citizen_id, h.head_citizen_name, h.address, h.phone, h.area_code, h.residence_status, h.residence_status_mode, h.current_residence_place, h.residence_started_at, h.residence_expected_return_at, h.residence_note, h.member_residence_json, $meritoriousHouseholdExpr AS meritorious_policy, $disabledHouseholdExpr AS disabled_policy, $currentHeadExpr AS head_is_current, $currentHeadIdExpr AS current_head_citizen_id, $currentHeadNameExpr AS current_head_citizen_name, h.poor_household, h.near_poor_household, h.note, h.status, {$categoryExpressions}, COALESCE(v.total_members,0) AS member_count_real, COALESCE(v.at_home_count,0) AS at_home_count, COALESCE(v.away_count,0) AS away_count FROM households h LEFT JOIN v_household_member_counts v ON v.household_id = h.id $sqlWhere $order LIMIT $pageSize OFFSET $offset", $params);
-        return $this->paginated(array_map(fn($row) => $this->withPhoto($this->withResidence($this->withCategory($row))), $items), $page, $pageSize, $total);
+        return $this->paginated(array_map(fn($row) => $this->withPhoto($this->withResidence($this->withCategory($row))), $items), $page, $pageSize, $total, $extra);
     }
 
     public function find(int $id): ?array
