@@ -5,6 +5,7 @@ const API = '/api/party-members';
 const state = { page: 1, pageSize: 20, search: '', branch_name: '', member_type: '', party_status: '', party_position: '', gender: '', age_from: '', age_to: '', sort: 'full_name', direction: 'ASC', catalogs: null, suggestions: [] };
 const labels = { total: 'Tổng số', records: 'hồ sơ', loading: 'Đang tải...', noData: 'Chưa có hồ sơ Đảng viên', permission: 'Tài khoản hiện tại không có quyền thực hiện thao tác này' };
 let platformRegistered = false;
+let listRequest = 0;
 registerPlatform();
 document.addEventListener('DOMContentLoaded', init);
 document.addEventListener('tenant:screen-change', e => { if (e.detail?.screen === 'partyMembers') load(); });
@@ -89,16 +90,18 @@ input.classList.add('party-date-input');
 });
 }
 async function load() {
+const requestId = ++listRequest;
 if (!can('read')) return;
 await ensureCatalogs();
 collectFilters();
 try {
 const data = await request(API + '?' + params().toString(), { cacheTtl: 3000 });
+if (requestId !== listRequest) return;
 renderRows(data);
 renderPager(data);
 renderDashboard();
 } catch (e) {
-toast(e.message, 'danger');
+if (requestId === listRequest) toast(e.message, 'danger');
 }
 }
 async function ensureCatalogs() {
@@ -139,6 +142,13 @@ const host = $('#partyMemberRows');
 if (!host) return;
 const items = data.items || [];
 $('#partyMemberTotalCount') && ($('#partyMemberTotalCount').textContent = labels.total + ': ' + num(data.total || 0) + ' ' + labels.records);
+const typeSummary = $('#partyMemberTypeCounts');
+if (typeSummary) {
+const counts = data.memberTypeCounts;
+typeSummary.textContent = counts
+? ' · Đảng viên chính thức: ' + num(counts.official) + ' · Đảng viên dự bị: ' + num(counts.probationary)
+: '';
+}
 host.innerHTML = items.length ? items.map(rowHtml).join('') : '<tr><td colspan="9" class="text-center text-muted py-4">' + labels.noData + '</td></tr>';
 if (typeof window.TenantAppSyncResponsiveTableLabels === 'function') window.TenantAppSyncResponsiveTableLabels($('#partyMembersScreen') || document);
 }

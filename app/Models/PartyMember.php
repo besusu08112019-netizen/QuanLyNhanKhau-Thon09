@@ -7,6 +7,9 @@ use App\Policies\AgePolicy;
 
 final class PartyMember extends BaseModel
 {
+    private const MEMBER_TYPE_COUNTS_SQL = "COALESCE(SUM(pm.member_type='OFFICIAL'),0) AS official,
+        COALESCE(SUM(pm.member_type='PROBATIONARY'),0) AS probationary";
+
     private static array $schemaReady = [];
 
     public const MEMBER_TYPES = [
@@ -192,9 +195,15 @@ final class PartyMember extends BaseModel
         $this->ensureSchema();
         [$page, $pageSize, $offset] = $this->page((int) ($filters['page'] ?? 1), (int) ($filters['pageSize'] ?? 20));
         [$where, $params, $order] = $this->where($filters);
-        $total = (int) (($this->fetchOne('SELECT COUNT(*) AS total ' . $this->memberFrom() . " $where", $params) ?: [])['total'] ?? 0);
+        $counts = $this->fetchOne('SELECT COUNT(*) AS total, ' . self::MEMBER_TYPE_COUNTS_SQL . ' ' . $this->memberFrom() . " $where", $params) ?? [];
+        $total = (int) ($counts['total'] ?? 0);
         $rows = $this->fetchAll($this->selectSql() . " $where $order LIMIT $pageSize OFFSET $offset", $params);
-        return $this->paginated(array_map(fn($row) => $this->normalize($row), $rows), $page, $pageSize, $total);
+        return $this->paginated(array_map(fn($row) => $this->normalize($row), $rows), $page, $pageSize, $total, [
+            'memberTypeCounts' => [
+                'official' => (int) ($counts['official'] ?? 0),
+                'probationary' => (int) ($counts['probationary'] ?? 0),
+            ],
+        ]);
     }
 
     public function find(int $id, bool $includeDeleted = false): ?array
@@ -287,9 +296,7 @@ final class PartyMember extends BaseModel
         [$where, $params] = $this->where($filters, false, true);
         $partyYearsExpr = AgePolicy::yearsSinceSql('COALESCE(pm.official_party_date, pm.joined_party_date)');
         $row = $this->fetchOne(
-            "SELECT COUNT(*) AS total,
-                COALESCE(SUM(CASE WHEN pm.member_type='OFFICIAL' THEN 1 ELSE 0 END),0) AS official,
-                COALESCE(SUM(CASE WHEN pm.member_type='PROBATIONARY' THEN 1 ELSE 0 END),0) AS probationary,
+            'SELECT COUNT(*) AS total, ' . self::MEMBER_TYPE_COUNTS_SQL . ",
                 COALESCE(SUM(CASE WHEN COALESCE(c.gender,pm.gender)='Nam' THEN 1 ELSE 0 END),0) AS male,
                 COALESCE(SUM(CASE WHEN COALESCE(c.gender,pm.gender)='Nữ' THEN 1 ELSE 0 END),0) AS female,
                 COALESCE(SUM(CASE WHEN pm.party_status='AWAY' THEN 1 ELSE 0 END),0) AS away,
