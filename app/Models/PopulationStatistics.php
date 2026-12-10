@@ -62,6 +62,16 @@ final class PopulationStatistics extends BaseModel
         if ($this->columnExists('households', 'status')) {
             $conditions[] = $alias . ".status NOT IN ('ENDED','MERGED','TRANSFERRED_OUT','MOVED_OUT','INACTIVE')";
         }
+        if ($this->columnExists('citizens', 'life_status') && $this->columnExists('citizens', 'household_id')) {
+            $memberCondition = $this->historicalCitizenCondition('household_member');
+            $conditions[] = "NOT EXISTS (
+                SELECT 1
+                FROM citizens household_member
+                WHERE household_member.household_id = {$alias}.id AND $memberCondition
+                GROUP BY household_member.household_id
+                HAVING COUNT(*) = 1 AND MAX(household_member.life_status = 'DECEASED') = 1
+            )";
+        }
         return implode(' AND ', $conditions);
     }
 
