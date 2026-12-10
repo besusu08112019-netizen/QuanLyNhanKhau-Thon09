@@ -165,7 +165,7 @@ final class Citizen extends BaseModel
         foreach ($headRows as $row) $priorities[(string) $row['head_state']] = (int) $row['total'];
         $headJoin = 'LEFT JOIN citizens review_head ON review_head.id = h.head_citizen_id AND review_head.household_id = h.id AND review_head.status <> "DELETED" AND ' . $this->tenantWhere('review_head', 'citizens');
         $detailSql = "FROM citizens c INNER JOIN households h ON h.id = c.household_id $headJoin LEFT JOIN ($memberSubquery) mc ON mc.household_id = h.id $sqlWhere";
-        $items = $this->fetchAll("SELECT c.id, c.citizen_code, c.household_id, c.full_name, c.gender, c.date_of_birth, c.relationship, c.life_status, c.residency_status, c.presence_status, c.status, h.household_code, h.head_citizen_id, COALESCE(NULLIF(review_head.full_name, ''), h.head_citizen_name) AS head_citizen_name, CASE WHEN review_head.date_of_birth <= CURDATE() THEN TIMESTAMPDIFF(YEAR, review_head.date_of_birth, CURDATE()) END AS head_age, COALESCE(mc.current_member_count,0) AS current_member_count, COALESCE(mc.elderly_member_count,0) AS elderly_member_count $detailSql ORDER BY h.household_code, c.full_name, c.id LIMIT $pageSize OFFSET $offset", $params);
+        $items = $this->fetchAll("SELECT c.id, c.citizen_code, c.household_id, c.full_name, c.gender, c.date_of_birth, c.relationship, c.life_status, c.residency_status, c.presence_status, c.status, h.household_code, h.head_citizen_id, COALESCE(NULLIF(review_head.full_name, ''), h.head_citizen_name) AS head_citizen_name, CASE WHEN review_head.date_of_birth <= CURDATE() AND YEAR(review_head.date_of_birth) > 0 THEN review_head.date_of_birth END AS head_date_of_birth, CASE WHEN review_head.date_of_birth <= CURDATE() THEN TIMESTAMPDIFF(YEAR, review_head.date_of_birth, CURDATE()) END AS head_age, COALESCE(mc.current_member_count,0) AS current_member_count, COALESCE(mc.elderly_member_count,0) AS elderly_member_count $detailSql ORDER BY h.household_code, c.full_name, c.id LIMIT $pageSize OFFSET $offset", $params);
         $groups = [];
         foreach ($items as $item) {
             $key = (int) $item['household_id'];
@@ -175,6 +175,7 @@ final class Citizen extends BaseModel
                     'household_code' => $item['household_code'],
                     'head_citizen_id' => isset($item['head_citizen_id']) ? (int) $item['head_citizen_id'] : null,
                     'head_citizen_name' => $item['head_citizen_name'],
+                    'head_date_of_birth' => $item['head_date_of_birth'],
                     'head_age' => isset($item['head_age']) ? (int) $item['head_age'] : null,
                     'current_member_count' => (int) $item['current_member_count'],
                     'elderly_member_count' => (int) $item['elderly_member_count'],
