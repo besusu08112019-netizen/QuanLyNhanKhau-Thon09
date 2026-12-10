@@ -45,7 +45,7 @@ vm.runInNewContext([
 (async () => {
   const toggle = actions.get('partyMembers.badgeDue');
   const twoMedals = tools.badgeAwardCount(2, 5);
-  assert.match(twoMedals, /Đã nhận 2 lần/);
+  assert.match(twoMedals, /Đã ghi nhận 2 lần/);
   assert.equal((twoMedals.match(/fa-award text-warning/g) || []).length, 2);
   assert.match(tools.badgeAwardCount(0), /Chưa ghi nhận Huy hiệu/);
   await toggle();

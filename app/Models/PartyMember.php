@@ -198,7 +198,20 @@ final class PartyMember extends BaseModel
         $counts = $this->fetchOne('SELECT COUNT(*) AS total, ' . self::MEMBER_TYPE_COUNTS_SQL . ' ' . $this->memberFrom() . " $where", $params) ?? [];
         $total = (int) ($counts['total'] ?? 0);
         $rows = $this->fetchAll($this->selectSql() . " $where $order LIMIT $pageSize OFFSET $offset", $params);
-        return $this->paginated(array_map(fn($row) => $this->normalize($row), $rows), $page, $pageSize, $total, [
+        $rows = array_map(fn($row) => $this->normalize($row), $rows);
+        $histories = $this->badgeMilestones($rows);
+        foreach ($rows as &$row) {
+            $items = $histories[$row['id']];
+            $row['badge_award_count'] = count(array_filter($items, static fn(array $item): bool => $item['award_date'] !== null));
+            foreach ($items as $item) {
+                if ($item['medal_years'] !== $row['party_years']) continue;
+                $row['badge_award_date'] = $item['award_date'];
+                $row['badge_award_automatic'] = $item['automatic'];
+                break;
+            }
+        }
+        unset($row);
+        return $this->paginated($rows, $page, $pageSize, $total, [
             'memberTypeCounts' => [
                 'official' => (int) ($counts['official'] ?? 0),
                 'probationary' => (int) ($counts['probationary'] ?? 0),
@@ -219,18 +232,59 @@ final class PartyMember extends BaseModel
     {
         $row = $this->find($id);
         if (!$row) return null;
-        $awards = $this->fetchAll('SELECT medal_years, award_date FROM party_member_medal_awards WHERE party_member_id=:id AND '
-            . $this->tenantWhere('party_member_medal_awards'), $this->withTenant(['id' => $id]));
-        $milestones = array_column($awards, 'award_date', 'medal_years');
-        for ($years = AgePolicy::PARTY_BADGE_MIN_YEARS; $years <= ($row['party_years'] ?? 0); $years += AgePolicy::PARTY_BADGE_INTERVAL_YEARS) {
-            if (!array_key_exists($years, $milestones)) $milestones[$years] = null;
+        return ['id' => $id, 'full_name' => $row['full_name'], 'party_years' => $row['party_years'], 'items' => $this->badgeMilestones([$row])[$id]];
+    }
+
+    private function badgeMilestones(array $members): array
+    {
+        if (!$members) return [];
+        $params = [];
+        foreach (array_column($members, 'id') as $i => $id) $params['member_' . $i] = $id;
+        $ids = ':' . implode(', :', array_keys($params));
+        $params = $this->withTenant($params);
+        $awards = [];
+        foreach ($this->fetchAll('SELECT party_member_id, medal_years, award_date FROM party_member_medal_awards
+            WHERE party_member_id IN (' . $ids . ') AND ' . $this->tenantWhere('party_member_medal_awards'), $params) as $award) {
+            $awards[(int) $award['party_member_id']][(int) $award['medal_years']] = $award['award_date'];
         }
-        ksort($milestones, SORT_NUMERIC);
+        $overrides = [];
+        foreach ($this->fetchAll("SELECT entity_id, metadata FROM audit_logs
+            WHERE module='party_members' AND action='badge_receipt' AND entity_id IN ($ids) AND "
+            . $this->tenantWhere('audit_logs') . ' ORDER BY id DESC', $params) as $event) {
+            $metadata = json_decode($event['metadata'] ?? '', true);
+            if (!isset($metadata['medal_years']) || !array_key_exists('award_date', $metadata)) continue;
+            $overrides[(int) $event['entity_id']][(int) $metadata['medal_years']] ??= $metadata['award_date'] === null;
+        }
+
+        $histories = [];
+        foreach ($members as $row) {
+            $id = $row['id'];
+            $histories[$id] = $this->resolveBadgeMilestones($row, $awards[$id] ?? [], $overrides[$id] ?? []);
+        }
+        return $histories;
+    }
+
+    private function resolveBadgeMilestones(array $row, array $awards, array $overrides): array
+    {
         $items = [];
-        foreach ($milestones as $years => $date) {
-            $items[] = ['medal_years' => (int) $years, 'award_date' => $date];
+        foreach ($awards as $years => $date) {
+            $items[$years] = ['medal_years' => $years, 'award_date' => $date, 'automatic' => false];
         }
-        return ['id' => $id, 'full_name' => $row['full_name'], 'party_years' => $row['party_years'], 'items' => $items];
+        for ($years = AgePolicy::PARTY_BADGE_MIN_YEARS; $years <= ($row['party_years'] ?? 0); $years += AgePolicy::PARTY_BADGE_INTERVAL_YEARS) {
+            if (isset($items[$years])) continue;
+            $date = null;
+            if (!($overrides[$years] ?? false) && in_array($row['party_status'], self::ACTIVE_PARTY_STATUSES, true)) {
+                $joined = new \DateTimeImmutable($row['joined_party_date']);
+                $year = (int) $joined->format('Y') + $years;
+                $month = (int) $joined->format('m');
+                $lastDay = (int) $joined->setDate($year, $month, 1)->format('t');
+                $anniversary = $joined->setDate($year, $month, min((int) $joined->format('d'), $lastDay))->format('Y-m-d');
+                if ($anniversary < $row['badge_reference_date']) $date = $anniversary;
+            }
+            $items[$years] = ['medal_years' => $years, 'award_date' => $date, 'automatic' => $date !== null];
+        }
+        ksort($items, SORT_NUMERIC);
+        return array_values($items);
     }
 
     public function saveBadgeReceipt(int $id, int $years, ?string $date, int $userId): array
@@ -435,7 +489,7 @@ final class PartyMember extends BaseModel
             COALESCE(c.date_of_birth, pm.date_of_birth) AS date_of_birth, COALESCE(c.gender, pm.gender) AS gender,
             COALESCE(c.identity_number, pm.identity_number) AS identity_number, COALESCE(c.phone, pm.phone) AS phone,
             c.education_level AS citizen_education_level, h.household_code, COALESCE(h.address, pm.address) AS address, h.area_code, '
-            . $this->partyYearsSql() . ' AS party_years,
+            . $this->partyYearsSql() . ' AS party_years, CURDATE() AS badge_reference_date,
             (SELECT award.award_date FROM party_member_medal_awards award
              WHERE award.village_id=pm.village_id AND award.party_member_id=pm.id
                AND award.medal_years=' . $this->partyYearsSql() . ') AS badge_award_date,
