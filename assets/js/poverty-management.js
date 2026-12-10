@@ -19,6 +19,7 @@
     householdSuggestions: []
   };
   let registered = false;
+  let eventsBound = false;
   let householdPatched = false;
   let editingRecordSnapshot = null;
 
@@ -32,7 +33,6 @@
   function init() {
     registerPlatform();
     ensureDom();
-    bindEvents();
     if ($('#povertyManagementScreen')?.classList.contains('active')) load();
   }
 
@@ -41,7 +41,7 @@
     const p = window.TenantAppPlatform;
     if (!p) return;
     registered = true;
-    p.modules?.upsert?.({ moduleKey: 'povertyManagement', screenId: 'povertyManagement', path: '/poverty', label: 'Hộ nghèo / cận nghèo', mobileLabel: 'Hộ nghèo', icon: 'fa-hand-holding-heart', permissionScope: 'poverty', loaderName: 'loadPovertyManagement', assetPath: '/assets/js/poverty-management.min.js?v=household-member-count-20261004-1' });
+    p.modules?.upsert?.({ moduleKey: 'povertyManagement', screenId: 'povertyManagement', path: '/poverty', label: 'Hộ nghèo / cận nghèo', mobileLabel: 'Hộ nghèo', icon: 'fa-hand-holding-heart', permissionScope: 'poverty', loaderName: 'loadPovertyManagement', assetPath: '/assets/js/poverty-management.min.js?v=poverty-form-binding-1' });
     p.routes?.upsert?.({ path: '/poverty', moduleKey: 'povertyManagement', screenId: 'povertyManagement', action: 'list' });
     const population = p.menus?.get?.('population');
     if (population && !String(population.items || '').includes('povertyManagement')) {
@@ -56,14 +56,19 @@
       main.insertAdjacentHTML('beforeend', screenHtml());
     }
     if (!$('#povertyRecordModal')) document.body.insertAdjacentHTML('beforeend', recordModalHtml() + periodModalHtml() + detailModalHtml());
+    bindEvents();
     ['povertyRecordModal', 'povertyPeriodModal', 'povertyDetailModal'].forEach(registerModal);
     registerActions();
     syncPermissionActions();
   }
 
   function bindEvents() {
-    $('#povertyRecordForm')?.addEventListener('submit', saveRecord);
-    $('#povertyPeriodForm')?.addEventListener('submit', savePeriod);
+    const recordForm = $('#povertyRecordForm');
+    const periodForm = $('#povertyPeriodForm');
+    if (eventsBound || !recordForm || !periodForm || !$('#povertyManagementScreen')) return;
+    eventsBound = true;
+    recordForm.addEventListener('submit', saveRecord);
+    periodForm.addEventListener('submit', savePeriod);
     $('#povertyHouseholdSearch')?.addEventListener('input', debounce(searchHouseholds, 250));
     document.addEventListener('pointerdown', event => {
       if (!event.target.closest('#povertyHouseholdSuggestions') && event.target.id !== 'povertyHouseholdSearch') {
