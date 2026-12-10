@@ -72,8 +72,6 @@
     recordForm.addEventListener('submit', saveRecord);
     periodForm.addEventListener('submit', savePeriod);
     $('#povertyOutsideForm')?.addEventListener('submit', saveOutsideRecord);
-    $('#povertyOutsideAdd')?.addEventListener('click', () => editOutsideRecord());
-    $('#povertyOutsideCancel')?.addEventListener('click', () => { $('#povertyOutsideForm').hidden = true; });
     $('#povertyHouseholdSearch')?.addEventListener('input', debounce(searchHouseholds, 250));
     document.addEventListener('pointerdown', event => {
       if (!event.target.closest('#povertyHouseholdSuggestions') && event.target.id !== 'povertyHouseholdSearch') {
@@ -98,6 +96,8 @@
     actions.register('poverty.periods', () => renderPeriods());
     actions.register('poverty.records', () => load());
     actions.register('poverty.outsideResidents', openOutsideRecords);
+    actions.register('poverty.outsideAdd', () => editOutsideRecord());
+    actions.register('poverty.outsideCancel', () => { $('#povertyOutsideForm').hidden = true; });
     actions.register('poverty.outsidePage', context => loadOutsideRecords(Number(context.dataset.page)));
     actions.register('poverty.outsideEdit', context => editOutsideRecord(Number(context.dataset.id)));
     actions.register('poverty.outsideRemove', context => removeOutsideRecord(Number(context.dataset.id)));

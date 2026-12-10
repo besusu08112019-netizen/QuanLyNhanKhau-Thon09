@@ -907,7 +907,7 @@
       <div><h3 id="povertyOutsideTitle" class="h5">Hộ nghèo, cận nghèo thường trú nơi khác</h3><p class="small text-muted">Hộ đang sinh sống tại thôn, theo dõi riêng.</p></div>
       <form method="dialog"><button class="btn-close" aria-label="Đóng"></button></form>
     </div>
-    <button type="button" id="povertyOutsideAdd" class="btn btn-success btn-sm mb-2">Thêm hộ theo dõi</button>
+    <button type="button" id="povertyOutsideAdd" class="btn btn-success btn-sm mb-2" data-platform-action="poverty.outsideAdd">Thêm hộ theo dõi</button>
     <form id="povertyOutsideForm" class="border rounded-3 p-3 mb-3" hidden>
       <input type="hidden" name="record_id">
       <div class="row g-2">
@@ -918,7 +918,7 @@
         <label class="col-md-6">Số quyết định xác nhận<input class="form-control" name="decision_number" maxlength="120"></label>
         <label class="col-md-6">Ghi chú<input class="form-control" name="note" maxlength="2000"></label>
       </div>
-      <div class="d-flex gap-2 mt-3"><button type="submit" class="btn btn-primary btn-sm">Lưu</button><button type="button" id="povertyOutsideCancel" class="btn btn-outline-secondary btn-sm">Hủy</button></div>
+      <div class="d-flex gap-2 mt-3"><button type="submit" class="btn btn-primary btn-sm">Lưu</button><button type="button" class="btn btn-outline-secondary btn-sm" data-platform-action="poverty.outsideCancel">Hủy</button></div>
     </form>
     <div id="povertyOutsideStatus" class="small mb-2" role="status"></div>
     <div id="povertyOutsideList"></div>
