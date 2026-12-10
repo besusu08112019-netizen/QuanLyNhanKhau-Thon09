@@ -244,6 +244,22 @@ final class PersonController extends BaseController
         if (!preg_match('/^0[0-9]{9,10}$/D', $phone) || trim($phone, '0') === '') {
             $this->fail('Nhập số điện thoại hợp lệ, từ 10 đến 11 chữ số và bắt đầu bằng 0 hoặc +84.', 422);
         }
+        $this->addMissingProfileField($id, $user, 'phone', $phone, 'số điện thoại');
+    }
+
+    public function addOccupation(string $id): void
+    {
+        $user = $this->requirePermission('citizen', 'update');
+        $input = $this->input('occupation');
+        $occupation = is_string($input) ? trim($input) : '';
+        if ($occupation === '' || mb_strlen($occupation, 'UTF-8') > 120 || preg_match('/[\x00-\x1F\x7F]/', $occupation)) {
+            $this->fail('Nhập nghề nghiệp từ 1 đến 120 ký tự.', 422);
+        }
+        $this->addMissingProfileField($id, $user, 'occupation', $occupation, 'nghề nghiệp');
+    }
+
+    private function addMissingProfileField(string $id, array $user, string $field, string $value, string $label): void
+    {
         $db = Database::pdo();
         $db->beginTransaction();
         try {
@@ -252,16 +268,16 @@ final class PersonController extends BaseController
                 $db->rollBack();
                 $this->fail('Không tìm thấy nhân khẩu.', 404);
             }
-            $previous = trim((string) ($before['phone'] ?? ''));
-            if ($previous !== '' && $previous !== $phone) {
+            $previous = trim((string) ($before[$field] ?? ''));
+            if ($previous !== '' && $previous !== $value) {
                 $db->rollBack();
-                $this->fail('Hồ sơ đã có số điện thoại. Hãy mở hồ sơ nhân khẩu để sửa.', 409);
+                $this->fail('Hồ sơ đã có ' . $label . '. Hãy mở hồ sơ nhân khẩu để sửa.', 409);
             }
-            if ($previous !== $phone) {
-                $this->citizens->updatePhone((int) $id, $phone, (int) $user['id']);
-                $this->audit($user, 'citizen', 'update', 'Bổ sung số điện thoại', $id, [
-                    'before' => ['phone' => $before['phone'] ?? null],
-                    'after' => ['phone' => $phone],
+            if ($previous !== $value) {
+                $this->citizens->updateProfileField((int) $id, $field, $value, (int) $user['id']);
+                $this->audit($user, 'citizen', 'update', 'Bổ sung ' . $label, $id, [
+                    'before' => [$field => $before[$field] ?? null],
+                    'after' => [$field => $value],
                 ]);
             }
             $db->commit();
@@ -269,7 +285,7 @@ final class PersonController extends BaseController
             if ($db->inTransaction()) $db->rollBack();
             throw $e;
         }
-        $this->ok(['id' => (int) $id, 'phone' => $phone]);
+        $this->ok(['id' => (int) $id, $field => $value]);
     }
 
     public function destroy(string $id): void

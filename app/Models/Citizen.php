@@ -275,10 +275,11 @@ final class Citizen extends BaseModel
         return $this->find($params['id']);
     }
 
-    public function updatePhone(int $id, string $phone, int $userId): void
+    public function updateProfileField(int $id, string $field, string $value, int $userId): void
     {
-        $this->execute('UPDATE citizens SET phone=:phone, updated_by=:user WHERE id=:id AND ' . $this->tenantWhere('citizens'),
-            $this->withTenant(['id' => $id, 'phone' => $phone, 'user' => $userId]));
+        if (!in_array($field, ['phone', 'occupation'], true)) throw new \InvalidArgumentException('Unsupported citizen field');
+        $this->execute("UPDATE citizens SET $field=:value, updated_by=:user WHERE id=:id AND " . $this->tenantWhere('citizens'),
+            $this->withTenant(['id' => $id, 'value' => $value, 'user' => $userId]));
     }
 
     public function findForUpdate(int $id): ?array

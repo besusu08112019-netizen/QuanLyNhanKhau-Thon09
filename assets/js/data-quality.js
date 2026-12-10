@@ -4,6 +4,7 @@
   const API = '/api/data-quality';
   const MISSING_INSURANCE = 'citizen.missing_health_insurance';
   const MISSING_PHONE = 'citizen.missing_phone';
+  const MISSING_OCCUPATION = 'citizen.missing_occupation';
   const MOBILE_DETAIL_QUERY = '(max-width: 1024px)';
   const state = { summary: null, selectedIssue: '', issuePage: 1, detailRequest: 0, sourceTasks: {}, relationshipReviewFilter: 'ALL_UNRESOLVED' };
 
@@ -459,6 +460,7 @@
     if (row.entity_type === 'citizen') {
       if (editCode === MISSING_INSURANCE) editor = insuranceQuickEdit(row.entity_id);
       if (editCode === MISSING_PHONE) editor = phoneQuickEdit(row.entity_id);
+      if (editCode === MISSING_OCCUPATION) editor = occupationQuickEdit(row.entity_id);
     }
     return '<tr>' +
       '<td><strong>' + esc(title) + '</strong><small class="d-block text-muted">' + esc(row.entity_type || '') + '</small></td>' +
@@ -486,6 +488,13 @@
       '<div class="text-danger small w-100" data-quick-edit-error role="status" hidden></div></form>';
   }
 
+  function occupationQuickEdit(id) {
+    return '<form class="d-flex flex-wrap justify-content-end gap-2 mb-2" data-occupation-quick-edit="' + Number(id) + '">' +
+      '<input name="occupation" class="form-control form-control-sm w-auto" aria-label="Nghề nghiệp" placeholder="Nghề nghiệp" maxlength="120" required>' +
+      '<button type="submit" class="btn btn-sm btn-primary">Lưu nghề nghiệp</button>' +
+      '<div class="text-danger small w-100" data-quick-edit-error role="status" hidden></div></form>';
+  }
+
   async function saveInsurance(form) {
     const id = Number(form.dataset.insuranceQuickEdit);
     const { coverage, expiry } = form.elements;
@@ -502,6 +511,13 @@
     const phone = form.elements.phone.value.trim();
     if (!id || !phone || !form.reportValidity()) return;
     return saveRecordField(form, id, 'phone', { phone }, 'Đã lưu số điện thoại.', MISSING_PHONE);
+  }
+
+  function saveOccupation(form) {
+    const id = Number(form.dataset.occupationQuickEdit);
+    const occupation = form.elements.occupation.value.trim();
+    if (!id || !occupation || !form.reportValidity()) return;
+    return saveRecordField(form, id, 'occupation', { occupation }, 'Đã lưu nghề nghiệp.', MISSING_OCCUPATION);
   }
 
   async function saveRecordField(form, id, endpoint, body, successMessage, refreshIssue) {
@@ -606,9 +622,10 @@
       }
     });
     records?.addEventListener('submit', event => {
-      if (!event.target.matches('[data-insurance-quick-edit], [data-phone-quick-edit]')) return;
+      if (!event.target.matches('[data-insurance-quick-edit], [data-phone-quick-edit], [data-occupation-quick-edit]')) return;
       event.preventDefault();
       if (event.target.matches('[data-phone-quick-edit]')) savePhone(event.target);
+      else if (event.target.matches('[data-occupation-quick-edit]')) saveOccupation(event.target);
       else saveInsurance(event.target);
     });
     qs('#dataQualitySeverityFilter')?.addEventListener('change', renderIssues);
