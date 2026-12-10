@@ -31,9 +31,15 @@ async function run() {
       api: async url => {
         assert.equal(url, '/api/data-quality/issue?code=' + code + '&pageSize=30');
         assert.ok(dialog.open, 'The dialog should open while the request is loading');
+        const items = Array.from({ length: 5 }, (_, i) => ({ entity_id: i + 1, title: 'Hồ sơ ' + i }));
         return {
           issue: { code, count: 5, name: 'Quan hệ không hợp lệ' },
-          items: Array.from({ length: 5 }, (_, i) => ({ entity_id: i + 1, title: 'Hồ sơ ' + i })),
+          items,
+          data: items,
+          total: 5,
+          page: 1,
+          pageSize: 30,
+          totalPages: 1,
         };
       },
     },

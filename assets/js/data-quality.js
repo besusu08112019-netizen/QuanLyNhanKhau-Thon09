@@ -10,7 +10,12 @@
   function num(value) { return new Intl.NumberFormat('vi-VN').format(Number(value || 0)); }
   function pct(value) { return Number(value || 0).toLocaleString('vi-VN', { maximumFractionDigits: 1 }) + '%'; }
   function toast(message, type) { if (typeof window.showToast === 'function') window.showToast(message, type || 'info'); }
-  function unwrap(payload) { return payload && payload.data ? payload.data : (payload || {}); }
+  function unwrap(payload) {
+    if (payload && (typeof payload.ok === 'boolean' || typeof payload.success === 'boolean') && Object.hasOwn(payload, 'data')) {
+      return payload.data ?? {};
+    }
+    return payload ?? {};
+  }
 
   function normalizeRelationshipReviewResponse(payload) {
     if (!payload) return {};
@@ -289,7 +294,8 @@
   function renderIssueDetail(data, host) {
     if (!host) return;
     const issue = data.issue || {};
-    const rows = data.items || [];
+    const rows = Array.isArray(data.items) ? data.items : data.data;
+    if (!Array.isArray(rows)) throw new Error('Phản hồi máy chủ thiếu danh sách hồ sơ.');
     if (!rows.length) {
       host.innerHTML = '<div class="data-quality-empty">Không còn hồ sơ liên quan đến lỗi này.</div>';
       return;
