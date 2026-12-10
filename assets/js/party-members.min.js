@@ -13,6 +13,15 @@ registerPlatform();
 registerModal('partyMemberModal');
 registerModal('partyMemberDetailModal');
 $('#partyMemberForm')?.addEventListener('submit', save);
+$('#partyMemberSource')?.addEventListener('change', () => {
+const form = $('#partyMemberForm');
+form.elements.citizen_id.value = '';
+$('#partyCitizenAutocomplete').value = '';
+$('#partyCitizenSelected').textContent = '';
+for (const field of ['citizen_code','full_name','date_of_birth','gender','identity_number','phone_display','address']) form.elements[field].value = '';
+showMemberSource(form);
+hideSuggestions();
+});
 $('#partyMemberSearch')?.addEventListener('input', debounce(() => { state.search = $('#partyMemberSearch').value.trim(); state.page = 1; load(); }, 300));
 enhanceStatusForm();
 enhanceDateInputs(document.querySelector('#partyMemberForm') || document);
@@ -154,18 +163,29 @@ form.reset();
 form.classList.remove('was-validated');
 form.elements.id.value = '';
 form.elements.citizen_id.value = '';
+form.elements.member_source.disabled = Boolean(id);
 $('#partyCitizenAutocomplete').disabled = false;
 $('#partyCitizenAutocomplete').value = '';
 $('#partyCitizenSelected').textContent = '';
 hideSuggestions();
 if (id) {
 const row = await request(API + '/' + encodeURIComponent(id));
+form.elements.member_source.value = row.member_source === 'external' ? 'external' : 'resident';
 setForm(row);
 $('#partyCitizenAutocomplete').disabled = true;
 } else if (form.elements.activity_status) {
 form.elements.activity_status.value = 'ACTIVE';
 }
+showMemberSource(form);
 openModal('partyMemberModal');
+}
+function showMemberSource(form) {
+const external = form.elements.member_source.value === 'external';
+$('#partyCitizenField')?.classList.toggle('d-none', external);
+$('#partyCitizenCodeField')?.classList.toggle('d-none', external);
+for (const field of ['full_name','date_of_birth','gender','identity_number','phone_display','address']) {
+form.elements[field].readOnly = !external;
+}
 }
 function setForm(row) {
 const form = $('#partyMemberForm');
@@ -192,7 +212,7 @@ if (!body) return;
 const title = $('#partyMemberDetailTitle');
 const subtitle = $('#partyMemberDetailSubtitle');
 if (title) title.textContent = row.full_name || 'Chi tiết Đảng viên';
-if (subtitle) subtitle.textContent = [row.citizen_code, row.party_card_number, row.branch_name].filter(Boolean).join(' - ');
+if (subtitle) subtitle.textContent = [row.member_source === 'external' ? 'Đảng viên ngoài thôn' : row.citizen_code, row.party_card_number, row.branch_name].filter(Boolean).join(' - ');
 body.innerHTML =
 '<section class="party-detail-hero">' + avatar(row) + '<div><h3>' + esc(row.full_name || '') + '</h3><p>' + esc([row.citizen_code, row.gender, row.age ? row.age + ' tuổi' : ''].filter(Boolean).join(' - ')) + '</p></div></section>' +
 '<div class="party-detail-grid">' +
@@ -245,12 +265,22 @@ async function save(e) {
 e.preventDefault();
 const form = e.currentTarget;
 const id = form.elements.id.value;
-if (!form.elements.citizen_id.value) return toast('Vui lòng chọn nhân khẩu', 'warning');
+const external = form.elements.member_source.value === 'external';
+if (!external && !form.elements.citizen_id.value) return toast('Vui lòng chọn nhân khẩu', 'warning');
+if (external && !form.elements.full_name.value.trim()) return toast('Vui lòng nhập họ tên đảng viên ngoài thôn', 'warning');
 const payload = Object.fromEntries(new FormData(form).entries());
 payload.party_status = payload.activity_status || payload.party_status || 'ACTIVE';
 normalizePayloadDates(payload);
 delete payload.id;
-delete payload.citizen_code; delete payload.full_name; delete payload.date_of_birth; delete payload.gender; delete payload.identity_number; delete payload.phone_display; delete payload.address;
+delete payload.citizen_code;
+if (external) {
+payload.member_source = 'external';
+payload.phone = payload.phone_display;
+delete payload.citizen_id;
+} else {
+for (const field of ['full_name','date_of_birth','gender','identity_number','address']) delete payload[field];
+}
+delete payload.phone_display;
 try {
 await request(id ? API + '/' + encodeURIComponent(id) : API, { method: id ? 'PUT' : 'POST', body: payload });
 closeModal('partyMemberModal');
@@ -377,7 +407,7 @@ function avatar(row) { const initials = String(row.full_name || '?').trim().spli
 function date(v) { if (!v) return ''; const d = new Date(v); return Number.isNaN(d.getTime()) ? String(v) : new Intl.DateTimeFormat('vi-VN').format(d); }
 function dateInputValue(v) { const text = String(v || '').trim(); const m = text.match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[3] + '/' + m[2] + '/' + m[1] : text; }
 function isoDateValue(v) { const text = String(v || '').trim(); if (!text) return ''; if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return text; const m = text.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/); return m ? m[3] + '-' + m[2].padStart(2, '0') + '-' + m[1].padStart(2, '0') : text; }
-function normalizePayloadDates(payload) { ['joined_party_date', 'official_party_date', 'status_changed_at', 'decision_date'].forEach(key => { if (key in payload) payload[key] = isoDateValue(payload[key]); }); }
+function normalizePayloadDates(payload) { ['date_of_birth', 'joined_party_date', 'official_party_date', 'status_changed_at', 'decision_date'].forEach(key => { if (key in payload) payload[key] = isoDateValue(payload[key]); }); }
 function num(v) { return new Intl.NumberFormat('vi-VN').format(Number(v || 0)); }
 function value(v) { return v == null || String(v).trim() === '' ? 'Chưa cập nhật' : v; }
 function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' }[c])); }

@@ -791,7 +791,7 @@ CREATE TABLE IF NOT EXISTS `party_members` (
   party_member_code VARCHAR(80) NULL,
   party_card_number VARCHAR(80) NULL,
   joined_party_date DATE NOT NULL,
-  official_party_date DATE NOT NULL,
+  official_party_date DATE NULL,
   branch_name VARCHAR(180) NULL,
   parent_party_org VARCHAR(180) NULL,
   party_position VARCHAR(180) NULL,

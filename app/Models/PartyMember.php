@@ -192,7 +192,7 @@ final class PartyMember extends BaseModel
         $this->ensureSchema();
         [$page, $pageSize, $offset] = $this->page((int) ($filters['page'] ?? 1), (int) ($filters['pageSize'] ?? 20));
         [$where, $params, $order] = $this->where($filters);
-        $total = (int) (($this->fetchOne("SELECT COUNT(*) AS total FROM party_members pm INNER JOIN citizens c ON c.id=pm.citizen_id INNER JOIN households h ON h.id=c.household_id $where", $params) ?: [])['total'] ?? 0);
+        $total = (int) (($this->fetchOne('SELECT COUNT(*) AS total ' . $this->memberFrom() . " $where", $params) ?: [])['total'] ?? 0);
         $rows = $this->fetchAll($this->selectSql() . " $where $order LIMIT $pageSize OFFSET $offset", $params);
         return $this->paginated(array_map(fn($row) => $this->normalize($row), $rows), $page, $pageSize, $total);
     }
@@ -200,7 +200,7 @@ final class PartyMember extends BaseModel
     public function find(int $id, bool $includeDeleted = false): ?array
     {
         $this->ensureSchema();
-        $where = ['pm.id=:id', $this->activeHouseholdWhere('h'), $this->tenantWhere('pm', 'party_members'), $this->tenantWhere('c', 'citizens'), $this->tenantWhere('h', 'households')];
+        $where = ['pm.id=:id', $this->memberScope()];
         if (!$includeDeleted) $where[] = 'pm.status <> "DELETED"';
         $row = $this->fetchOne($this->selectSql() . ' WHERE ' . implode(' AND ', $where), $this->withTenant(['id' => $id]));
         return $row ? $this->normalize($row) : null;
@@ -247,12 +247,12 @@ final class PartyMember extends BaseModel
         if ($id) {
             $params['id'] = $id;
             $this->execute(
-                'UPDATE party_members SET party_card_number=:party_card_number, joined_party_date=:joined_party_date, official_party_date=:official_party_date, branch_name=:branch_name, parent_party_org=:parent_party_org, party_position=:party_position, government_position=:government_position, education_level=:education_level, professional_level=:professional_level, political_theory_level=:political_theory_level, member_type=:member_type, activity_status=:activity_status, party_status=:party_status, status_changed_at=:status_changed_at, status_reason=:status_reason, decision_number=:decision_number, decision_date=:decision_date, transfer_to=:transfer_to, note=:note, updated_by=:user WHERE id=:id AND ' . $this->tenantWhere('party_members'),
+                'UPDATE party_members SET full_name=:full_name, date_of_birth=:date_of_birth, gender=:gender, identity_number=:identity_number, phone=:phone, address=:address, party_card_number=:party_card_number, joined_party_date=:joined_party_date, official_party_date=:official_party_date, branch_name=:branch_name, parent_party_org=:parent_party_org, party_position=:party_position, government_position=:government_position, education_level=:education_level, professional_level=:professional_level, political_theory_level=:political_theory_level, member_type=:member_type, activity_status=:activity_status, party_status=:party_status, status_changed_at=:status_changed_at, status_reason=:status_reason, decision_number=:decision_number, decision_date=:decision_date, transfer_to=:transfer_to, note=:note, updated_by=:user WHERE id=:id AND ' . $this->tenantWhere('party_members'),
                 $this->withTenant($params)
             );
             $row = $this->find($id);
         } else {
-            $columns = ['citizen_id','party_card_number','joined_party_date','official_party_date','branch_name','parent_party_org','party_position','government_position','education_level','professional_level','political_theory_level','member_type','activity_status','party_status','status_changed_at','status_reason','decision_number','decision_date','transfer_to','note','status','created_by','updated_by'];
+            $columns = ['citizen_id','full_name','date_of_birth','gender','identity_number','phone','address','party_card_number','joined_party_date','official_party_date','branch_name','parent_party_org','party_position','government_position','education_level','professional_level','political_theory_level','member_type','activity_status','party_status','status_changed_at','status_reason','decision_number','decision_date','transfer_to','note','status','created_by','updated_by'];
             $insert = $params + ['status' => 'ACTIVE', 'created_by' => $userId, 'updated_by' => $userId];
             $this->addTenantInsert('party_members', $columns, $insert);
             $newId = $this->insert('INSERT INTO party_members (' . implode(',', $columns) . ') VALUES (:' . implode(',:', $columns) . ')', $insert);
@@ -290,13 +290,13 @@ final class PartyMember extends BaseModel
             "SELECT COUNT(*) AS total,
                 COALESCE(SUM(CASE WHEN pm.member_type='OFFICIAL' THEN 1 ELSE 0 END),0) AS official,
                 COALESCE(SUM(CASE WHEN pm.member_type='PROBATIONARY' THEN 1 ELSE 0 END),0) AS probationary,
-                COALESCE(SUM(CASE WHEN c.gender='Nam' THEN 1 ELSE 0 END),0) AS male,
-                COALESCE(SUM(CASE WHEN c.gender='Nữ' THEN 1 ELSE 0 END),0) AS female,
+                COALESCE(SUM(CASE WHEN COALESCE(c.gender,pm.gender)='Nam' THEN 1 ELSE 0 END),0) AS male,
+                COALESCE(SUM(CASE WHEN COALESCE(c.gender,pm.gender)='Nữ' THEN 1 ELSE 0 END),0) AS female,
                 COALESCE(SUM(CASE WHEN pm.party_status='AWAY' THEN 1 ELSE 0 END),0) AS away,
                 COALESCE(SUM(CASE WHEN pm.party_status='EXEMPT' THEN 1 ELSE 0 END),0) AS exempt,
                 COALESCE(SUM(CASE WHEN pm.party_status='TRANSFERRED' THEN 1 ELSE 0 END),0) AS transferred,
                 COALESCE(SUM(CASE WHEN $partyYearsExpr >= " . AgePolicy::PARTY_BADGE_MIN_YEARS . " AND MOD($partyYearsExpr, " . AgePolicy::PARTY_BADGE_INTERVAL_YEARS . ")=0 THEN 1 ELSE 0 END),0) AS badge_due
-             FROM party_members pm INNER JOIN citizens c ON c.id=pm.citizen_id INNER JOIN households h ON h.id=c.household_id $where",
+             " . $this->memberFrom() . " $where",
             $params
         ) ?: [];
         return array_map('intval', [
@@ -316,10 +316,12 @@ final class PartyMember extends BaseModel
     {
         $this->ensureSchema();
         [$where, $params] = $this->where($filters, false, true);
+        $age = $this->memberAgeSql();
+        $from = $this->memberFrom();
         return [
-            'age' => $this->fetchAll("SELECT CASE WHEN " . AgePolicy::ageSql('c') . " < " . AgePolicy::PARTY_MEMBER_AGE_UNDER_30_MAX_EXCLUSIVE . " THEN 'Dưới 30' WHEN " . AgePolicy::ageSql('c') . " < " . AgePolicy::PARTY_MEMBER_AGE_30_39_MAX_EXCLUSIVE . " THEN '30-39' WHEN " . AgePolicy::ageSql('c') . " < " . AgePolicy::PARTY_MEMBER_AGE_40_49_MAX_EXCLUSIVE . " THEN '40-49' WHEN " . AgePolicy::ageSql('c') . " < " . AgePolicy::PARTY_MEMBER_AGE_50_59_MAX_EXCLUSIVE . " THEN '50-59' ELSE '60+' END AS label, COUNT(*) AS value FROM party_members pm INNER JOIN citizens c ON c.id=pm.citizen_id INNER JOIN households h ON h.id=c.household_id $where GROUP BY label ORDER BY MIN(" . AgePolicy::ageSql('c') . ")", $params),
-            'gender' => $this->fetchAll("SELECT COALESCE(NULLIF(c.gender,''),'Khác') AS label, COUNT(*) AS value FROM party_members pm INNER JOIN citizens c ON c.id=pm.citizen_id INNER JOIN households h ON h.id=c.household_id $where GROUP BY label ORDER BY value DESC", $params),
-            'branch' => $this->fetchAll("SELECT COALESCE(NULLIF(pm.branch_name,''),'Chưa cập nhật') AS label, COUNT(*) AS value FROM party_members pm INNER JOIN citizens c ON c.id=pm.citizen_id INNER JOIN households h ON h.id=c.household_id $where GROUP BY label ORDER BY value DESC, label LIMIT 12", $params),
+            'age' => $this->fetchAll("SELECT CASE WHEN $age IS NULL THEN 'Chưa cập nhật' WHEN $age < " . AgePolicy::PARTY_MEMBER_AGE_UNDER_30_MAX_EXCLUSIVE . " THEN 'Dưới 30' WHEN $age < " . AgePolicy::PARTY_MEMBER_AGE_30_39_MAX_EXCLUSIVE . " THEN '30-39' WHEN $age < " . AgePolicy::PARTY_MEMBER_AGE_40_49_MAX_EXCLUSIVE . " THEN '40-49' WHEN $age < " . AgePolicy::PARTY_MEMBER_AGE_50_59_MAX_EXCLUSIVE . " THEN '50-59' ELSE '60+' END AS label, COUNT(*) AS value $from $where GROUP BY label ORDER BY MIN($age)", $params),
+            'gender' => $this->fetchAll("SELECT COALESCE(NULLIF(COALESCE(c.gender,pm.gender),''),'Khác') AS label, COUNT(*) AS value $from $where GROUP BY label ORDER BY value DESC", $params),
+            'branch' => $this->fetchAll("SELECT COALESCE(NULLIF(pm.branch_name,''),'Chưa cập nhật') AS label, COUNT(*) AS value $from $where GROUP BY label ORDER BY value DESC, label LIMIT 12", $params),
         ];
     }
 
@@ -377,27 +379,47 @@ final class PartyMember extends BaseModel
 
     private function selectSql(): string
     {
-        return 'SELECT pm.*, c.citizen_code, c.full_name, c.date_of_birth, c.gender, c.identity_number, c.phone, c.education_level AS citizen_education_level, h.household_code, h.address, h.area_code
-            FROM party_members pm
-            INNER JOIN citizens c ON c.id=pm.citizen_id
-            INNER JOIN households h ON h.id=c.household_id';
+        return 'SELECT pm.*, c.citizen_code, COALESCE(c.full_name, pm.full_name) AS full_name,
+            COALESCE(c.date_of_birth, pm.date_of_birth) AS date_of_birth, COALESCE(c.gender, pm.gender) AS gender,
+            COALESCE(c.identity_number, pm.identity_number) AS identity_number, COALESCE(c.phone, pm.phone) AS phone,
+            c.education_level AS citizen_education_level, h.household_code, COALESCE(h.address, pm.address) AS address, h.area_code '
+            . $this->memberFrom();
+    }
+
+    private function memberFrom(): string
+    {
+        return 'FROM party_members pm
+            LEFT JOIN citizens c ON c.id=pm.citizen_id
+            LEFT JOIN households h ON h.id=c.household_id';
+    }
+
+    private function memberScope(): string
+    {
+        return $this->tenantWhere('pm', 'party_members') . ' AND (pm.citizen_id IS NULL OR ('
+            . $this->activeHouseholdWhere('h') . ' AND ' . $this->tenantWhere('c', 'citizens') . ' AND '
+            . $this->tenantWhere('h', 'households') . '))';
+    }
+
+    private function memberAgeSql(): string
+    {
+        return str_replace('c.date_of_birth', 'COALESCE(c.date_of_birth, pm.date_of_birth)', AgePolicy::ageSql('c'));
     }
 
     private function where(array $filters, bool $withOrder = true, bool $activeOnly = false): array
     {
-        $where = ['pm.status <> "DELETED"', 'c.status <> "DELETED"', $this->activeHouseholdWhere('h'), $this->tenantWhere('pm', 'party_members'), $this->tenantWhere('c', 'citizens'), $this->tenantWhere('h', 'households')];
+        $where = ['pm.status <> "DELETED"', '(pm.citizen_id IS NULL OR c.status <> "DELETED")', $this->memberScope()];
         $params = $this->withTenant();
         $search = trim((string) ($filters['search'] ?? $filters['q'] ?? ''));
         if ($search !== '') {
             $params['q'] = '%' . mb_strtolower($search, 'UTF-8') . '%';
-            $where[] = '(LOWER(c.full_name) LIKE :q OR LOWER(c.citizen_code) LIKE :q OR LOWER(COALESCE(c.identity_number,"")) LIKE :q OR LOWER(COALESCE(pm.party_card_number,"")) LIKE :q OR LOWER(COALESCE(pm.branch_name,"")) LIKE :q)';
+            $where[] = '(LOWER(COALESCE(c.full_name,pm.full_name)) LIKE :q OR LOWER(c.citizen_code) LIKE :q OR LOWER(COALESCE(c.identity_number,pm.identity_number,"")) LIKE :q OR LOWER(COALESCE(pm.party_card_number,"")) LIKE :q OR LOWER(COALESCE(pm.branch_name,"")) LIKE :q)';
         }
         foreach (['branch_name' => ['branch','branch_name'], 'party_position' => ['position','party_position'], 'gender' => ['gender'], 'member_type' => ['member_type','memberType'], 'party_status' => ['party_status','partyStatus','activity_status','activityStatus','status']] as $column => $keys) {
             $value = $this->filterValue($filters, $keys);
             if ($value === '') continue;
             if ($activeOnly && $column === 'party_status') continue;
             if ($column === 'party_status' && strtoupper($value) === 'ALL') continue;
-            $qualified = $column === 'gender' ? 'c.gender' : 'pm.' . $column;
+            $qualified = $column === 'gender' ? 'COALESCE(c.gender, pm.gender)' : 'pm.' . $column;
             $param = preg_replace('/[^a-z_]/', '', $column);
             $where[] = $qualified . ' = :' . $param;
             $params[$param] = $column === 'gender' ? $value : ($column === 'party_status' ? $this->normalizePartyStatus($value) : strtoupper($value));
@@ -407,10 +429,10 @@ final class PartyMember extends BaseModel
             $where[] = 'pm.party_status IN ("' . implode('","', self::ACTIVE_PARTY_STATUSES) . '")';
         }
         $ageFrom = trim((string) ($filters['age_from'] ?? $filters['ageFrom'] ?? ''));
-        if ($ageFrom !== '') { $where[] = '' . AgePolicy::ageSql('c') . ' >= :age_from'; $params['age_from'] = (int) $ageFrom; }
+        if ($ageFrom !== '') { $where[] = $this->memberAgeSql() . ' >= :age_from'; $params['age_from'] = (int) $ageFrom; }
         $ageTo = trim((string) ($filters['age_to'] ?? $filters['ageTo'] ?? ''));
-        if ($ageTo !== '') { $where[] = '' . AgePolicy::ageSql('c') . ' <= :age_to'; $params['age_to'] = (int) $ageTo; }
-        $sortMap = ['full_name' => 'c.full_name', 'party_card_number' => 'pm.party_card_number', 'branch_name' => 'pm.branch_name', 'party_position' => 'pm.party_position', 'member_type' => 'pm.member_type', 'activity_status' => 'pm.party_status', 'party_status' => 'pm.party_status', 'joined_party_date' => 'pm.joined_party_date'];
+        if ($ageTo !== '') { $where[] = $this->memberAgeSql() . ' <= :age_to'; $params['age_to'] = (int) $ageTo; }
+        $sortMap = ['full_name' => 'COALESCE(c.full_name, pm.full_name)', 'party_card_number' => 'pm.party_card_number', 'branch_name' => 'pm.branch_name', 'party_position' => 'pm.party_position', 'member_type' => 'pm.member_type', 'activity_status' => 'pm.party_status', 'party_status' => 'pm.party_status', 'joined_party_date' => 'pm.joined_party_date'];
         $result = ['WHERE ' . implode(' AND ', $where), $params];
         if ($withOrder) $result[] = $this->listOrder($filters, $sortMap, 'full_name', 'ASC', ['pm.id DESC']);
         return $result;
@@ -418,14 +440,24 @@ final class PartyMember extends BaseModel
 
     private function params(array $data, int $userId, ?int $id): array
     {
-        $citizenId = $id ? (int) (($this->find($id)['citizen_id'] ?? 0)) : (int) ($data['citizen_id'] ?? $data['citizenId'] ?? 0);
-        if ($citizenId <= 0) throw new \RuntimeException('Nhân khẩu là bắt buộc');
-        if (!$this->fetchOne('SELECT c.id FROM citizens c INNER JOIN households h ON h.id=c.household_id WHERE c.id=:id AND c.status <> "DELETED" AND ' . $this->activeHouseholdWhere('h') . ' AND ' . $this->tenantWhere('c', 'citizens') . ' AND ' . $this->tenantWhere('h', 'households'), $this->withTenant(['id' => $citizenId]))) throw new \RuntimeException('Không tìm thấy nhân khẩu');
-        $duplicate = $this->fetchOne('SELECT id FROM party_members WHERE citizen_id=:citizen_id AND ' . $this->tenantWhere('party_members') . ' AND (:id=0 OR id<>:id) LIMIT 1', $this->withTenant(['citizen_id' => $citizenId, 'id' => (int) ($id ?? 0)]));
-        if ($duplicate) throw new \RuntimeException('Nhân khẩu này đã có hồ sơ Đảng viên');
+        $current = $id ? $this->find($id) : null;
+        $external = $id ? $current['citizen_id'] === null : ($data['member_source'] ?? '') === 'external';
+        $citizenId = $external ? null : (int) ($id ? $current['citizen_id'] : ($data['citizen_id'] ?? $data['citizenId'] ?? 0));
+        if ($external) {
+            $profile = $data + ($current ?? []);
+            if ($this->nullable($profile['full_name'] ?? null) === null) throw new \InvalidArgumentException('Họ tên là bắt buộc đối với đảng viên ngoài thôn');
+        } else {
+            if ($citizenId <= 0) throw new \InvalidArgumentException('Vui lòng chọn nhân khẩu trong thôn');
+            $profile = $this->fetchOne('SELECT c.full_name, c.date_of_birth, c.gender, c.identity_number, c.phone, h.address FROM citizens c INNER JOIN households h ON h.id=c.household_id WHERE c.id=:id AND c.status <> "DELETED" AND ' . $this->activeHouseholdWhere('h') . ' AND ' . $this->tenantWhere('c', 'citizens') . ' AND ' . $this->tenantWhere('h', 'households'), $this->withTenant(['id' => $citizenId]));
+            if (!$profile) throw new \RuntimeException('Không tìm thấy nhân khẩu');
+            $duplicate = $this->fetchOne('SELECT id FROM party_members WHERE citizen_id=:citizen_id AND ' . $this->tenantWhere('party_members') . ' AND (:id=0 OR id<>:id) LIMIT 1', $this->withTenant(['citizen_id' => $citizenId, 'id' => (int) ($id ?? 0)]));
+            if ($duplicate) throw new \RuntimeException('Nhân khẩu này đã có hồ sơ Đảng viên');
+        }
+        $joined = $this->dateOrNull($data['joined_party_date'] ?? $data['joinedPartyDate'] ?? null);
+        $branch = $this->nullable($data['branch_name'] ?? $data['branchName'] ?? null);
+        if ($external && ($joined === null || $branch === null)) throw new \InvalidArgumentException('Vui lòng nhập chi bộ và ngày vào Đảng');
         $memberType = strtoupper(trim((string) ($data['member_type'] ?? $data['memberType'] ?? 'OFFICIAL')));
         if (!isset(self::MEMBER_TYPES[$memberType])) $memberType = 'OFFICIAL';
-        $current = $id ? $this->find($id) : null;
         $partyStatus = $this->normalizePartyStatus($data['party_status'] ?? $data['partyStatus'] ?? $data['activity_status'] ?? $data['activityStatus'] ?? ($current['party_status'] ?? 'ACTIVE'));
         $statusChangedAt = $this->dateOrNull($data['status_changed_at'] ?? $data['statusChangedAt'] ?? null);
         if (!$id || !$current || ($current['party_status'] ?? 'ACTIVE') !== $partyStatus) {
@@ -435,10 +467,16 @@ final class PartyMember extends BaseModel
         }
         return [
             'citizen_id' => $citizenId,
+            'full_name' => $this->nullable($profile['full_name']),
+            'date_of_birth' => $this->dateOrNull($profile['date_of_birth'] ?? null),
+            'gender' => $this->nullable($profile['gender'] ?? null),
+            'identity_number' => $this->nullable($profile['identity_number'] ?? null),
+            'phone' => $this->nullable($profile['phone'] ?? null),
+            'address' => $this->nullable($profile['address'] ?? null),
             'party_card_number' => $this->nullable($data['party_card_number'] ?? $data['partyCardNumber'] ?? null),
-            'joined_party_date' => $this->dateOrNull($data['joined_party_date'] ?? $data['joinedPartyDate'] ?? null),
+            'joined_party_date' => $joined,
             'official_party_date' => $this->dateOrNull($data['official_party_date'] ?? $data['officialPartyDate'] ?? null),
-            'branch_name' => $this->nullable($data['branch_name'] ?? $data['branchName'] ?? null),
+            'branch_name' => $branch,
             'parent_party_org' => $this->nullable($data['parent_party_org'] ?? $data['parentPartyOrg'] ?? null),
             'party_position' => $this->nullable($data['party_position'] ?? $data['partyPosition'] ?? null),
             'government_position' => $this->nullable($data['government_position'] ?? $data['governmentPosition'] ?? null),
@@ -484,7 +522,8 @@ final class PartyMember extends BaseModel
     private function normalize(array $row): array
     {
         $row['id'] = (int) $row['id'];
-        $row['citizen_id'] = (int) $row['citizen_id'];
+        $row['citizen_id'] = $row['citizen_id'] !== null ? (int) $row['citizen_id'] : null;
+        $row['member_source'] = $row['citizen_id'] === null ? 'external' : 'resident';
         $row['age'] = $this->age($row['date_of_birth'] ?? null);
         $row['member_type_label'] = self::MEMBER_TYPES[$row['member_type'] ?? 'OFFICIAL'] ?? (string) ($row['member_type'] ?? '');
         $row['party_status'] = $this->normalizePartyStatus($row['party_status'] ?? $row['activity_status'] ?? 'ACTIVE');
@@ -497,6 +536,7 @@ final class PartyMember extends BaseModel
 
     private function syncCitizenPartyFlag(int $citizenId, bool $enabled, int $userId): void
     {
+        if ($citizenId <= 0) return;
         $this->execute('UPDATE citizens SET party_member=:party_member, updated_by=:updated_by WHERE id=:id AND ' . $this->tenantWhere('citizens'), $this->withTenant(['id' => $citizenId, 'party_member' => $enabled ? 1 : 0, 'updated_by' => $userId]));
     }
 
@@ -526,7 +566,7 @@ final class PartyMember extends BaseModel
         $statusFilters = $filters;
         $statusFilters['party_status'] = 'ALL';
         [$where, $params] = $this->where($statusFilters, false);
-        $rows = $this->fetchAll("SELECT pm.party_status, COUNT(*) AS total FROM party_members pm INNER JOIN citizens c ON c.id=pm.citizen_id INNER JOIN households h ON h.id=c.household_id $where GROUP BY pm.party_status", $params);
+        $rows = $this->fetchAll('SELECT pm.party_status, COUNT(*) AS total ' . $this->memberFrom() . " $where GROUP BY pm.party_status", $params);
         foreach ($rows as $row) {
             $status = $this->normalizePartyStatus($row['party_status'] ?? 'ACTIVE');
             $summary[self::PARTY_STATUS_LABELS[$status]] = (int) ($row['total'] ?? 0);

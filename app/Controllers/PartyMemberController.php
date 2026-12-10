@@ -45,8 +45,11 @@ final class PartyMemberController extends BaseController
     {
         $user = $this->requirePermission('party_members', 'create');
         $input = (array) $this->input();
-        $this->requireInputFields($input, ['citizen_id' => 'Nhân khẩu']);
-        $row = $this->members->upsert($input, (int) $user['id']);
+        try {
+            $row = $this->members->upsert($input, (int) $user['id']);
+        } catch (\InvalidArgumentException $e) {
+            $this->fail($e->getMessage(), 422);
+        }
         $this->audit($user, 'party_members', 'create', 'Thêm hồ sơ Đảng viên', $row['id'] ?? null, ['before' => null, 'after' => $row]);
         $this->auditStatusChange($user, $row['id'] ?? null, null, $row);
         $this->ok($row);
@@ -57,7 +60,11 @@ final class PartyMemberController extends BaseController
         $user = $this->requirePermission('party_members', 'update');
         $before = $this->members->find((int) $id);
         if (!$before) $this->fail('Không tìm thấy hồ sơ Đảng viên', 404);
-        $row = $this->members->upsert((array) $this->input(), (int) $user['id'], (int) $id);
+        try {
+            $row = $this->members->upsert((array) $this->input(), (int) $user['id'], (int) $id);
+        } catch (\InvalidArgumentException $e) {
+            $this->fail($e->getMessage(), 422);
+        }
         $this->audit($user, 'party_members', 'update', 'Cập nhật hồ sơ Đảng viên', $id, ['before' => $before, 'after' => $row]);
         $this->auditStatusChange($user, $id, $before, $row);
         $this->ok($row);
