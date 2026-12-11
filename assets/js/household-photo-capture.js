@@ -55,6 +55,7 @@
           const input = context.target?.closest?.('.household-photo-widget')?.querySelector('[data-household-photo-capture-input]');
           input?.click();
         })
+      .register('householdPhoto.captureForHousehold', context => captureForHousehold(context.target))
       .register('householdPhoto.library', context => {
         const input = context.target?.closest?.('.household-photo-widget')?.previousElementSibling;
         if (input && input.matches('input[type="file"]')) input.click();
@@ -334,17 +335,43 @@
     }
   }
 
-  async function uploadPhoto(entityId) {
-    if (!currentFile || !entityId) return null;
+  async function captureForHousehold(button) {
+    const entityId = Number(button?.dataset.householdId);
+    const input = button?.parentElement?.querySelector('[data-household-quick-camera]');
+    if (!entityId || !input || button.disabled || !window.TenantAppCanAccess?.('file', 'upload')) return;
+    input.value = '';
+    input.onchange = async () => {
+      const file = input.files?.[0];
+      if (!file) return;
+      button.disabled = true;
+      try {
+        const optimized = await optimizeImage(file, button.dataset.householdCode);
+        await sendHouseholdPhoto(entityId, optimized);
+        toast('Đã lưu ảnh hộ.', 'success');
+        window.loadHouseholds?.({ force: true });
+        refreshGisAfterHouseholdPhotoChange(entityId);
+      } catch (error) {
+        toast(error.message || 'Không lưu được ảnh hộ.', 'error');
+      } finally {
+        input.value = '';
+        button.disabled = false;
+      }
+    };
+    input.click();
+  }
+
+  function sendHouseholdPhoto(entityId, file) {
     const formData = new FormData();
     formData.append('module', 'household');
     formData.append('entityId', String(entityId));
     formData.append('fileType', 'PHOTO');
-    formData.append('file', currentFile);
-    const uploaded = await fetchJson('/api/files', {
-      method: 'POST',
-      body: formData,
-    });
+    formData.append('file', file);
+    return fetchJson('/api/files', { method: 'POST', body: formData });
+  }
+
+  async function uploadPhoto(entityId) {
+    if (!currentFile || !entityId) return null;
+    const uploaded = await sendHouseholdPhoto(entityId, currentFile);
     currentFile = null;
     refreshGisAfterHouseholdPhotoChange(entityId);
     return uploaded;

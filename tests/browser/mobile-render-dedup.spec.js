@@ -455,3 +455,35 @@ test('mobile party cards show award icons and open badge history', async ({ page
   await awards.getByRole('button').click();
   await expect(page.locator('#partyBadgeHistory')).toBeVisible();
 });
+
+test('mobile household shortcuts save GPS and a photo to the selected household', async ({ page, context }) => {
+  const coordinates = { latitude: 20.25, longitude: 106.0, accuracy: 3 };
+  await context.grantPermissions(['geolocation']);
+  await context.setGeolocation(coordinates);
+  await openAuthenticatedApp(page);
+  await page.route('**/api/gis/households/2/**', route => route.fulfill(payload({
+    household: { id: 2, ...coordinates },
+    ...coordinates
+  })));
+  await page.route('**/api/files', route => route.fulfill(payload({ id: 43 })));
+  await page.evaluate(() => window.TenantAppNavigationController.navigate('households'));
+  await expect(page.locator('#householdRows > tr')).toHaveCount(2);
+  await page.evaluate(() => window.TenantAppMobileComponents.renderModuleScreen(document.querySelector('#householdsScreen')));
+  const card = page.locator('#householdsScreen .app-v2-record-card').filter({ hasText: 'Trần Văn B' });
+  const gps = page.waitForRequest(request => request.url().endsWith('/api/gis/households/2/location') && request.method() === 'PUT');
+  await card.getByRole('button', { name: 'Định vị' }).click();
+  expect((await gps).postDataJSON()).toMatchObject({ ...coordinates, source: 'GPS' });
+
+  await expect(card.locator('[data-household-quick-camera]')).toHaveAttribute('capture', 'environment');
+  const chooserPending = page.waitForEvent('filechooser');
+  await card.getByRole('button', { name: 'Chụp ảnh' }).click();
+  const chooser = await chooserPending;
+  const upload = page.waitForRequest(request => request.url().endsWith('/api/files') && request.method() === 'POST');
+  await chooser.setFiles({
+    name: 'house.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l2sAAAAASUVORK5CYII=', 'base64')
+  });
+  expect((await upload).postData()).toMatch(/name="entityId"\r\n\r\n2\r\n/);
+  await expect(page.locator('#householdModal')).not.toBeVisible();
+});

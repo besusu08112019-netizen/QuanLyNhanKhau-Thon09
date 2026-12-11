@@ -585,6 +585,29 @@
     } else if (options.action) {
       append(card, [AppIconButton({ icon: 'fa-ellipsis', label: 'Thao tác', action: options.action })]);
     }
+    if (options.householdActionTarget) {
+      var target = options.householdActionTarget;
+      var quickActions = el('div', 'd-flex flex-wrap gap-2');
+      quickActions.style.gridColumn = '1 / -1';
+      if (window.TenantAppCanAccess?.('gis', 'update')) {
+        var locate = el('button', 'btn btn-sm btn-outline-primary', {
+          type: 'button', 'data-platform-action': 'householdLocation.gps', 'data-household-id': target.id
+        });
+        append(locate, [icon('fa-location-crosshairs'), document.createTextNode(' Định vị')]);
+        quickActions.appendChild(locate);
+      }
+      if (window.TenantAppCanAccess?.('file', 'upload')) {
+        var capture = el('button', 'btn btn-sm btn-outline-success', {
+          type: 'button', 'data-platform-action': 'householdPhoto.captureForHousehold',
+          'data-household-id': target.id, 'data-household-code': target.code
+        });
+        append(capture, [icon('fa-camera'), document.createTextNode(' Chụp ảnh')]);
+        append(quickActions, [capture, el('input', 'd-none', {
+          type: 'file', accept: 'image/*', capture: 'environment', 'data-household-quick-camera': 'true'
+        })]);
+      }
+      if (quickActions.childElementCount) card.appendChild(quickActions);
+    }
     return card;
   }
 
@@ -2072,6 +2095,9 @@
         var title = recordTitle(fields, meta, index);
         var actions = rowActions(row, meta);
         var summaryFields = recordSummaryFields(fields, title, meta);
+        var householdTarget = screen.id === 'householdsScreen'
+          ? row.querySelector('[data-platform-action="households.detail"][data-id]')
+          : null;
         var badgeHistoryButton = screen.id === 'partyMembersScreen'
           ? row.querySelector('[data-platform-action="partyMembers.badgeHistory"]')
           : null;
@@ -2095,7 +2121,8 @@
           badges: badges,
           actions: actions,
           primaryProxy: primaryProxy(actions),
-          householdPhotoId: screen.id === 'householdsScreen' ? Number(row.getAttribute('data-household-photo-id')) : 0,
+          householdPhotoId: householdTarget ? Number(row.getAttribute('data-household-photo-id')) : 0,
+          householdActionTarget: householdTarget ? { id: householdTarget.dataset.id, code: text(householdTarget) } : null,
           badgeHistoryButton: badgeHistoryButton,
           details: recordDetails(fields.filter(function (field) {
             if (meta.showArea && isExactLabel(field.label, ['Khu vực', 'Khu'])) return false;

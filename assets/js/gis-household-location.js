@@ -207,7 +207,7 @@
       method: 'PUT',
       body: { latitude: lat, longitude: lng, source: source || 'MANUAL', accuracy: accuracy || null }
     });
-    setLocationFields(marker);
+    if (Number(currentHouseholdId()) === Number(householdId)) setLocationFields(marker);
     await refreshAfterLocationChange();
     toast('Đã lưu vị trí hộ gia đình.', 'success');
     return marker;
@@ -409,7 +409,13 @@
     window.__TenantAppHouseholdLocationActionsRegistered = true;
     actions
       .register('householdLocation.pick', () => startPicker(currentHouseholdId()))
-      .register('householdLocation.gps', context => useGps(currentHouseholdId(), context.target))
+      .register('householdLocation.gps', context => {
+        if (!can('gis', 'update')) {
+          toast('Tài khoản hiện tại không có quyền cập nhật GIS.', 'warning');
+          return;
+        }
+        useGps(Number(context.dataset.householdId) || currentHouseholdId(), context.target);
+      })
       .register('householdLocation.clear', async () => {
         const householdId = currentHouseholdId();
         if (!householdId) return;
