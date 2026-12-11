@@ -314,6 +314,7 @@
 
     const button = triggerButton || $('[data-household-location-action="gps"]');
     const originalHtml = button ? button.innerHTML : '';
+    const originalTitle = button?.title || '';
     let watchId = null;
     let timeoutId = null;
     let best = null;
@@ -322,6 +323,12 @@
 
     const setStatus = (status, accuracy) => {
       if (!button) return;
+      if (button.classList.contains('app-v2-icon-button')) {
+        const title = Number.isFinite(accuracy) ? status + ' (±' + accuracy.toFixed(1) + ' m)' : status;
+        button.title = title;
+        button.setAttribute('aria-label', title);
+        return;
+      }
       const accuracyText = Number.isFinite(Number(accuracy)) ? '<small>Sai số: ' + Number(accuracy).toFixed(1) + ' m</small>' : '<small>Đang chờ...</small>';
       button.innerHTML = '<i class="fa-solid fa-satellite-dish"></i> ' + escapeHtml(status) + '<br>' + accuracyText;
     };
@@ -329,6 +336,10 @@
       if (!button) return;
       button.disabled = false;
       button.innerHTML = originalHtml;
+      if (button.classList.contains('app-v2-icon-button')) {
+        button.title = originalTitle;
+        button.setAttribute('aria-label', originalTitle);
+      }
     };
     const stopWatch = () => {
       if (watchId != null) navigator.geolocation.clearWatch(watchId);

@@ -470,6 +470,12 @@ test('mobile household shortcuts save GPS and a photo to the selected household'
   await expect(page.locator('#householdRows > tr')).toHaveCount(2);
   await page.evaluate(() => window.TenantAppMobileComponents.renderModuleScreen(document.querySelector('#householdsScreen')));
   const card = page.locator('#householdsScreen .app-v2-record-card').filter({ hasText: 'Trần Văn B' });
+  const actionRow = card.locator('.app-v2-record-actions');
+  const buttons = actionRow.getByRole('button');
+  await expect(buttons).toHaveCount(5);
+  expect(await buttons.evaluateAll(items => items.map(button => button.getAttribute('aria-label'))))
+    .toEqual(['Xem', 'Sửa', 'Xóa', 'Định vị', 'Chụp ảnh']);
+  expect(await buttons.evaluateAll(items => new Set(items.map(button => button.offsetTop)).size)).toBe(1);
   const gps = page.waitForRequest(request => request.url().endsWith('/api/gis/households/2/location') && request.method() === 'PUT');
   await card.getByRole('button', { name: 'Định vị' }).click();
   expect((await gps).postDataJSON()).toMatchObject({ ...coordinates, source: 'GPS' });
