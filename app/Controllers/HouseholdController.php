@@ -80,6 +80,22 @@ final class HouseholdController extends BaseController
         $before = $this->households->find((int) $id);
         if (!$before) $this->fail('Không tìm thấy hộ dân', 404);
         $input = $this->input();
+        if (array_keys($input) === ['phone']) {
+            $phone = $input['phone'];
+            if ($phone !== null && !is_string($phone)) $this->fail('Số điện thoại không hợp lệ.', 422);
+            $phone = preg_replace('/[\s().-]+/', '', trim((string) $phone));
+            if (str_starts_with($phone, '+84')) $phone = '0' . substr($phone, 3);
+            if ($phone !== '' && (!preg_match('/^0[0-9]{9,10}$/D', $phone) || trim($phone, '0') === '')) {
+                $this->fail('Nhập số điện thoại từ 10 đến 11 chữ số, bắt đầu bằng 0 hoặc +84.', 422);
+            }
+            $phone = $phone === '' ? null : $phone;
+            $this->households->updateContactPhone((int) $id, $phone, (int) $user['id']);
+            $this->audit($user, 'household', 'update', 'Cập nhật số điện thoại chủ hộ', $id, [
+                'before' => ['phone' => $before['phone'] ?? null], 'after' => ['phone' => $phone],
+            ]);
+            $this->ok(['id' => (int) $id, 'phone' => $phone]);
+            return;
+        }
         $row = $this->households->update((int) $id, $input, (int) $user['id']);
         $this->movementService->afterHouseholdUpdated($before, $row, $input, (int) $user['id']);
         $row = $this->households->find((int) $id) ?: $row;

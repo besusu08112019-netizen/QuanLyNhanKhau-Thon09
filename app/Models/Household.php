@@ -99,6 +99,7 @@ final class Household extends BaseModel
         if ($ownsTransaction) $this->db->beginTransaction();
         try {
             $this->execute('UPDATE households SET household_code=:code, head_citizen_name=:head, address=:address, phone=:phone, area_code=:area, poor_household=:poor, near_poor_household=:near_poor, note=:note, residence_status=:residence_status, residence_status_mode=:residence_status_mode, current_residence_place=:current_residence_place, residence_started_at=:residence_started_at, residence_expected_return_at=:residence_expected_return_at, residence_note=:residence_note, member_residence_json=:member_residence_json, status=:status, updated_by=:user WHERE id=:id AND ' . $this->tenantWhere('households'), $this->withTenant($params));
+            if (array_key_exists('phone', $data)) $this->syncPhoneToCurrentHead($id, $params['phone'], $userId);
             if ($syncMembersAway) $this->syncCurrentMembersAway($id, $userId);
             $updated = $this->find($id);
             if (!$updated) throw new \RuntimeException('Household was not found after update');
@@ -108,6 +109,44 @@ final class Household extends BaseModel
             if ($ownsTransaction && $this->db->inTransaction()) $this->db->rollBack();
             throw $e;
         }
+    }
+
+    public function updateContactPhone(int $id, ?string $phone, int $userId): void
+    {
+        $this->db->beginTransaction();
+        try {
+            $this->execute(
+                'UPDATE households SET phone=:phone, updated_by=:user WHERE id=:id AND status<>"DELETED" AND ' . $this->tenantWhere('households'),
+                $this->withTenant(['id' => $id, 'phone' => $phone, 'user' => $userId])
+            );
+            $this->syncPhoneToCurrentHead($id, $phone, $userId);
+            $this->db->commit();
+        } catch (\Throwable $error) {
+            $this->db->rollBack();
+            throw $error;
+        }
+    }
+
+    private function syncPhoneToCurrentHead(int $householdId, ?string $phone, int $userId): void
+    {
+        $head = $this->currentHeadValueExpression('h', 'id');
+        $household = $this->fetchOne(
+            "SELECT $head AS current_head_id FROM households h WHERE h.id=:id AND "
+                . $this->statistics()->householdCondition('h') . ' AND ' . $this->tenantWhere('h', 'households'),
+            $this->withTenant(['id' => $householdId])
+        );
+        $headId = (int) ($household['current_head_id'] ?? 0);
+        if (!$headId) return;
+
+        $this->execute(
+            'UPDATE citizens SET phone=:phone, updated_by=:user WHERE id=:head_id AND household_id=:id
+             AND relationship=:relationship AND ' . $this->statistics()->currentCitizenCondition('citizens')
+                . ' AND ' . $this->tenantWhere('citizens'),
+            $this->withTenant([
+                'head_id' => $headId, 'id' => $householdId, 'phone' => $phone, 'user' => $userId,
+                'relationship' => \App\Policies\HouseholdRelationPolicy::HEAD,
+            ])
+        );
     }
 
     private function shouldSyncMembersAway(array $data, array $params): bool
@@ -537,7 +576,7 @@ final class Household extends BaseModel
 
     private function currentHeadValueExpression(string $alias, string $column): string
     {
-        return '(SELECT hhc.' . $column . ' FROM citizens hhc WHERE hhc.household_id=' . $alias . '.id AND hhc.relationship="' . \App\Policies\HouseholdRelationPolicy::HEAD . '" AND ' . $this->statistics()->currentCitizenCondition('hhc') . ' ORDER BY hhc.id LIMIT 1)';
+        return '(SELECT hhc.' . $column . ' FROM citizens hhc WHERE hhc.household_id=' . $alias . '.id AND hhc.relationship="' . \App\Policies\HouseholdRelationPolicy::HEAD . '" AND ' . $this->statistics()->currentCitizenCondition('hhc') . ' AND ' . $this->tenantWhere('hhc', 'citizens') . ' ORDER BY hhc.id LIMIT 1)';
     }
 
     public function categoryLabel(array $row): string

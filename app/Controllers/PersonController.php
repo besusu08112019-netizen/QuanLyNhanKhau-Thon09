@@ -200,7 +200,7 @@ final class PersonController extends BaseController
             $this->movementService->afterCitizenUpdated($before, $row, $input, (int) $user['id']);
             $row = $this->citizens->find((int) $id) ?: $row;
             if (array_key_exists('phone', $input)) {
-                $this->citizens->syncHeadPhoneToHousehold($row, (int) $user['id']);
+                $this->citizens->syncHeadPhoneToHousehold($row, (int) $user['id'], true);
             }
             $this->audit($user, 'citizen', 'update', 'Cập nhật nhân khẩu', $id, ['before' => $before, 'after' => $row]);
             $db->commit();

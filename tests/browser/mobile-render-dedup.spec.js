@@ -504,3 +504,29 @@ test('mobile household shortcuts save GPS and a photo to the selected household'
   expect((await upload).postData()).toMatch(/name="entityId"\r\n\r\n2\r\n/);
   await expect(page.locator('#householdModal')).not.toBeVisible();
 });
+
+test('mobile household cards save the head phone without opening the household form', async ({ page }) => {
+  await openAuthenticatedApp(page);
+  let phone = '0987654321';
+  await page.route('**/api/households?**', route => route.fulfill(payload({
+    items: [{ id: 2, household_code: 'H09-002', head_citizen_name: 'Trần Văn B', phone }],
+    total: 1
+  })));
+  await page.route('**/api/households/2', route => {
+    phone = route.request().postDataJSON().phone;
+    return route.fulfill(payload({ id: 2, phone }));
+  });
+  await page.evaluate(() => window.TenantAppNavigationController.navigate('households'));
+  await expect(page.locator('#householdRows > tr')).toHaveCount(1);
+  await page.evaluate(() => window.TenantAppMobileComponents.renderModuleScreen(document.querySelector('#householdsScreen')));
+  const card = page.locator('#householdsScreen .app-v2-record-card').filter({ hasText: 'Trần Văn B' });
+  const input = card.getByRole('textbox', { name: 'Số điện thoại chủ hộ' });
+  await expect(input).toHaveValue('0987654321');
+  await input.fill('0912345678');
+  const request = page.waitForRequest(request => request.url().endsWith('/api/households/2') && request.method() === 'PUT');
+  await card.getByRole('button', { name: 'Lưu số điện thoại chủ hộ' }).click();
+  expect((await request).postDataJSON()).toEqual({ phone: '0912345678' });
+  await expect(page.locator('#householdRows > tr')).toHaveAttribute('data-household-phone', '0912345678');
+  await expect(input).toHaveValue('0912345678');
+  await expect(page.locator('#householdModal')).not.toBeVisible();
+});

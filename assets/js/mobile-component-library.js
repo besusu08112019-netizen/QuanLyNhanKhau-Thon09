@@ -580,7 +580,10 @@
       actions.appendChild(AppIconButton(item));
     });
     var target = options.householdActionTarget;
-    if (target) card.classList.add('app-v2-household-card');
+    if (target) {
+      card.classList.add('app-v2-household-card');
+      card.appendChild(householdPhoneField(target));
+    }
     if (target && window.TenantAppCanAccess?.('gis', 'update')) {
       var locate = AppIconButton({ icon: 'fa-location-crosshairs', label: 'Định vị' });
       locate.dataset.platformAction = 'householdLocation.gps';
@@ -602,6 +605,50 @@
       append(card, [AppIconButton({ icon: 'fa-ellipsis', label: 'Thao tác', action: options.action })]);
     }
     return card;
+  }
+
+  function householdPhoneField(target) {
+    var canEdit = window.TenantAppCanAccess?.('household', 'update');
+    var field = el(canEdit ? 'form' : 'div', 'd-flex align-items-center flex-wrap gap-2');
+    field.style.gridColumn = '1 / -1';
+    var label = el('label', 'small fw-semibold', { for: 'household-phone-' + target.id });
+    label.textContent = 'Số điện thoại chủ hộ';
+    field.appendChild(label);
+    if (!canEdit) {
+      var value = el('span', 'small');
+      value.textContent = target.phone || 'Chưa có';
+      field.appendChild(value);
+      return field;
+    }
+    var input = el('input', 'form-control form-control-sm w-auto flex-grow-1', {
+      type: 'tel', id: 'household-phone-' + target.id, maxlength: '25', placeholder: 'Nhập số điện thoại'
+    });
+    input.style.minWidth = '0';
+    input.value = target.phone;
+    var save = el('button', 'btn btn-sm btn-outline-primary', { type: 'submit', 'aria-label': 'Lưu số điện thoại chủ hộ' });
+    save.textContent = 'Lưu';
+    field.addEventListener('click', function (event) { event.stopPropagation(); });
+    field.addEventListener('submit', async function (event) {
+      event.preventDefault();
+      if (save.disabled) return;
+      save.disabled = true;
+      input.readOnly = true;
+      try {
+        var updated = await window.api('/api/households/' + encodeURIComponent(target.id), {
+          method: 'PUT', body: { phone: input.value.trim() }
+        });
+        if (!updated) return;
+        window.showToast('Đã lưu số điện thoại chủ hộ.', 'success');
+        await window.loadHouseholds({ force: true });
+      } catch (error) {
+        window.showToast(error.message || 'Không lưu được số điện thoại chủ hộ.', 'danger');
+      } finally {
+        input.readOnly = false;
+        save.disabled = false;
+      }
+    });
+    append(field, [input, save]);
+    return field;
   }
 
   function metricValue(metrics, key) {
@@ -2115,7 +2162,7 @@
           actions: actions,
           primaryProxy: primaryProxy(actions),
           householdPhotoId: householdTarget ? Number(row.getAttribute('data-household-photo-id')) : 0,
-          householdActionTarget: householdTarget ? { id: householdTarget.dataset.id, code: text(householdTarget) } : null,
+          householdActionTarget: householdTarget ? { id: householdTarget.dataset.id, code: text(householdTarget), phone: row.getAttribute('data-household-phone') || '' } : null,
           badgeHistoryButton: badgeHistoryButton,
           details: recordDetails(fields.filter(function (field) {
             if (meta.showArea && isExactLabel(field.label, ['Khu vực', 'Khu'])) return false;

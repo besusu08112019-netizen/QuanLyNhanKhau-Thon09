@@ -288,24 +288,30 @@ final class Citizen extends BaseModel
             $this->withTenant(['id' => $id, 'value' => $value, 'user' => $userId]));
     }
 
-    public function syncHeadPhoneToHousehold(array $citizen, int $userId): void
+    public function syncHeadPhoneToHousehold(array $citizen, int $userId, bool $allowClear = false): void
     {
         $phone = trim((string) ($citizen['phone'] ?? ''));
-        if ($phone === '' || ($citizen['relationship'] ?? '') !== HouseholdRelationPolicy::HEAD) return;
+        if (($phone === '' && !$allowClear) || ($citizen['relationship'] ?? '') !== HouseholdRelationPolicy::HEAD) return;
+        $phone = $phone === '' ? null : $phone;
 
         $household = $this->statistics()->householdCondition('households');
         $current = $this->statistics()->currentCitizenCondition('c');
         $citizenTenant = $this->tenantWhere('c', 'citizens');
         $this->execute(
             "UPDATE households SET phone=:phone, updated_by=:user
-             WHERE id=:household_id AND head_citizen_id=:head_id
-               AND (phone IS NULL OR phone <> :phone) AND $household
+             WHERE id=:household_id AND $household
+               AND (phone <> :phone OR (phone IS NULL AND :phone IS NOT NULL) OR (phone IS NOT NULL AND :phone IS NULL))
                AND " . $this->tenantWhere('households') . "
-               AND EXISTS (
-                   SELECT 1 FROM citizens c
-                   WHERE c.id=households.head_citizen_id AND c.household_id=households.id
-                     AND c.relationship=:head_relationship AND c.phone=:phone
+               AND :head_id=(
+                   SELECT c.id FROM citizens c
+                   WHERE c.household_id=households.id AND c.relationship=:head_relationship
                      AND $current AND $citizenTenant
+                   ORDER BY c.id LIMIT 1
+               )
+               AND EXISTS (
+                   SELECT 1 FROM citizens c WHERE c.id=:head_id
+                     AND (c.phone=:phone OR (c.phone IS NULL AND :phone IS NULL))
+                     AND $citizenTenant
                )",
             $this->withTenant([
                 'phone' => $phone,
@@ -698,7 +704,7 @@ final class Citizen extends BaseModel
             'occupation' => trim((string) ($data['occupation'] ?? $fallback['occupation'] ?? $occupationDefault ?? '')) ?: null,
             'father_name' => $this->nullableString($data['fatherName'] ?? $data['father_name'] ?? $fallback['father_name'] ?? null, 255),
             'mother_name' => $this->nullableString($data['motherName'] ?? $data['mother_name'] ?? $fallback['mother_name'] ?? null, 255),
-            'phone' => trim((string) ($data['phone'] ?? $fallback['phone'] ?? '')) ?: null,
+            'phone' => trim((string) (array_key_exists('phone', $data) ? $data['phone'] : ($fallback['phone'] ?? ''))) ?: null,
             'residency' => $this->residency($data['residency_status'] ?? $data['permanentAddress'] ?? $fallback['residency_status'] ?? 'PERMANENT'),
             'current_address' => trim((string) ($data['currentAddress'] ?? $data['current_address'] ?? $fallback['current_address'] ?? '')) ?: null,
             'education' => trim((string) ($data['educationLevel'] ?? $data['education_level'] ?? $fallback['education_level'] ?? $studentDefaults['education'] ?? '')) ?: null,
