@@ -18,8 +18,8 @@ final class WebPushService
 
     public function prepare(): bool
     {
-        if ($this->enabled()) return true;
         if (!function_exists('openssl_pkey_new')) return false;
+        if ($this->loadKeyPair($this->config)) return true;
         $file = RuntimePaths::storageRoot() . '/web-push-keys.json';
         $handle = @fopen($file, 'c+b');
         if (!$handle) return false;
@@ -27,28 +27,36 @@ final class WebPushService
         try {
             if (!flock($handle, LOCK_EX)) return false;
             $stored = stream_get_contents($handle);
-            if ($stored !== false && $stored !== '') {
-                $this->config = json_decode($stored, true) ?: [];
-                return $this->enabled();
+            if ($stored === false) return false;
+            if ($stored !== '') {
+                $config = json_decode($stored, true);
+                return is_array($config) && $this->loadKeyPair($config);
             }
             $key = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1']);
             if (!$key || !openssl_pkey_export($key, $private)) return false;
-            $ec = openssl_pkey_get_details($key)['ec'] ?? [];
-            if (!isset($ec['x'], $ec['y'])) return false;
-            $config = [
-                'public_key' => $this->base64Url("\x04" . str_pad($ec['x'], 32, "\0", STR_PAD_LEFT) . str_pad($ec['y'], 32, "\0", STR_PAD_LEFT)),
-                'private_key_pem' => $private,
-            ];
-            $encoded = json_encode($config, JSON_THROW_ON_ERROR);
+            if (!$this->loadKeyPair(['private_key_pem' => $private])) return false;
+            $encoded = json_encode($this->config, JSON_THROW_ON_ERROR);
             if (fwrite($handle, $encoded) !== strlen($encoded) || !fflush($handle)) {
                 ftruncate($handle, 0);
                 return false;
             }
-            $this->config = $config;
             return true;
         } finally {
             fclose($handle);
         }
+    }
+
+    private function loadKeyPair(array $config): bool
+    {
+        $private = trim((string)($config['private_key_pem'] ?? ''));
+        $key = $private === '' ? false : @openssl_pkey_get_private($private);
+        $ec = $key ? (openssl_pkey_get_details($key)['ec'] ?? []) : [];
+        if (($ec['curve_oid'] ?? '') !== '1.2.840.10045.3.1.7' || !isset($ec['x'], $ec['y'])
+            || strlen($ec['x']) > 32 || strlen($ec['y']) > 32) return false;
+
+        $config['public_key'] = $this->base64Url("\x04" . str_pad($ec['x'], 32, "\0", STR_PAD_LEFT) . str_pad($ec['y'], 32, "\0", STR_PAD_LEFT));
+        $this->config = $config;
+        return true;
     }
 
     public function sendTest(int $userId, string $endpoint): ?bool

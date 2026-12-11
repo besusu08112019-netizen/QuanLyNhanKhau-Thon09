@@ -578,7 +578,11 @@ test('mobile notifications register, test and revoke a push subscription', async
       active: {},
       pushManager: {
         getSubscription: async () => subscription,
-        subscribe: async () => {
+        subscribe: async ({ applicationServerKey }) => {
+          if (!(applicationServerKey instanceof ArrayBuffer) || applicationServerKey.byteLength !== 65
+              || new Uint8Array(applicationServerKey)[0] !== 4) {
+            throw new DOMException('Invalid applicationServerKey', 'InvalidAccessError');
+          }
           subscription = { endpoint, unsubscribe: async () => { subscription = null; return true; } };
           return subscription;
         }
@@ -592,7 +596,11 @@ test('mobile notifications register, test and revoke a push subscription', async
     const path = new URL(request.url()).pathname.split('/').pop();
     const method = request.method();
     requests.push({ path, method, body: request.postDataJSON() });
-    if (path === 'key') return route.fulfill(payload({ publicKey: 'mock-vapid-key' }));
+    if (path === 'key') {
+      const { createECDH } = require('node:crypto');
+      const key = createECDH('prime256v1');
+      return route.fulfill(payload({ publicKey: key.generateKeys().toString('base64url') }));
+    }
     if (path === 'test') return route.fulfill(payload({ sent: true }));
     return route.fulfill(payload({ active: method === 'POST' }));
   });
