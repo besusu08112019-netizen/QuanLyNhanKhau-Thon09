@@ -16,6 +16,12 @@ function matchesSearch(row, keys, query) {
 
 async function mockApis(page) {
   await page.route('**/api/**', async (route) => {
+    if (new URL(route.request().url()).pathname === '/api/files/42/preview') {
+      return route.fulfill({
+        contentType: 'image/png',
+        body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l2sAAAAASUVORK5CYII=', 'base64')
+      });
+    }
     const url = new URL(route.request().url());
     const path = url.pathname;
     if (path === '/api/public/login-config') return route.fulfill(payload({ settings: {}, metrics: {} }));
@@ -23,7 +29,7 @@ async function mockApis(page) {
     if (path === '/api/households') {
       const search = url.searchParams.get('search') || '';
       const rows = [
-        { id: 1, household_code: 'H09-001', head_citizen_name: 'Nguyễn Văn A', area_code: '01', address: 'Xóm 1 Thon mau', phone: '0912345678', at_home_count: 4, away_count: 0, household_type: 'normal' },
+        { id: 1, household_code: 'H09-001', head_citizen_name: 'Nguyễn Văn A', area_code: '01', photo_file_id: 42, address: 'Xóm 1 Thon mau', phone: '0912345678', at_home_count: 4, away_count: 0, household_type: 'normal' },
         { id: 2, household_code: 'H09-002', head_citizen_name: 'Trần Văn B', address: 'Xóm 2 Thon mau', phone: '0987654321', at_home_count: 3, away_count: 1, household_type: 'normal' }
       ];
       const items = rows.filter((row) => matchesSearch(row, ['household_code', 'head_citizen_name', 'address', 'phone'], search));
@@ -243,6 +249,11 @@ test('mobile shared search indexes household and person names, codes and address
   const householdCards = page.locator('#householdsScreen .app-v2-record-card');
   const householdSearch = page.locator('#householdsScreen .app-v2-filter-bar .app-v2-search input');
   await expect(householdCards).toHaveCount(2);
+  const photographedHousehold = householdCards.filter({ hasText: 'Nguyễn Văn A' });
+  const householdPhoto = photographedHousehold.getByRole('img', { name: 'Ảnh hộ' });
+  await expect(householdPhoto).toBeVisible();
+  expect((await householdPhoto.boundingBox()).x).toBeLessThan((await photographedHousehold.locator('h3').boundingBox()).x);
+  await expect(householdCards.filter({ hasText: 'Trần Văn B' }).locator('.app-v2-card-icon')).toBeVisible();
   await expect(householdCards.filter({ hasText: 'Nguyễn Văn A' }).locator('[data-app-v2-summary-key="resident-area"]')).toHaveText('Khu vực: 01');
 
   await householdSearch.fill('Nguyễn');

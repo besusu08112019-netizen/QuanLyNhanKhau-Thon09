@@ -563,6 +563,18 @@
       }
     }
     append(card, [iconWrap, textWrap]);
+    if (options.householdPhotoId && typeof window.hydrateAuthenticatedPreviews === 'function') {
+      var photo = el('img', 'rounded object-fit-cover', {
+        alt: 'Ảnh hộ', width: '100', height: '100', decoding: 'async',
+        'data-auth-preview': options.householdPhotoId
+      });
+      photo.addEventListener('load', function () {
+        if (photo.naturalWidth) iconWrap.replaceWith(photo);
+      }, { once: true });
+      var preview = el('div');
+      preview.appendChild(photo);
+      window.hydrateAuthenticatedPreviews(preview);
+    }
     var actionList = options.actions || [];
     if (actionList.length) {
       var actions = el('div', 'app-v2-record-actions');
@@ -2083,6 +2095,7 @@
           badges: badges,
           actions: actions,
           primaryProxy: primaryProxy(actions),
+          householdPhotoId: screen.id === 'householdsScreen' ? Number(row.getAttribute('data-household-photo-id')) : 0,
           badgeHistoryButton: badgeHistoryButton,
           details: recordDetails(fields.filter(function (field) {
             if (meta.showArea && isExactLabel(field.label, ['Khu vực', 'Khu'])) return false;
