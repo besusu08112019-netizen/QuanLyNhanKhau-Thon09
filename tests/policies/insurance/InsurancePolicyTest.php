@@ -3,18 +3,25 @@
 use App\Policies\InsurancePolicy;
 use App\Services\HealthInsuranceDefaultService;
 
-policy_test('InsurancePolicy default occupations remain stable', function (): void {
-    $today = new DateTimeImmutable(PolicyTestMatrix::BASE_DATE);
+policy_test('InsurancePolicy assigns a student occupation without assigning one at age 70', function (): void {
+    $today = new DateTimeImmutable(PolicyTestMatrix::BASE_DATE, new DateTimeZone('Asia/Ho_Chi_Minh'));
 
     policy_assert_same(InsurancePolicy::STUDENT_OCCUPATION, InsurancePolicy::defaultOccupationForDateOfBirth('2009-01-01', $today), 'Student academic age must keep BHYT occupation default.');
-    policy_assert_same(InsurancePolicy::ELDERLY_OCCUPATION, InsurancePolicy::defaultOccupationForDateOfBirth('1956-07-29', $today), 'Age 70 must keep elderly BHYT occupation default.');
+    policy_assert_same(null, InsurancePolicy::defaultOccupationForDateOfBirth('1956-07-29', $today), 'Age 70 alone must not assign a default occupation.');
     policy_assert_same(null, InsurancePolicy::defaultOccupationForDateOfBirth('1967-07-29', $today), 'Working-age citizen must not receive BHYT occupation default.');
 });
 
-policy_test('InsurancePolicy occupation eligibility remains stable', function (): void {
+policy_test('InsurancePolicy uses confirmed coverage for older citizens', function (): void {
     policy_assert_same(1, InsurancePolicy::defaultForLaborOccupation(InsurancePolicy::STUDENT_OCCUPATION), 'Student occupation must default to BHYT.');
-    policy_assert_same(1, InsurancePolicy::defaultForLaborOccupation(InsurancePolicy::ELDERLY_OCCUPATION), 'Elderly occupation must default to BHYT.');
-    policy_assert_same(1, InsurancePolicy::defaultForLaborOccupation('nguoi cao tuoi 70+'), 'Normalized elderly occupation must default to BHYT.');
+    policy_assert_same(null, InsurancePolicy::defaultForLaborOccupation(InsurancePolicy::ELDERLY_OCCUPATION), 'An elderly occupation alone must not record BHYT.');
+    policy_assert_same(null, InsurancePolicy::defaultForLaborOccupation('nguoi cao tuoi 70+'), 'A legacy elderly occupation alone must not record BHYT.');
+    $today = new DateTimeImmutable(PolicyTestMatrix::BASE_DATE, new DateTimeZone('Asia/Ho_Chi_Minh'));
+    $citizen = ['date_of_birth' => '1956-07-28', 'health_insurance_group' => 'Người cao tuổi'];
+    policy_assert_false(InsurancePolicy::hasIndefiniteHealthInsurance($citizen, $today), 'The citizen must have confirmed enrollment.');
+    $citizen['has_health_insurance'] = 1;
+    policy_assert_false(InsurancePolicy::hasIndefiniteHealthInsurance($citizen, $today), 'A policy group label alone must not confirm indefinite coverage.');
+    policy_assert_true(InsurancePolicy::hasIndefiniteHealthInsurance($citizen + ['health_insurance_policy_confirmed' => 1], $today),
+        'A citizen aged 70 with confirmed enrollment in the elderly group must retain indefinite BHYT.');
     policy_assert_same(null, InsurancePolicy::defaultForLaborOccupation('Lao dong'), 'Normal labor occupation must not default to BHYT.');
     policy_assert_same('', InsurancePolicy::normalize(null), 'Empty occupation normalization must stay empty.');
 });
@@ -28,7 +35,7 @@ policy_test('InsurancePolicy SQL predicates remain backward compatible', functio
 });
 
 policy_test('InsurancePolicy compatibility facade remains stable', function (): void {
-    $today = new DateTimeImmutable(PolicyTestMatrix::BASE_DATE);
+    $today = new DateTimeImmutable(PolicyTestMatrix::BASE_DATE, new DateTimeZone('Asia/Ho_Chi_Minh'));
 
     policy_assert_same(InsurancePolicy::ELDERLY_OCCUPATION, HealthInsuranceDefaultService::ELDERLY_OCCUPATION, 'Facade elderly constant must delegate to InsurancePolicy.');
     policy_assert_same(InsurancePolicy::eligibleOccupations(), HealthInsuranceDefaultService::eligibleOccupations(), 'Facade occupation list must match InsurancePolicy.');

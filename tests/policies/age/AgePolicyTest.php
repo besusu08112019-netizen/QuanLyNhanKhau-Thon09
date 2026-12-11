@@ -79,12 +79,11 @@ policy_test('AgePolicy golden dataset remains stable', function (): void {
     }
 });
 
-policy_test('AgePolicy integrations keep occupation default', function (): void {
+policy_test('Turning 70 triggers review without assigning an occupation', function (): void {
     $today = new DateTimeImmutable(PolicyTestMatrix::BASE_DATE);
 
-    policy_assert_same(
-        HealthInsuranceDefaultService::ELDERLY_OCCUPATION,
-        HealthInsuranceDefaultService::defaultOccupationForDateOfBirth('1956-07-29', $today),
-        'Age 70 must keep elderly occupation default.'
-    );
+    policy_assert_same(70, AgePolicy::ageFromDate('1956-07-29', $today), 'The citizen must be recognized as 70.');
+    policy_assert_same(70, AgePolicy::BHYT_DEFAULT_AGE, 'The BHYT review threshold must remain 70.');
+    policy_assert_same(null, HealthInsuranceDefaultService::defaultOccupationForDateOfBirth('1956-07-29', $today),
+        'Reaching the BHYT review age must not modify occupation.');
 });
