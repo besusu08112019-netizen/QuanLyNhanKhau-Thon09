@@ -66,10 +66,17 @@ final class NotificationController extends BaseController
         $user = $this->requirePermission('notification', 'read');
         $endpoint = $this->input('endpoint');
         if (!is_string($endpoint) || !PushSubscription::supportedEndpoint($endpoint)) $this->fail('Kênh thông báo không hợp lệ.', 422);
-        $sent = (new WebPushService())->sendTest((int)$user['id'], $endpoint);
+        $items = $this->notifications->visibleItems($this->notifications->generated(), $user);
+        if (!$items) $this->fail('Hiện tại thôn chưa có cảnh báo để gửi thử.', 422);
+
+        $priority = ['urgent' => 0, 'high' => 1, 'medium' => 2];
+        usort($items, static fn(array $a, array $b): int =>
+            ($priority[$a['priority']] ?? 3) <=> ($priority[$b['priority']] ?? 3));
+        $payload = $this->notifications->pushPayload($items[0]);
+        $sent = (new WebPushService())->sendTest((int)$user['id'], $endpoint, $payload);
         if ($sent === null) $this->fail('Hãy bật thông báo trên thiết bị hoặc đợi 30 giây trước khi gửi lại.', 429);
         if (!$sent) $this->fail('Dịch vụ thông báo chưa nhận được yêu cầu. Hãy tắt rồi bật lại thông báo trên thiết bị.', 502);
-        $this->ok(['sent' => true]);
+        $this->ok(['sent' => true, 'title' => $payload['title']]);
     }
 
     public function read(string $key): void

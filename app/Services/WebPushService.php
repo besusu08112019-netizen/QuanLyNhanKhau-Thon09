@@ -59,17 +59,13 @@ final class WebPushService
         return true;
     }
 
-    public function sendTest(int $userId, string $endpoint): ?bool
+    public function sendTest(int $userId, string $endpoint, array $payload): ?bool
     {
         if (!PushSubscription::supportedEndpoint($endpoint) || !$this->prepare()
             || !$this->subscriptions->reserveTest($userId, $endpoint)) return null;
         foreach ($this->subscriptions->activeForUser($userId) as $subscription) {
             if ($subscription['endpoint'] !== $endpoint) continue;
-            return $this->sendToSubscription($subscription, [
-                'title' => 'Thông báo đẩy thử nghiệm',
-                'body' => 'Điện thoại đã nhận được thông báo từ hệ thống.',
-                'tag' => 'push-test',
-            ]);
+            return $this->sendToSubscription($subscription, $payload);
         }
         return null;
     }

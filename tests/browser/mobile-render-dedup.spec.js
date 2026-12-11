@@ -605,7 +605,7 @@ test('mobile notifications register, test and revoke a push subscription', async
       const key = createECDH('prime256v1');
       return route.fulfill(payload({ publicKey: key.generateKeys().toString('base64url') }));
     }
-    if (path === 'test') return route.fulfill(payload({ sent: true }));
+    if (path === 'test') return route.fulfill(payload({ sent: true, title: '4 người sắp đủ 70 tuổi' }));
     return route.fulfill(payload({ active: method === 'POST' }));
   });
   await page.locator('#notificationBtn').click();
@@ -613,7 +613,7 @@ test('mobile notifications register, test and revoke a push subscription', async
   await panel.getByRole('button', { name: 'Bật thông báo đẩy' }).click();
   await expect(panel.getByRole('button', { name: 'Tắt thông báo đẩy' })).toBeVisible();
   await panel.getByRole('button', { name: 'Gửi thử' }).click();
-  await expect(panel.getByRole('status')).toContainText('đã nhận yêu cầu gửi thử');
+  await expect(panel.getByRole('status')).toHaveText('Đã gửi cảnh báo: 4 người sắp đủ 70 tuổi');
   await panel.getByRole('button', { name: 'Tắt thông báo đẩy' }).click();
   await expect(panel.getByRole('button', { name: 'Bật thông báo đẩy' })).toBeVisible();
   expect(requests).toEqual([
