@@ -411,3 +411,36 @@ test('mobile shared component shells avoid blank panels, vertical toolbars and o
     expect(metrics.verticalActionGroups, `${screen} vertical toolbar`).toEqual([]);
   }
 });
+
+test('mobile party cards show award icons and open badge history', async ({ page }) => {
+  await openAuthenticatedApp(page);
+  await page.route('**/api/party-members**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/party-members/catalogs') return route.fulfill(payload({}));
+    if (path === '/api/party-members/1/badge-receipt') {
+      return route.fulfill(payload({ full_name: 'Đảng viên A', items: [] }));
+    }
+    if (path !== '/api/party-members') return route.fallback();
+    return route.fulfill(payload({
+      items: [
+        { id: 1, full_name: 'Đảng viên A', badge_award_count: 2 },
+        { id: 2, full_name: 'Đảng viên B', badge_award_count: 0 }
+      ],
+      total: 2,
+      totalPages: 1
+    }));
+  });
+
+  await page.evaluate(() => window.TenantAppNavigationController.navigate('partyMembers'));
+  await expect(page.locator('#partyMemberRows > tr')).toHaveCount(2);
+  await page.evaluate(() => window.TenantAppMobileComponents.renderModuleScreen(document.querySelector('#partyMembersScreen')));
+  const cards = page.locator('#partyMembersScreen .app-v2-record-card');
+  const awards = cards.filter({ hasText: 'Đảng viên A' }).locator('[data-app-v2-party-badge]');
+  await expect(awards).toContainText('Huy hiệu Đảng');
+  await expect(awards.locator('.fa-award.text-warning:visible')).toHaveCount(2);
+  const noAwards = cards.filter({ hasText: 'Đảng viên B' }).locator('[data-app-v2-party-badge]');
+  await expect(noAwards.getByRole('button')).toBeVisible();
+  await expect(noAwards.locator('.fa-award.text-warning')).toHaveCount(0);
+  await awards.getByRole('button').click();
+  await expect(page.locator('#partyBadgeHistory')).toBeVisible();
+});

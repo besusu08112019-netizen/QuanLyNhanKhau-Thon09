@@ -510,6 +510,13 @@
     meta.textContent = options.meta || 'Đang cập nhật';
     append(iconWrap, [icon(options.icon || 'fa-file-lines')]);
     append(textWrap, [title]);
+    if (options.badgeHistoryButton) {
+      var badgeHistory = el('div', 'd-flex align-items-center flex-wrap gap-2 mb-1', { 'data-app-v2-party-badge': 'true' });
+      var badgeLabel = el('span', 'small text-muted');
+      badgeLabel.textContent = 'Huy hiệu Đảng';
+      append(badgeHistory, [badgeLabel, options.badgeHistoryButton.cloneNode(true)]);
+      textWrap.appendChild(badgeHistory);
+    }
     if (summaryFields.length) {
       var summary = el('div', 'app-v2-record-summary');
       summaryFields.forEach(function (field) {
@@ -2053,6 +2060,9 @@
         var title = recordTitle(fields, meta, index);
         var actions = rowActions(row, meta);
         var summaryFields = recordSummaryFields(fields, title, meta);
+        var badgeHistoryButton = screen.id === 'partyMembersScreen'
+          ? row.querySelector('[data-platform-action="partyMembers.badgeHistory"]')
+          : null;
         if (meta.showArea) {
           var areaField = pickExactField(fields, ['Khu vực', 'Khu']);
           var areaCode = cleanLabel(row.getAttribute('data-area-code') || (areaField && areaField.value) || '');
@@ -2073,9 +2083,11 @@
           badges: badges,
           actions: actions,
           primaryProxy: primaryProxy(actions),
-          details: recordDetails(meta.showArea ? fields.filter(function (field) {
-            return !isExactLabel(field.label, ['Khu vực', 'Khu']);
-          }) : fields, title, summaryFields, meta)
+          badgeHistoryButton: badgeHistoryButton,
+          details: recordDetails(fields.filter(function (field) {
+            if (meta.showArea && isExactLabel(field.label, ['Khu vực', 'Khu'])) return false;
+            return !badgeHistoryButton || !isExactLabel(field.label, ['Huy hiệu Đảng']);
+          }), title, summaryFields, meta)
         };
       });
     }
