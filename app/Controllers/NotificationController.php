@@ -4,6 +4,8 @@ namespace App\Controllers;
 
 use App\Core\BaseController;
 use App\Models\NotificationCenter;
+use App\Models\PushSubscription;
+use App\Services\WebPushService;
 
 final class NotificationController extends BaseController
 {
@@ -19,6 +21,46 @@ final class NotificationController extends BaseController
     {
         $user = $this->requirePermission('notification', 'read');
         $this->okOrFallback(fn() => $this->notifications->list((int)$user['id'], $this->query()), ['items' => [], 'unread' => 0, 'total' => 0, 'generatedAt' => date('c')], 'notifications.index');
+    }
+
+    public function pushKey(): void
+    {
+        $this->requirePermission('notification', 'read');
+        $push = new WebPushService();
+        if (!$push->prepare()) $this->fail('Không khởi tạo được thông báo đẩy.', 503);
+        $this->ok(['publicKey' => $push->publicKey()]);
+    }
+
+    public function subscribePush(): void
+    {
+        $user = $this->requirePermission('notification', 'read');
+        $subscription = $this->input();
+        if (!is_string($subscription['endpoint'] ?? null) || !PushSubscription::supportedEndpoint($subscription['endpoint'])) {
+            $this->fail('Thiết bị chưa cung cấp kênh thông báo hợp lệ.', 422);
+        }
+        // This application sends generic, payload-free messages.
+        (new PushSubscription())->saveForUser((int)$user['id'], ['endpoint' => $subscription['endpoint']]);
+        $this->ok(['active' => true]);
+    }
+
+    public function unsubscribePush(): void
+    {
+        $user = $this->requirePermission('notification', 'read');
+        $endpoint = $this->input('endpoint');
+        if (!is_string($endpoint) || !PushSubscription::supportedEndpoint($endpoint)) $this->fail('Kênh thông báo không hợp lệ.', 422);
+        (new PushSubscription())->removeForUser((int)$user['id'], $endpoint);
+        $this->ok(['active' => false]);
+    }
+
+    public function testPush(): void
+    {
+        $user = $this->requirePermission('notification', 'read');
+        $endpoint = $this->input('endpoint');
+        if (!is_string($endpoint) || !PushSubscription::supportedEndpoint($endpoint)) $this->fail('Kênh thông báo không hợp lệ.', 422);
+        $sent = (new WebPushService())->sendTest((int)$user['id'], $endpoint);
+        if ($sent === null) $this->fail('Hãy bật thông báo trên thiết bị hoặc đợi 30 giây trước khi gửi lại.', 429);
+        if (!$sent) $this->fail('Dịch vụ thông báo chưa nhận được yêu cầu. Hãy tắt rồi bật lại thông báo trên thiết bị.', 502);
+        $this->ok(['sent' => true]);
     }
 
     public function read(string $key): void

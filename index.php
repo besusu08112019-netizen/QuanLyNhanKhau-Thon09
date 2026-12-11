@@ -1314,6 +1314,10 @@ $router->get('/api/operation-center/system-logs', [OperationCenterController::cl
 $router->get('/api/operation-center/export-report', [OperationCenterController::class, 'exportReport']);
 $router->get('/api/operation-center/export-logs', [OperationCenterController::class, 'exportLogs']);
 $router->get('/api/notifications', [NotificationController::class, 'index']);
+$router->get('/api/notifications/push/key', [NotificationController::class, 'pushKey']);
+$router->post('/api/notifications/push/subscription', [NotificationController::class, 'subscribePush']);
+$router->delete('/api/notifications/push/subscription', [NotificationController::class, 'unsubscribePush']);
+$router->post('/api/notifications/push/test', [NotificationController::class, 'testPush']);
 $router->post('/api/notifications/read-all', [NotificationController::class, 'readAll']);
 $router->post('/api/notifications/{key}/read', [NotificationController::class, 'read']);
 $router->post('/api/notifications/{key}/dismiss', [NotificationController::class, 'dismiss']);

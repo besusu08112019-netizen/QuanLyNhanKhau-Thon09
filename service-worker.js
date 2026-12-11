@@ -1,4 +1,4 @@
-const PWA_VERSION = 'tenant-pwa-v20261211-desktop-type-33';
+const PWA_VERSION = 'tenant-pwa-v20261211-web-push-34';
 const APP_BASE_PATH = new URL('./', self.location.href).pathname;
 const TENANT_NAMESPACE = `${self.location.host}${APP_BASE_PATH}`.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'tenant';
 const CACHE_PREFIX = `${TENANT_NAMESPACE}-${PWA_VERSION}`;
@@ -49,7 +49,7 @@ const STATIC_ASSETS = [
   withBase('assets/js/mobile-component-library.min.js?v=20261211-person-presence-32'),
   withBase('assets/js/gis-household-location.min.js?v=20261211-house-action-row-29'),
   withBase('assets/js/household-photo-capture.min.js?v=20261211-house-actions-28'),
-  withBase('assets/js/app.utf8.min.js?v=20261211-person-presence-32'),
+  withBase('assets/js/app.utf8.min.js?v=20261211-web-push-34'),
   withBase('assets/js/csrf.min.js'),
   withBase('assets/js/session.min.js'),
   withBase('assets/js/admin.utf8.min.js?v=20261211-person-presence-32'),
@@ -129,7 +129,8 @@ self.addEventListener('push', event => {
 
 self.addEventListener('notificationclick', event => {
   event.notification.close();
-  const url = new URL((event.notification.data && event.notification.data.url) || '/', self.location.origin).href;
+  const target = new URL((event.notification.data && event.notification.data.url) || '/', self.location.origin);
+  const url = target.origin === self.location.origin ? target.href : self.location.origin + '/';
   event.waitUntil((async () => {
     const clientsList = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     for (const client of clientsList) {

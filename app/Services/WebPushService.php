@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\PushSubscription;
+use App\Core\RuntimePaths;
 
 final class WebPushService
 {
@@ -13,6 +14,54 @@ final class WebPushService
     {
         $this->config = is_file(BASE_PATH . '/config/push.php') ? require BASE_PATH . '/config/push.php' : [];
         $this->subscriptions = $subscriptions ?? new PushSubscription();
+    }
+
+    public function prepare(): bool
+    {
+        if ($this->enabled()) return true;
+        if (!function_exists('openssl_pkey_new')) return false;
+        $file = RuntimePaths::storageRoot() . '/web-push-keys.json';
+        $handle = @fopen($file, 'c+b');
+        if (!$handle) return false;
+        @chmod($file, 0600);
+        try {
+            if (!flock($handle, LOCK_EX)) return false;
+            $stored = stream_get_contents($handle);
+            if ($stored !== false && $stored !== '') {
+                $this->config = json_decode($stored, true) ?: [];
+                return $this->enabled();
+            }
+            $key = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1']);
+            if (!$key || !openssl_pkey_export($key, $private)) return false;
+            $ec = openssl_pkey_get_details($key)['ec'] ?? [];
+            if (!isset($ec['x'], $ec['y'])) return false;
+            $config = [
+                'public_key' => $this->base64Url("\x04" . str_pad($ec['x'], 32, "\0", STR_PAD_LEFT) . str_pad($ec['y'], 32, "\0", STR_PAD_LEFT)),
+                'private_key_pem' => $private,
+            ];
+            $encoded = json_encode($config, JSON_THROW_ON_ERROR);
+            if (fwrite($handle, $encoded) !== strlen($encoded) || !fflush($handle)) {
+                ftruncate($handle, 0);
+                return false;
+            }
+            $this->config = $config;
+            return true;
+        } finally {
+            fclose($handle);
+        }
+    }
+
+    public function sendTest(int $userId, string $endpoint): ?bool
+    {
+        if (!PushSubscription::supportedEndpoint($endpoint) || !$this->prepare()
+            || !$this->subscriptions->reserveTest($userId, $endpoint)) return null;
+        foreach ($this->subscriptions->activeForUser($userId) as $subscription) {
+            if ($subscription['endpoint'] !== $endpoint) continue;
+            $status = $this->send($endpoint);
+            if (in_array($status, [404, 410], true)) $this->subscriptions->deactivate((int)$subscription['id']);
+            return $status >= 200 && $status < 300;
+        }
+        return null;
     }
 
     public function publicKey(): string
@@ -27,7 +76,7 @@ final class WebPushService
 
     public function sendToUser(int $userId): array
     {
-        if (!$this->enabled()) {
+        if (!$this->prepare()) {
             return ['sent' => 0, 'failed' => 0, 'disabled' => true];
         }
         $sent = 0;
@@ -49,6 +98,7 @@ final class WebPushService
 
     private function send(string $endpoint): int
     {
+        if (!PushSubscription::supportedEndpoint($endpoint)) return 0;
         $headers = [
             'TTL: 60',
             'Content-Length: 0',
@@ -61,6 +111,7 @@ final class WebPushService
                 'header' => implode("\r\n", $headers),
                 'content' => '',
                 'ignore_errors' => true,
+                'follow_location' => 0,
                 'timeout' => 8,
             ],
         ]);

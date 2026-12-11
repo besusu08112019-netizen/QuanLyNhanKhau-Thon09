@@ -2,7 +2,9 @@
   'use strict';
 
   const API = '/api/notifications';
-  const state = { ready: false, items: [], unread: 0, timer: null, lastKeys: new Set() };
+  const state = { ready: false, items: [], unread: 0, pushBusy: false, pushActive: false };
+  const PUSH = API + '/push';
+  const pushOwnerKey = window.tenantStorageKey('pushOwner');
   const $ = (selector, root = document) => root.querySelector(selector);
   const safe = value => String(value ?? '').replace(/[&<>'"]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#039;', '"': '&quot;' }[char]));
   const number = value => new Intl.NumberFormat('vi-VN').format(Number(value || 0));
@@ -10,15 +12,21 @@
 
   document.addEventListener('DOMContentLoaded', init);
   document.addEventListener('tenant:auth-state', event => {
-    if (event.detail?.authenticated === false) clear();
-    else load();
+    if (event.detail?.authenticated === false) {
+      clear();
+      localStorage.removeItem(pushOwnerKey);
+      currentSubscription().then(subscription => subscription?.unsubscribe()).catch(() => {});
+    } else {
+      load();
+      refreshPushControls();
+    }
   });
 
   function init() {
     installShell();
     bind();
     load();
-    state.timer = window.setInterval(load, 60000);
+    window.setInterval(load, 60000);
   }
 
   function installShell() {
@@ -27,7 +35,7 @@
     if (!button) return;
     button.setAttribute('aria-expanded', 'false');
     button.dataset.platformAction = 'notifications.toggle';
-    button.insertAdjacentHTML('afterend', '<section id="notificationPanel" class="notification-center-panel d-none" aria-label="Thong bao"><div class="notification-center-head"><strong>Thong bao</strong><button class="btn btn-sm btn-link" type="button" data-platform-action="notifications.readAll">Doc tat ca</button></div><div id="notificationRows" class="notification-center-list"></div><div class="notification-center-foot"><button class="btn btn-sm btn-outline-secondary" type="button" data-platform-action="notifications.permission"><i class="fa-solid fa-bell"></i> Bat thong bao he thong</button></div></section>');
+    button.insertAdjacentHTML('afterend', '<section id="notificationPanel" class="notification-center-panel d-none" aria-label="Thông báo"><div class="notification-center-head"><strong>Thông báo</strong><button class="btn btn-sm btn-link" type="button" data-platform-action="notifications.readAll">Đọc tất cả</button></div><div id="notificationRows" class="notification-center-list"></div><div class="notification-center-foot flex-wrap"><button class="btn btn-sm btn-outline-primary" type="button" id="notificationPushToggle" data-platform-action="notifications.permission">Bật thông báo đẩy</button><button class="btn btn-sm btn-outline-secondary d-none" type="button" id="notificationPushTest" data-platform-action="notifications.testPush">Gửi thử</button><small id="notificationPushStatus" class="w-100" role="status"></small></div></section>');
     if (!document.getElementById('notification-center-style')) {
       const style = document.createElement('style');
       style.id = 'notification-center-style';
@@ -53,7 +61,8 @@
       .register({ key: 'notifications.read', handler: ({ dataset }) => markRead(dataset.key || '', true) })
       .register({ key: 'notifications.dismiss', handler: ({ dataset }) => dismiss(dataset.key || '') })
       .register({ key: 'notifications.readAll', handler: readAll })
-      .register({ key: 'notifications.permission', handler: requestPermission });
+      .register({ key: 'notifications.permission', handler: togglePush })
+      .register({ key: 'notifications.testPush', handler: testPush });
   }
 
   async function api(path, options = {}) {
@@ -72,12 +81,9 @@
     if (!$('#notificationBtn') || !window.App?.user) return;
     try {
       const data = await api(API + '?limit=50', { cacheTtl: 15000 });
-      const oldKeys = state.lastKeys;
       state.items = data.items || [];
       state.unread = Number(data.unread || 0);
-      state.lastKeys = new Set(state.items.map(item => item.key));
       render();
-      notifyDesktop(state.items.filter(item => !item.is_read && !oldKeys.has(item.key)));
     } catch (_) {
       renderBadge(0);
     }
@@ -87,7 +93,7 @@
     renderBadge(state.unread);
     const host = $('#notificationRows');
     if (!host) return;
-    if (!state.items.length) { host.innerHTML = '<div class="notification-center-empty">Chua co thong bao</div>'; return; }
+    if (!state.items.length) { host.innerHTML = '<div class="notification-center-empty">Chưa có thông báo</div>'; return; }
     host.innerHTML = state.items.map(item => `<article class="notification-center-item ${item.is_read ? '' : 'unread'}"><i class="fa-solid ${safe(item.icon || 'fa-bell')}"></i><button class="btn btn-link p-0 text-start" type="button" data-platform-action="notifications.read" data-key="${safe(item.key)}"><strong>${safe(item.title)}</strong><small>${safe(item.message)}</small></button><div class="notification-center-actions"><span class="badge bg-${item.priority === 'urgent' ? 'danger' : item.priority === 'high' ? 'warning' : 'secondary'}">${number(item.count)}</span><button class="btn btn-sm btn-link text-danger" type="button" data-platform-action="notifications.dismiss" data-key="${safe(item.key)}" title="An"><i class="fa-solid fa-xmark"></i></button></div></article>`).join('');
   }
 
@@ -104,7 +110,10 @@
     if (!panel) return;
     panel.classList.toggle('d-none');
     button?.setAttribute('aria-expanded', String(!panel.classList.contains('d-none')));
-    if (!panel.classList.contains('d-none')) load();
+    if (!panel.classList.contains('d-none')) {
+      load();
+      refreshPushControls();
+    }
   }
 
   function closePanel() {
@@ -128,25 +137,105 @@
 
   async function readAll() {
     await api(API + '/read-all', { method: 'POST' });
-    toast('Da danh dau da doc', 'success');
+    toast('Đã đánh dấu đã đọc', 'success');
     await load();
   }
 
-  async function requestPermission() {
-    if (!('Notification' in window)) return toast('Trinh duyet khong ho tro thong bao he thong', 'warning');
-    const permission = await Notification.requestPermission();
-    toast(permission === 'granted' ? 'Da bat thong bao he thong' : 'Chua cap quyen thong bao', permission === 'granted' ? 'success' : 'warning');
+  function supportsPush() {
+    return window.isSecureContext && 'Notification' in window && 'serviceWorker' in navigator && 'PushManager' in window;
   }
 
-  function notifyDesktop(items) {
-    if (!items.length || !('Notification' in window) || Notification.permission !== 'granted' || document.hidden === false) return;
-    items.slice(0, 3).forEach(item => new Notification(item.title, { body: item.message, tag: item.key, icon: '/pwa-icon-192.png' }));
+  async function currentSubscription() {
+    if (!supportsPush()) return null;
+    const registration = await navigator.serviceWorker.getRegistration();
+    return registration?.pushManager.getSubscription();
+  }
+
+  async function refreshPushControls() {
+    const supported = supportsPush();
+    const subscription = await currentSubscription().catch(() => null);
+    state.pushActive = Boolean(subscription && window.App?.user &&
+      Notification.permission === 'granted' && localStorage.getItem(pushOwnerKey) === String(window.App.user.id));
+    const toggle = $('#notificationPushToggle');
+    const test = $('#notificationPushTest');
+    if (toggle) {
+      toggle.disabled = !supported || state.pushBusy;
+      toggle.textContent = state.pushActive ? 'Tắt thông báo đẩy' : 'Bật thông báo đẩy';
+    }
+    if (test) {
+      test.classList.toggle('d-none', !state.pushActive);
+      test.disabled = state.pushBusy;
+    }
+    const status = $('#notificationPushStatus');
+    if (status && !supported) status.textContent = 'Trên iPhone, hãy mở ứng dụng đã thêm vào Màn hình chính.';
+  }
+
+  async function runPushAction(action) {
+    if (state.pushBusy || !supportsPush() || !window.App?.user) return;
+    state.pushBusy = true;
+    const status = $('#notificationPushStatus');
+    $('#notificationPushToggle').disabled = true;
+    $('#notificationPushTest').disabled = true;
+    try {
+      status.textContent = await action();
+    } catch (error) {
+      status.textContent = error.message || 'Không thực hiện được thao tác thông báo đẩy.';
+    } finally {
+      state.pushBusy = false;
+      await refreshPushControls();
+    }
+  }
+
+  function togglePush() {
+    return runPushAction(async () => {
+      if (state.pushActive) {
+        const subscription = await currentSubscription();
+        if (subscription) {
+          const result = await api(PUSH + '/subscription', { method: 'DELETE', body: { endpoint: subscription.endpoint } });
+          if (!result || result.active !== false) throw new Error('Không tắt được thông báo đẩy.');
+          await subscription.unsubscribe();
+        }
+        localStorage.removeItem(pushOwnerKey);
+        return 'Đã tắt thông báo đẩy trên thiết bị này.';
+      }
+      const permission = await Notification.requestPermission();
+      if (permission !== 'granted') return 'Hãy cấp quyền thông báo trong cài đặt thiết bị hoặc trình duyệt.';
+      const userId = String(window.App.user.id);
+      const registration = await navigator.serviceWorker.getRegistration();
+      if (!registration?.active) return 'Ứng dụng đang chuẩn bị thông báo. Hãy tải lại và thử lại.';
+      const config = await api(PUSH + '/key');
+      if (!config?.publicKey) throw new Error('Máy chủ chưa thiết lập được thông báo đẩy.');
+      const existing = await registration.pushManager.getSubscription();
+      const subscription = existing || await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: config.publicKey
+      });
+      if (String(window.App?.user?.id) !== userId) {
+        await subscription.unsubscribe();
+        return 'Phiên đăng nhập đã thay đổi.';
+      }
+      const result = await api(PUSH + '/subscription', { method: 'POST', body: { endpoint: subscription.endpoint } });
+      if (!result?.active) throw new Error('Không lưu được đăng ký thông báo đẩy.');
+      localStorage.setItem(pushOwnerKey, userId);
+      return 'Đã bật thông báo đẩy trên thiết bị này.';
+    });
+  }
+
+  function testPush() {
+    return runPushAction(async () => {
+      const subscription = await currentSubscription();
+      if (!subscription) return 'Hãy bật thông báo đẩy trước khi gửi thử.';
+      const result = await api(PUSH + '/test', { method: 'POST', body: { endpoint: subscription.endpoint } });
+      if (!result?.sent) throw new Error('Chưa gửi được thông báo thử.');
+      return 'Dịch vụ đã nhận yêu cầu gửi thử. Hãy kiểm tra thông báo trên thiết bị.';
+    });
   }
 
   function clear() {
     state.items = [];
     state.unread = 0;
-    state.lastKeys.clear();
+    state.pushActive = false;
+    closePanel();
     renderBadge(0);
     $('#notificationRows') && ($('#notificationRows').innerHTML = '');
   }

@@ -565,3 +565,49 @@ test('mobile person cards apply presence to one current citizen', async ({ page 
     await expect(apply).toBeDisabled();
   }
 });
+
+test('mobile notifications register, test and revoke a push subscription', async ({ page }) => {
+  const endpoint = 'https://fcm.googleapis.com/fcm/send/browser-test';
+  const requests = [];
+  await page.addInitScript(endpoint => {
+    let subscription;
+    Object.defineProperty(window, 'PushManager', { value: function PushManager() {} });
+    Object.defineProperty(Notification, 'permission', { configurable: true, get: () => 'granted' });
+    Notification.requestPermission = async () => 'granted';
+    const registration = {
+      active: {},
+      pushManager: {
+        getSubscription: async () => subscription,
+        subscribe: async () => {
+          subscription = { endpoint, unsubscribe: async () => { subscription = null; return true; } };
+          return subscription;
+        }
+      }
+    };
+    navigator.serviceWorker.getRegistration = async () => registration;
+  }, endpoint);
+  await openAuthenticatedApp(page);
+  await page.route('**/api/notifications/push/**', route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname.split('/').pop();
+    const method = request.method();
+    requests.push({ path, method, body: request.postDataJSON() });
+    if (path === 'key') return route.fulfill(payload({ publicKey: 'mock-vapid-key' }));
+    if (path === 'test') return route.fulfill(payload({ sent: true }));
+    return route.fulfill(payload({ active: method === 'POST' }));
+  });
+  await page.locator('#notificationBtn').click();
+  const panel = page.locator('#notificationPanel');
+  await panel.getByRole('button', { name: 'Bật thông báo đẩy' }).click();
+  await expect(panel.getByRole('button', { name: 'Tắt thông báo đẩy' })).toBeVisible();
+  await panel.getByRole('button', { name: 'Gửi thử' }).click();
+  await expect(panel.getByRole('status')).toContainText('đã nhận yêu cầu gửi thử');
+  await panel.getByRole('button', { name: 'Tắt thông báo đẩy' }).click();
+  await expect(panel.getByRole('button', { name: 'Bật thông báo đẩy' })).toBeVisible();
+  expect(requests).toEqual([
+    { path: 'key', method: 'GET', body: null },
+    { path: 'subscription', method: 'POST', body: { endpoint } },
+    { path: 'test', method: 'POST', body: { endpoint } },
+    { path: 'subscription', method: 'DELETE', body: { endpoint } }
+  ]);
+});

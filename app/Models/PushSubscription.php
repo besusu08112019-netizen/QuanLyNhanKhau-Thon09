@@ -32,7 +32,7 @@ SQL);
     {
         $this->ensureSchema();
         $endpoint = trim((string)($subscription['endpoint'] ?? ''));
-        if ($endpoint === '' || !preg_match('#^https://#i', $endpoint)) {
+        if (!self::supportedEndpoint($endpoint)) {
             throw new \RuntimeException('Endpoint thông báo không hợp lệ');
         }
         $keys = is_array($subscription['keys'] ?? null) ? $subscription['keys'] : [];
@@ -47,6 +47,29 @@ SQL);
             VALUES (:village_id,:user_id,:endpoint,:p256dh,:auth,:user_agent,"ACTIVE",NOW())
             ON DUPLICATE KEY UPDATE user_id=VALUES(user_id), village_id=VALUES(village_id), p256dh=VALUES(p256dh), auth=VALUES(auth), user_agent=VALUES(user_agent), status="ACTIVE", last_seen_at=NOW()', $params);
         return ['endpoint' => $endpoint, 'active' => true];
+    }
+
+    public static function supportedEndpoint(string $endpoint): bool
+    {
+        if (strlen($endpoint) > 700 || preg_match('/[\x00-\x20\x7f\\\\]/', $endpoint)) return false;
+        $url = parse_url($endpoint);
+        if (!$url || ($url['scheme'] ?? '') !== 'https' || isset($url['user']) || isset($url['pass'])
+            || isset($url['port']) || isset($url['fragment']) || empty($url['path'])) return false;
+        $host = strtolower($url['host'] ?? '');
+        return in_array($host, ['fcm.googleapis.com', 'updates.push.services.mozilla.com'], true)
+            || str_ends_with($host, '.push.apple.com')
+            || str_ends_with($host, '.notify.windows.com');
+    }
+
+    public function reserveTest(int $userId, string $endpoint): bool
+    {
+        $this->ensureSchema();
+        return $this->execute(
+            'UPDATE push_subscriptions SET last_push_at=NOW() WHERE user_id=:user_id AND endpoint=:endpoint
+             AND status="ACTIVE" AND (last_push_at IS NULL OR last_push_at < DATE_SUB(NOW(), INTERVAL 30 SECOND))
+             AND ' . $this->tenantWhere('push_subscriptions'),
+            $this->withTenant(['user_id' => $userId, 'endpoint' => $endpoint])
+        ) > 0;
     }
 
     public function removeForUser(int $userId, string $endpoint): void

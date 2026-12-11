@@ -38,6 +38,7 @@ final class WorkTaskController extends BaseController
         try {
             $row = $this->tasks->upsert((array)$this->input(), (int)$user['id'], $this->userName($user));
             $this->audit($user, 'work_tasks', 'create', 'Thêm công việc', $row['id'], ['after' => $row]);
+            $this->notifyAssignee($row, [], (int)$user['id']);
             $this->ok($row);
         } catch (Throwable $e) {
             $this->fail($e->getMessage(), 422);
@@ -52,9 +53,21 @@ final class WorkTaskController extends BaseController
             if (!$before) $this->fail('Không tìm thấy công việc', 404);
             $row = $this->tasks->upsert((array)$this->input(), (int)$user['id'], $this->userName($user), (int)$id);
             $this->audit($user, 'work_tasks', 'update', 'Cập nhật công việc', $id, ['before' => $before, 'after' => $row]);
+            $this->notifyAssignee($row, $before, (int)$user['id']);
             $this->ok($row);
         } catch (Throwable $e) {
             $this->fail($e->getMessage(), 422);
+        }
+    }
+
+    private function notifyAssignee(array $task, array $before, int $actorId): void
+    {
+        $recipient = (int)($task['assigned_user_id'] ?? 0);
+        if (!$recipient || $recipient === $actorId || $recipient === (int)($before['assigned_user_id'] ?? 0)) return;
+        try {
+            (new \App\Services\WebPushService())->sendToUser($recipient);
+        } catch (Throwable $error) {
+            error_log('Work task push unavailable: ' . get_class($error));
         }
     }
 
