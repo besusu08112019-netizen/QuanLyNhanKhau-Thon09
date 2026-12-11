@@ -61,6 +61,12 @@ return [
             'message' => "C\u{00F3} %d ng\u{01B0}\u{1EDD}i t\u{1EEB} 75 tu\u{1ED5}i tr\u{1EDF} l\u{00EA}n c\u{00F3} h\u{1ED3} s\u{01A1} BTXH kh\u{00F4}ng hi\u{1EC7}n h\u{00E0}nh.",
             'summary' => false,
         ],
+        'upcoming_60' => [
+            'label' => 'Sắp đủ 60 tuổi',
+            'age' => \App\Policies\AgePolicy::STATISTICAL_ELDERLY_MIN_AGE,
+            'type' => 'upcoming',
+            'summary' => false,
+        ],
         'upcoming_70' => [
             'label' => "S\u{1EAF}p \u{0111}\u{1EE7} " . \App\Policies\InsurancePolicy::DEFAULT_AGE . " tu\u{1ED5}i",
             'age' => \App\Policies\InsurancePolicy::DEFAULT_AGE,

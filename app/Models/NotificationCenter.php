@@ -99,6 +99,7 @@ final class NotificationCenter extends BaseModel
     {
         $count = number_format((int)$item['count'], 0, ',', '.');
         $title = match ($item['key']) {
+            'upcoming_60' => "$count người sắp đủ 60 tuổi",
             'upcoming_70' => "$count người sắp đủ 70 tuổi",
             'upcoming_75' => "$count người sắp đủ 75 tuổi",
             'bhyt_expired' => "$count người có thẻ BHYT đã hết hạn",
@@ -132,6 +133,7 @@ final class NotificationCenter extends BaseModel
             ['bhyt_expired', 'BHYT đã hết hạn', 'Mở danh sách người có thẻ đã hết hạn', 'urgent', ['healthInsuranceExpiry' => 'expired']],
             ['bhyt_expires_today', 'BHYT hết hạn hôm nay', 'Mở danh sách người có thẻ hết hạn hôm nay', 'urgent', ['healthInsuranceExpiry' => 'expires_today']],
             ['bhyt_expiring', 'BHYT sắp hết hạn', "Thẻ hết hạn trong $expiryDays ngày tới", 'high', ['healthInsuranceExpiry' => 'expiring_30']],
+            ['upcoming_60', 'Sắp đủ 60 tuổi', "Rà soát danh sách người cao tuổi trong $upcoming ngày tới", 'high', ['policyAlert' => 'upcoming_60']],
             ['upcoming_70', 'Sắp đủ 70 tuổi', "Rà soát BHYT cho người tròn 70 tuổi trong $upcoming ngày tới", 'high', ['policyAlert' => 'upcoming_70']],
             ['upcoming_75', 'Sắp đủ 75 tuổi', "Rà soát trợ cấp cho người tròn 75 tuổi trong $upcoming ngày tới", 'high', ['policyAlert' => 'upcoming_75_all']],
         ];

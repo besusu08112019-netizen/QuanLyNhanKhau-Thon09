@@ -12,6 +12,10 @@ Autoloader::register();
 $center = (new ReflectionClass(NotificationCenter::class))->newInstanceWithoutConstructor();
 $service = (new ReflectionClass(WebPushService::class))->newInstanceWithoutConstructor();
 $payload = $center->pushPayload(['key' => 'upcoming_70', 'count' => 4, 'detail_filters' => ['policyAlert' => 'upcoming_70']]);
+$elderly = $center->pushPayload(['key' => 'upcoming_60', 'count' => 3, 'detail_filters' => ['policyAlert' => 'upcoming_60']]);
+if ($elderly['title'] !== '3 người sắp đủ 60 tuổi' || $elderly['data']['url'] !== '/?notifications=1&alert=upcoming_60') {
+    throw new RuntimeException('The older-person alert must link to its own list and include the count');
+}
 $recipient = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1']);
 $ec = openssl_pkey_get_details($recipient)['ec'];
 $point = "\x04" . str_pad($ec['x'], 32, "\0", STR_PAD_LEFT) . str_pad($ec['y'], 32, "\0", STR_PAD_LEFT);
