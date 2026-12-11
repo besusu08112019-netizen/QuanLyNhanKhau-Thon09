@@ -6920,3 +6920,44 @@ body.app-authenticated .person-action-popover .dropdown-item {
   font-size: 13px;
   font-weight: 700;
 }
+
+
+/* Desktop typography follows viewport width within readable limits. */
+@media screen {
+  html.app-device-desktop body.app-authenticated {
+    --desktop-text-size: clamp(.8125rem, calc(.72rem + .12vw), .9375rem);
+    --desktop-secondary-text-size: clamp(.75rem, calc(.66rem + .12vw), .875rem);
+    --desktop-section-title-size: clamp(1rem, calc(.82rem + .27vw), 1.1875rem);
+    --desktop-dialog-title-size: clamp(1.0625rem, calc(.9rem + .28vw), 1.3125rem);
+  }
+
+  html.app-device-desktop body.app-authenticated .module-list-head h3,
+  html.app-device-desktop body.app-authenticated .person-list-head h3,
+  html.app-device-desktop body.app-authenticated .report-result-head h3,
+  html.app-device-desktop body.app-authenticated .dashboard-panel-head h3,
+  html.app-device-desktop body.app-authenticated .screen .section-title {
+    font-size: var(--desktop-section-title-size);
+  }
+
+  html.app-device-desktop body.app-authenticated :is(.module-list-head, .person-list-head) :is(small, [id$="TotalCount"]),
+  html.app-device-desktop body.app-authenticated :is(.module-field, .person-field, .report-field) label,
+  html.app-device-desktop body.app-authenticated :is(.module-filter-card, .person-search-card, .report-filter-card) .form-label {
+    font-size: var(--desktop-secondary-text-size);
+  }
+
+  html.app-device-desktop body.app-authenticated .screen .table tbody td,
+  html.app-device-desktop body.app-authenticated #personsScreen .person-table tbody td,
+  html.app-device-desktop body.app-authenticated #personsScreen .person-name-link {
+    font-size: var(--desktop-text-size);
+  }
+
+  html.app-device-desktop body.app-authenticated .screen .table thead th,
+  html.app-device-desktop body.app-authenticated #personsScreen .person-table thead th {
+    font-size: var(--desktop-secondary-text-size);
+  }
+
+  html.app-device-desktop body.app-authenticated .modal .modal-title,
+  html.app-device-desktop body.app-authenticated .modal.common-modal .livestock-profile-header h3 {
+    font-size: var(--desktop-dialog-title-size);
+  }
+}

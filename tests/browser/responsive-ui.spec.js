@@ -797,3 +797,30 @@ test.describe('responsive system navigation audit', () => {
     }
   });
 });
+
+test('desktop typography adapts while sidebar, table and header layout stay available', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop-chromium');
+  await openAuthenticatedApp(page, 1280);
+  await clickSidebarModule(page, 'persons');
+  await expect(page.locator('#personsScreen')).toHaveClass(/active/);
+  const readLayout = () => page.locator('#personsScreen').evaluate(screen => {
+    const heading = screen.querySelector('.person-list-head h3');
+    const head = screen.querySelector('.person-table thead th');
+    return {
+      headingSize: parseFloat(getComputedStyle(heading).fontSize),
+      tableHeaderSize: parseFloat(getComputedStyle(head).fontSize),
+      tableDisplay: getComputedStyle(screen.querySelector('.person-table')).display,
+      sidebarDisplay: getComputedStyle(document.querySelector('.sidebar')).display,
+      listHeaderDirection: getComputedStyle(heading.closest('.person-list-head')).flexDirection
+    };
+  });
+  const compact = await readLayout();
+  await page.setViewportSize({ width: 1920, height: 900 });
+  const wide = await readLayout();
+  expect(wide.headingSize).toBeGreaterThan(compact.headingSize);
+  expect(wide.tableHeaderSize).toBeGreaterThan(compact.tableHeaderSize);
+  expect(wide.tableDisplay).toBe('table');
+  expect(compact.tableDisplay).toBe(wide.tableDisplay);
+  expect(compact.sidebarDisplay).toBe(wide.sidebarDisplay);
+  expect(compact.listHeaderDirection).toBe(wide.listHeaderDirection);
+});

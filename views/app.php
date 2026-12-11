@@ -19,7 +19,7 @@
   <link rel="apple-touch-startup-image" href="/assets/icons/splash-512.png">
   <link href="/assets/vendor/bootstrap/bootstrap.min.css" rel="stylesheet">
   <link href="/assets/vendor/fontawesome-local.css" rel="stylesheet">
-  <link rel="stylesheet" href="/assets/css/app.min.css?v=20261211-regression-1">
+  <link rel="stylesheet" href="/assets/css/app.min.css?v=20261211-desktop-type-33">
   <link rel="stylesheet" href="/assets/css/mobile-design-system-v2.min.css?v=20261211-house-card-layout-30">
   <link rel="stylesheet" href="/assets/css/print.min.css" media="print">
   <script>
