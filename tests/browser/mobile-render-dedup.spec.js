@@ -23,7 +23,7 @@ async function mockApis(page) {
     if (path === '/api/households') {
       const search = url.searchParams.get('search') || '';
       const rows = [
-        { id: 1, household_code: 'H09-001', head_citizen_name: 'Nguyễn Văn A', address: 'Xóm 1 Thon mau', phone: '0912345678', at_home_count: 4, away_count: 0, household_type: 'normal' },
+        { id: 1, household_code: 'H09-001', head_citizen_name: 'Nguyễn Văn A', area_code: '01', address: 'Xóm 1 Thon mau', phone: '0912345678', at_home_count: 4, away_count: 0, household_type: 'normal' },
         { id: 2, household_code: 'H09-002', head_citizen_name: 'Trần Văn B', address: 'Xóm 2 Thon mau', phone: '0987654321', at_home_count: 3, away_count: 1, household_type: 'normal' }
       ];
       const items = rows.filter((row) => matchesSearch(row, ['household_code', 'head_citizen_name', 'address', 'phone'], search));
@@ -32,7 +32,7 @@ async function mockApis(page) {
     if (path === '/api/persons') {
       const search = url.searchParams.get('search') || '';
       const rows = [
-        { id: 101, household_code: 'HH-001', person_code: 'NK001', citizen_code: 'NK001', full_name: 'Nguyễn Văn C', head_citizen_name: 'Nguyễn Văn A', relationship: 'Con', date_of_birth: '2000-01-01', identity_number: '012345678901', gender: 'male', residency_status: 'permanent', presence_status: 'at_home' },
+        { id: 101, household_code: 'HH-001', person_code: 'NK001', citizen_code: 'NK001', full_name: 'Nguyễn Văn C', head_citizen_name: 'Nguyễn Văn A', area_code: '01', relationship: 'Con', date_of_birth: '2000-01-01', identity_number: '012345678901', gender: 'male', residency_status: 'permanent', presence_status: 'at_home' },
         { id: 102, household_code: 'HH-002', person_code: 'NK002', citizen_code: 'NK002', full_name: 'Trần Thị D', head_citizen_name: 'Trần Văn B', relationship: 'Chủ hộ', date_of_birth: '1985-01-01', identity_number: '987654321098', gender: 'female', residency_status: 'permanent', presence_status: 'at_home' }
       ];
       const items = rows.filter((row) => matchesSearch(row, ['full_name', 'head_citizen_name', 'household_code', 'person_code', 'citizen_code', 'identity_number'], search));
@@ -243,6 +243,7 @@ test('mobile shared search indexes household and person names, codes and address
   const householdCards = page.locator('#householdsScreen .app-v2-record-card');
   const householdSearch = page.locator('#householdsScreen .app-v2-filter-bar .app-v2-search input');
   await expect(householdCards).toHaveCount(2);
+  await expect(householdCards.filter({ hasText: 'Nguyễn Văn A' }).locator('[data-app-v2-summary-key="resident-area"]')).toHaveText('Khu vực: 01');
 
   await householdSearch.fill('Nguyễn');
   await expect(householdCards).toHaveCount(1);
@@ -265,6 +266,7 @@ test('mobile shared search indexes household and person names, codes and address
   const personCards = page.locator('#personsScreen .app-v2-record-card');
   const personSearch = page.locator('#personsScreen .app-v2-filter-bar .app-v2-search input');
   await expect(personCards).toHaveCount(2);
+  await expect(personCards.filter({ hasText: 'Nguyễn Văn C' }).locator('[data-app-v2-summary-key="resident-area"]')).toHaveText('Khu vực: 01');
 
   await personSearch.fill('Nguyễn Văn C');
   await expect(personCards).toHaveCount(1);

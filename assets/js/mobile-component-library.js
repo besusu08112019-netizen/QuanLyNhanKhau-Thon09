@@ -812,6 +812,7 @@
   var MODULE_SCREEN_META = {
     householdsScreen: {
       title: 'Hộ gia đình',
+      showArea: true,
       listKind: 'households',
       overviewMode: 'compact',
       eyebrow: 'Quản lý hộ',
@@ -827,6 +828,7 @@
     },
     personsScreen: {
       title: 'Nhân khẩu',
+      showArea: true,
       overviewMode: 'full',
       eyebrow: 'Quản lý công dân',
       icon: 'fa-id-card',
@@ -2018,7 +2020,8 @@
   function recordDetails(fields, title, summaryFields, meta) {
     var summaryIds = {};
     var summaryLabels = meta.summaryLabels || [];
-    var summaryValues = (summaryFields || []).map(function (field) { return cleanLabel(field.value); }).filter(Boolean);
+    var summaryValues = (summaryFields || []).filter(function (field) { return field.key !== 'resident-area'; })
+      .map(function (field) { return cleanLabel(field.value); }).filter(Boolean);
     (summaryFields || []).forEach(function (field) {
       summaryIds[fieldIdentity(field)] = true;
     });
@@ -2050,6 +2053,15 @@
         var title = recordTitle(fields, meta, index);
         var actions = rowActions(row, meta);
         var summaryFields = recordSummaryFields(fields, title, meta);
+        if (meta.showArea) {
+          var areaField = pickExactField(fields, ['Khu vực', 'Khu']);
+          var areaCode = cleanLabel(row.getAttribute('data-area-code') || (areaField && areaField.value) || '');
+          if (areaCode) {
+            var areaSummary = { key: 'resident-area', label: 'Khu vực', value: areaCode };
+            summaryFields.unshift(areaSummary);
+            if (!areaField) fields.push(areaSummary);
+          }
+        }
         return {
           title: title,
           meta: recordMeta(fields, title, meta),
@@ -2061,7 +2073,9 @@
           badges: badges,
           actions: actions,
           primaryProxy: primaryProxy(actions),
-          details: recordDetails(fields, title, summaryFields, meta)
+          details: recordDetails(meta.showArea ? fields.filter(function (field) {
+            return !isExactLabel(field.label, ['Khu vực', 'Khu']);
+          }) : fields, title, summaryFields, meta)
         };
       });
     }
