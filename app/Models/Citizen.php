@@ -266,6 +266,15 @@ final class Citizen extends BaseModel
         }
     }
 
+    public function updatePresenceStatus(int $id, string $status, int $userId): void
+    {
+        $this->execute(
+            'UPDATE citizens SET presence_status=:presence, updated_by=:user WHERE id=:id AND '
+                . $this->statistics()->currentCitizenCondition('citizens') . ' AND ' . $this->tenantWhere('citizens'),
+            $this->withTenant(['id' => $id, 'presence' => $status, 'user' => $userId])
+        );
+    }
+
     public function updateHealthInsurance(array $before, int $coverage, ?string $expiry, int $userId): array
     {
         $this->ensureHealthInsuranceSchema();

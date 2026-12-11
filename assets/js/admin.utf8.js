@@ -80,7 +80,7 @@
       }
       const bhytCell = '<div class="person-bhyt-compact">' + (bhytLine1 ? '<span class="person-bhyt-compact-main">' + bhytLine1 + '</span>' : '') + '<span class="' + bhytLine2Class + '" title="' + safe(bhyt.tooltip || bhytLine2) + '">' + safe(bhytLine2) + '</span></div>';
       const actionMenu = '<td class="text-end"><div class="dropdown person-action-menu"><button class="btn btn-sm person-action-toggle" type="button" aria-expanded="false" aria-haspopup="menu" aria-label="Thao tác">&#8942;</button><div class="dropdown-menu person-action-popover" role="menu"><button class="dropdown-item" type="button" data-platform-action="persons.detail" data-id="' + Number(row.id || 0) + '">Xem</button>' + (canUpdateCitizen ? '<button class="dropdown-item" type="button" data-platform-action="persons.edit" data-id="' + Number(row.id || 0) + '">S\u1eeda</button>' : '') + (canDeleteCitizen ? '<button class="dropdown-item text-danger" type="button" data-platform-action="persons.delete" data-id="' + Number(row.id || 0) + '">X\u00f3a</button>' : '') + '</div></div></td>';
-      return '<tr>'
+      return '<tr data-person-presence="' + currentPersonPresence(row) + '">'
         + '<td>' + (canDeleteCitizen ? '<input type="checkbox" class="person-check" value="' + safe(row.id || '') + '">' : '') + '</td>'
         + '<td>' + safe(row.household_code || '') + '</td>'
         + '<td>' + safe(area || '—') + '</td>'

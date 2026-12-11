@@ -530,3 +530,38 @@ test('mobile household cards save the head phone without opening the household f
   await expect(input).toHaveValue('0912345678');
   await expect(page.locator('#householdModal')).not.toBeVisible();
 });
+
+test('mobile person cards apply presence to one current citizen', async ({ page }) => {
+  await openAuthenticatedApp(page);
+  let presence = 'AT_HOME';
+  await page.route('**/api/persons?**', route => route.fulfill(payload({
+    items: [
+      { id: 101, full_name: 'Nhân khẩu A', household_code: 'H01', presence_status: presence, residency_status: 'PERMANENT' },
+      { id: 102, full_name: 'Nhân khẩu B', household_code: 'H01', life_status: 'DECEASED' },
+      { id: 103, full_name: 'Nhân khẩu C', household_code: 'H01', presence_status: 'MOVED_OUT' }
+    ],
+    total: 3
+  })));
+  await page.route('**/api/persons/101', route => {
+    presence = route.request().postDataJSON().presence_status;
+    return route.fulfill(payload({ id: 101, presence_status: presence }));
+  });
+  await page.evaluate(() => window.TenantAppNavigationController.navigate('persons'));
+  await expect(page.locator('#personRows tr[data-person-presence]')).toHaveCount(3);
+  await page.evaluate(() => window.TenantAppMobileComponents.renderModuleScreen(document.querySelector('#personsScreen')));
+  const cards = page.locator('#personsScreen .app-v2-record-card');
+  await expect(cards.getByRole('combobox', { name: 'Hiện diện' })).toHaveCount(1);
+  const card = cards.filter({ hasText: 'Nhân khẩu A' });
+  const control = card.getByRole('combobox', { name: 'Hiện diện' });
+  const apply = card.getByRole('button', { name: 'Áp dụng', exact: true });
+  await expect(control).toHaveValue('AT_HOME');
+  await expect(apply).toBeDisabled();
+  for (const status of ['AWAY', 'AT_HOME']) {
+    await control.selectOption(status);
+    const pending = page.waitForRequest(request => request.url().endsWith('/api/persons/101') && request.method() === 'PUT');
+    await apply.click();
+    expect((await pending).postDataJSON()).toEqual({ presence_status: status });
+    await expect(page.locator('#personRows tr[data-person-presence="' + status + '"]')).toHaveCount(1);
+    await expect(apply).toBeDisabled();
+  }
+});

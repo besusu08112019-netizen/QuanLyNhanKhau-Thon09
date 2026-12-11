@@ -188,6 +188,10 @@ final class PersonController extends BaseController
     {
         $user = $this->requirePermission('citizen', 'update');
         $input = $this->input();
+        $presenceOnly = array_keys($input) === ['presence_status'];
+        if ($presenceOnly && !in_array($input['presence_status'], ['AT_HOME', 'AWAY'], true)) {
+            $this->fail('Vui lòng chọn Ở nhà hoặc Đi vắng.', 422);
+        }
         $db = Database::pdo();
         $db->beginTransaction();
         try {
@@ -196,7 +200,19 @@ final class PersonController extends BaseController
                 $db->rollBack();
                 $this->fail('Không tìm thấy nhân khẩu', 404);
             }
-            $row = $this->citizens->update((int) $id, $input, (int) $user['id']);
+            if ($presenceOnly) {
+                if (($before['life_status'] ?? '') === 'DECEASED'
+                    || ($before['residency_status'] ?? '') === 'TRANSFERRED_OUT'
+                    || ($before['presence_status'] ?? '') === 'MOVED_OUT') {
+                    $db->rollBack();
+                    $this->fail('Hồ sơ này không còn thuộc danh sách nhân khẩu hiện tại.', 409);
+                }
+                $this->citizens->updatePresenceStatus((int) $id, $input['presence_status'], (int) $user['id']);
+                $row = $before;
+                $row['presence_status'] = $input['presence_status'];
+            } else {
+                $row = $this->citizens->update((int) $id, $input, (int) $user['id']);
+            }
             $this->movementService->afterCitizenUpdated($before, $row, $input, (int) $user['id']);
             $row = $this->citizens->find((int) $id) ?: $row;
             if (array_key_exists('phone', $input)) {

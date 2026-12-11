@@ -1,4 +1,4 @@
-const PWA_VERSION = 'tenant-pwa-v20261211-house-phone-31';
+const PWA_VERSION = 'tenant-pwa-v20261211-person-presence-32';
 const APP_BASE_PATH = new URL('./', self.location.href).pathname;
 const TENANT_NAMESPACE = `${self.location.host}${APP_BASE_PATH}`.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'tenant';
 const CACHE_PREFIX = `${TENANT_NAMESPACE}-${PWA_VERSION}`;
@@ -46,13 +46,13 @@ const STATIC_ASSETS = [
   withBase('assets/js/i18n.min.js'),
   withBase('assets/js/print-framework.min.js'),
   withBase('assets/js/app-platform.min.js?v=20261211-poverty-outside-23'),
-  withBase('assets/js/mobile-component-library.min.js?v=20261211-house-phone-31'),
+  withBase('assets/js/mobile-component-library.min.js?v=20261211-person-presence-32'),
   withBase('assets/js/gis-household-location.min.js?v=20261211-house-action-row-29'),
   withBase('assets/js/household-photo-capture.min.js?v=20261211-house-actions-28'),
-  withBase('assets/js/app.utf8.min.js?v=20261211-house-phone-31'),
+  withBase('assets/js/app.utf8.min.js?v=20261211-person-presence-32'),
   withBase('assets/js/csrf.min.js'),
   withBase('assets/js/session.min.js'),
-  withBase('assets/js/admin.utf8.min.js?v=person-table-action-menu-overlap-20260915-1'),
+  withBase('assets/js/admin.utf8.min.js?v=20261211-person-presence-32'),
   withBase('assets/js/admin-panel.min.js?v=movement-ui-loader-20260910T0545'),
   withBase('assets/js/agricultural-land.min.js?v=20261211-land-area-24'),
   withBase('assets/js/defense-security.min.js?v=qpan-overview-readonly-20260911T2236'),

@@ -604,7 +604,51 @@
     } else if (options.action) {
       append(card, [AppIconButton({ icon: 'fa-ellipsis', label: 'Thao tác', action: options.action })]);
     }
+    if (options.personPresenceTarget && window.TenantAppCanAccess?.('citizen', 'update')) {
+      card.appendChild(personPresenceField(options.personPresenceTarget));
+    }
     return card;
+  }
+
+  function personPresenceField(target) {
+    var form = el('form', 'd-flex align-items-center flex-wrap gap-2');
+    form.style.gridColumn = '1 / -1';
+    var name = 'person-presence-' + target.id;
+    var label = el('label', 'small fw-semibold', { for: name });
+    label.textContent = 'Hiện diện';
+    var select = el('select', 'form-select form-select-sm w-auto flex-grow-1', { id: name });
+    var atHome = el('option', '', { value: 'AT_HOME' });
+    atHome.textContent = 'Ở nhà';
+    var away = el('option', '', { value: 'AWAY' });
+    away.textContent = 'Đi vắng';
+    append(select, [atHome, away]);
+    select.value = target.status;
+    var apply = el('button', 'btn btn-sm btn-outline-primary', { type: 'submit', disabled: '' });
+    apply.textContent = 'Áp dụng';
+    select.addEventListener('change', function () { apply.disabled = select.value === target.status; });
+    form.addEventListener('click', function (event) { event.stopPropagation(); });
+    form.addEventListener('submit', async function (event) {
+      event.preventDefault();
+      if (apply.disabled) return;
+      select.disabled = true;
+      apply.disabled = true;
+      try {
+        var updated = await window.api('/api/persons/' + encodeURIComponent(target.id), {
+          method: 'PUT', body: { presence_status: select.value }
+        });
+        if (!updated) return;
+        target.status = updated.presence_status;
+        window.showToast('Đã cập nhật tình trạng hiện diện.', 'success');
+        await window.loadPersons();
+      } catch (error) {
+        window.showToast(error.message || 'Không cập nhật được tình trạng hiện diện.', 'danger');
+      } finally {
+        select.disabled = false;
+        apply.disabled = select.value === target.status;
+      }
+    });
+    append(form, [label, select, apply]);
+    return form;
   }
 
   function householdPhoneField(target) {
@@ -2138,6 +2182,8 @@
         var householdTarget = screen.id === 'householdsScreen'
           ? row.querySelector('[data-platform-action="households.detail"][data-id]')
           : null;
+        var personPresence = screen.id === 'personsScreen' && row.getAttribute('data-person-presence');
+        var personTarget = personPresence ? row.querySelector('[data-platform-action="persons.detail"][data-id]') : null;
         var badgeHistoryButton = screen.id === 'partyMembersScreen'
           ? row.querySelector('[data-platform-action="partyMembers.badgeHistory"]')
           : null;
@@ -2163,6 +2209,7 @@
           primaryProxy: primaryProxy(actions),
           householdPhotoId: householdTarget ? Number(row.getAttribute('data-household-photo-id')) : 0,
           householdActionTarget: householdTarget ? { id: householdTarget.dataset.id, code: text(householdTarget), phone: row.getAttribute('data-household-phone') || '' } : null,
+          personPresenceTarget: personTarget ? { id: personTarget.dataset.id, status: personPresence } : null,
           badgeHistoryButton: badgeHistoryButton,
           details: recordDetails(fields.filter(function (field) {
             if (meta.showArea && isExactLabel(field.label, ['Khu vực', 'Khu'])) return false;
