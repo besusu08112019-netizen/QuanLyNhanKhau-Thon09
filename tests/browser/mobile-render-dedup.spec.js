@@ -583,7 +583,11 @@ test('mobile notifications register, test and revoke a push subscription', async
               || new Uint8Array(applicationServerKey)[0] !== 4) {
             throw new DOMException('Invalid applicationServerKey', 'InvalidAccessError');
           }
-          subscription = { endpoint, unsubscribe: async () => { subscription = null; return true; } };
+          subscription = {
+            endpoint,
+            toJSON: () => ({ endpoint, keys: { p256dh: 'mock-p256dh', auth: 'mock-auth' } }),
+            unsubscribe: async () => { subscription = null; return true; }
+          };
           return subscription;
         }
       }
@@ -614,7 +618,7 @@ test('mobile notifications register, test and revoke a push subscription', async
   await expect(panel.getByRole('button', { name: 'Bật thông báo đẩy' })).toBeVisible();
   expect(requests).toEqual([
     { path: 'key', method: 'GET', body: null },
-    { path: 'subscription', method: 'POST', body: { endpoint } },
+    { path: 'subscription', method: 'POST', body: { endpoint, keys: { p256dh: 'mock-p256dh', auth: 'mock-auth' } } },
     { path: 'test', method: 'POST', body: { endpoint } },
     { path: 'subscription', method: 'DELETE', body: { endpoint } }
   ]);

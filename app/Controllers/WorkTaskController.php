@@ -65,7 +65,11 @@ final class WorkTaskController extends BaseController
         $recipient = (int)($task['assigned_user_id'] ?? 0);
         if (!$recipient || $recipient === $actorId || $recipient === (int)($before['assigned_user_id'] ?? 0)) return;
         try {
-            (new \App\Services\WebPushService())->sendToUser($recipient);
+            (new \App\Services\WebPushService())->sendToUser($recipient, [
+                'title' => 'Công việc mới được giao',
+                'body' => mb_substr(trim((string)($task['task_code'] ?? '') . ' ' . (string)($task['title'] ?? '')), 0, 140, 'UTF-8'),
+                'tag' => 'work-task-' . (int)$task['id'],
+            ]);
         } catch (Throwable $error) {
             error_log('Work task push unavailable: ' . get_class($error));
         }

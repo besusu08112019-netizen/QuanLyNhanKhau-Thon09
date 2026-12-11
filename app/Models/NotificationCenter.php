@@ -95,6 +95,34 @@ final class NotificationCenter extends BaseModel
         ), fn($item) => (int)($item['count'] ?? 0) > 0));
     }
 
+    public function pushPayload(array $item): array
+    {
+        $count = number_format((int)$item['count'], 0, ',', '.');
+        $title = match ($item['key']) {
+            'upcoming_70' => "$count người sắp đủ 70 tuổi",
+            'upcoming_75' => "$count người sắp đủ 75 tuổi",
+            'bhyt_expired' => "$count người có thẻ BHYT đã hết hạn",
+            'bhyt_expires_today' => "$count người có thẻ BHYT hết hạn hôm nay",
+            'bhyt_expiring' => "$count người có thẻ BHYT sắp hết hạn",
+            'complaints_new' => "$count phản ánh mới",
+            'complaints_overdue' => "$count phản ánh quá hạn",
+            'work_tasks_new' => "$count công việc mới",
+            'work_tasks_due_soon' => "$count công việc sắp đến hạn",
+            'work_tasks_overdue' => "$count công việc quá hạn",
+            'calendar_today' => "$count lịch công tác hôm nay",
+            'calendar_upcoming' => "$count lịch công tác sắp tới",
+            'documents_recent' => "$count văn bản mới",
+            'backup_failed' => "$count bản sao lưu hoặc khôi phục thất bại",
+            default => $item['title'] . ' (' . $count . ')',
+        };
+        return [
+            'title' => $title,
+            'body' => !empty($item['detail_filters']) ? 'Chạm để xem danh sách.' : '',
+            'tag' => 'alert-' . $item['key'],
+            'data' => ['url' => '/?notifications=1&alert=' . rawurlencode($item['key'])],
+        ];
+    }
+
     private function citizenNotifications(): array
     {
         $citizens = new Citizen();

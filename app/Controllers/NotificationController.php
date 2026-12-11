@@ -38,8 +38,17 @@ final class NotificationController extends BaseController
         if (!is_string($subscription['endpoint'] ?? null) || !PushSubscription::supportedEndpoint($subscription['endpoint'])) {
             $this->fail('Thiết bị chưa cung cấp kênh thông báo hợp lệ.', 422);
         }
-        // This application sends generic, payload-free messages.
-        (new PushSubscription())->saveForUser((int)$user['id'], ['endpoint' => $subscription['endpoint']]);
+        $keys = $subscription['keys'] ?? [];
+        $publicKey = $keys['p256dh'] ?? null;
+        $auth = $keys['auth'] ?? null;
+        if (!is_string($publicKey) || !preg_match('/^[A-Za-z0-9_-]{87}$/D', $publicKey)
+            || !is_string($auth) || !preg_match('/^[A-Za-z0-9_-]{22}$/D', $auth)) {
+            $this->fail('Thiết bị chưa cung cấp đủ khóa mã hóa thông báo.', 422);
+        }
+
+        (new PushSubscription())->saveForUser((int)$user['id'], [
+            'endpoint' => $subscription['endpoint'], 'keys' => ['p256dh' => $publicKey, 'auth' => $auth],
+        ]);
         $this->ok(['active' => true]);
     }
 

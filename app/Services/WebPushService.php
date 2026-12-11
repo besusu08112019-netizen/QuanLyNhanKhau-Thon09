@@ -65,9 +65,11 @@ final class WebPushService
             || !$this->subscriptions->reserveTest($userId, $endpoint)) return null;
         foreach ($this->subscriptions->activeForUser($userId) as $subscription) {
             if ($subscription['endpoint'] !== $endpoint) continue;
-            $status = $this->send($endpoint);
-            if (in_array($status, [404, 410], true)) $this->subscriptions->deactivate((int)$subscription['id']);
-            return $status >= 200 && $status < 300;
+            return $this->sendToSubscription($subscription, [
+                'title' => 'Thông báo đẩy thử nghiệm',
+                'body' => 'Điện thoại đã nhận được thông báo từ hệ thống.',
+                'tag' => 'push-test',
+            ]);
         }
         return null;
     }
@@ -82,7 +84,7 @@ final class WebPushService
         return $this->publicKey() !== '' && trim((string)($this->config['private_key_pem'] ?? '')) !== '';
     }
 
-    public function sendToUser(int $userId): array
+    public function sendToUser(int $userId, array $payload): array
     {
         if (!$this->prepare()) {
             return ['sent' => 0, 'failed' => 0, 'disabled' => true];
@@ -90,15 +92,15 @@ final class WebPushService
         $sent = 0;
         $failed = 0;
         foreach ($this->subscriptions->activeForUser($userId) as $subscription) {
-            if ($this->sendToSubscription($subscription)) $sent++;
+            if ($this->sendToSubscription($subscription, $payload)) $sent++;
             else $failed++;
         }
         return ['sent' => $sent, 'failed' => $failed, 'disabled' => false];
     }
 
-    public function sendToSubscription(array $subscription, int $ttl = 60): bool
+    public function sendToSubscription(array $subscription, array $payload, int $ttl = 60): bool
     {
-        $status = $this->send((string)$subscription['endpoint'], $ttl);
+        $status = $this->send($subscription, $payload, $ttl);
         $id = (int)$subscription['id'];
         if ($status >= 200 && $status < 300) {
             $this->subscriptions->touchPushed($id);
@@ -108,12 +110,18 @@ final class WebPushService
         return false;
     }
 
-    private function send(string $endpoint, int $ttl = 60): int
+    private function send(array $subscription, array $payload, int $ttl): int
     {
+        $endpoint = (string)$subscription['endpoint'];
         if (!PushSubscription::supportedEndpoint($endpoint)) return 0;
+        $payload['data'] ??= ['url' => '/?notifications=1'];
+        $body = $this->encryptPayload(json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR), $subscription);
+        if ($body === null) return 0;
         $headers = [
             'TTL: ' . $ttl,
-            'Content-Length: 0',
+            'Content-Encoding: aes128gcm',
+            'Content-Type: application/octet-stream',
+            'Content-Length: ' . strlen($body),
             'Authorization: vapid t=' . $this->jwt($endpoint) . ', k=' . $this->publicKey(),
             'Crypto-Key: p256ecdsa=' . $this->publicKey(),
         ];
@@ -121,7 +129,7 @@ final class WebPushService
             'http' => [
                 'method' => 'POST',
                 'header' => implode("\r\n", $headers),
-                'content' => '',
+                'content' => $body,
                 'ignore_errors' => true,
                 'follow_location' => 0,
                 'timeout' => 8,
@@ -134,6 +142,34 @@ final class WebPushService
             }
         }
         return 0;
+    }
+
+    private function encryptPayload(string $payload, array $subscription): ?string
+    {
+        $recipient = base64_decode(strtr((string)($subscription['p256dh'] ?? ''), '-_', '+/'), true);
+        $auth = base64_decode(strtr((string)($subscription['auth'] ?? ''), '-_', '+/'), true);
+        if ($recipient === false || strlen($recipient) !== 65 || $recipient[0] !== "\x04"
+            || $auth === false || strlen($auth) !== 16 || strlen($payload) > 3993) return null;
+
+        // P-256 SubjectPublicKeyInfo prefix followed by the uncompressed recipient point.
+        $spki = hex2bin('3059301306072a8648ce3d020106082a8648ce3d030107034200') . $recipient;
+        $peer = @openssl_pkey_get_public("-----BEGIN PUBLIC KEY-----\n" . chunk_split(base64_encode($spki), 64, "\n") . "-----END PUBLIC KEY-----");
+        $ephemeral = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1']);
+        if (!$peer || !$ephemeral) return null;
+        $ec = openssl_pkey_get_details($ephemeral)['ec'] ?? [];
+        if (!isset($ec['x'], $ec['y'])) return null;
+        $sender = "\x04" . str_pad($ec['x'], 32, "\0", STR_PAD_LEFT) . str_pad($ec['y'], 32, "\0", STR_PAD_LEFT);
+        $secret = openssl_pkey_derive($peer, $ephemeral, 32);
+        if ($secret === false || strlen($secret) !== 32) return null;
+
+        // RFC 8291 single-record Web Push encryption.
+        $salt = random_bytes(16);
+        $ikm = hash_hkdf('sha256', $secret, 32, "WebPush: info\0" . $recipient . $sender, $auth);
+        $key = hash_hkdf('sha256', $ikm, 16, "Content-Encoding: aes128gcm\0", $salt);
+        $nonce = hash_hkdf('sha256', $ikm, 12, "Content-Encoding: nonce\0", $salt);
+        $encrypted = openssl_encrypt($payload . "\x02", 'aes-128-gcm', $key, OPENSSL_RAW_DATA, $nonce, $tag);
+        if ($encrypted === false) return null;
+        return $salt . pack('NC', 4096, strlen($sender)) . $sender . $encrypted . $tag;
     }
 
     private function jwt(string $endpoint): string

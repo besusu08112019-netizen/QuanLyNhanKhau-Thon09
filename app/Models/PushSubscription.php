@@ -82,7 +82,7 @@ SQL);
     {
         $this->ensureSchema();
         return $this->fetchAll(
-            'SELECT id, user_id, endpoint FROM push_subscriptions WHERE status="ACTIVE" AND '
+            'SELECT id, user_id, endpoint, p256dh, auth FROM push_subscriptions WHERE status="ACTIVE" AND p256dh IS NOT NULL AND auth IS NOT NULL AND '
                 . $this->tenantWhere('push_subscriptions') . ' ORDER BY user_id, id',
             $this->withTenant()
         );

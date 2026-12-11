@@ -49,7 +49,7 @@ try {
         $state = is_file($file) ? json_decode((string)file_get_contents($file), true, 512, JSON_THROW_ON_ERROR) : [];
         $delivered = ($state['date'] ?? '') === $today ? ($state['delivered'] ?? []) : [];
         $subscriptions = new PushSubscription();
-        $pending = array_filter($subscriptions->activeForDigest(), static fn(array $sub): bool => !isset($delivered[(int)$sub['id']]));
+        $pending = $subscriptions->activeForDigest();
         if (!$pending) exit;
 
         $items = $center->generated();
@@ -63,15 +63,21 @@ try {
             if (!array_key_exists($userId, $eligible)) {
                 $user = $users->findById($userId);
                 $eligible[$userId] = $user && ($user['status'] ?? '') === 'ACTIVE'
-                    && $users->can($user, 'notification', 'read') && (bool)$center->visibleItems($items, $user);
+                    && $users->can($user, 'notification', 'read') ? $center->visibleItems($items, $user) : [];
             }
-            if (!$eligible[$userId] || !$push->sendToSubscription($subscription, 28800)) continue;
+            $subscriptionId = (int)$subscription['id'];
+            if (!is_array($delivered[$subscriptionId] ?? null)) $delivered[$subscriptionId] = [];
+            foreach ($eligible[$userId] as $item) {
+                $key = $item['key'];
+                if (!empty($delivered[$subscriptionId][$key])) continue;
+                if (!$push->sendToSubscription($subscription, $center->pushPayload($item), 28800)) break;
 
-            $delivered[(int)$subscription['id']] = true;
-            $temporary = $file . '.tmp';
-            $encoded = json_encode(['date' => $today, 'delivered' => $delivered], JSON_THROW_ON_ERROR);
-            if (file_put_contents($temporary, $encoded, LOCK_EX) !== strlen($encoded) || !rename($temporary, $file)) {
-                throw new RuntimeException('Could not save notification delivery state');
+                $delivered[$subscriptionId][$key] = true;
+                $temporary = $file . '.tmp';
+                $encoded = json_encode(['date' => $today, 'delivered' => $delivered], JSON_THROW_ON_ERROR);
+                if (file_put_contents($temporary, $encoded, LOCK_EX) !== strlen($encoded) || !rename($temporary, $file)) {
+                    throw new RuntimeException('Could not save notification delivery state');
+                }
             }
         }
     } finally {

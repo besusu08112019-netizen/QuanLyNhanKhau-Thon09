@@ -1,4 +1,4 @@
-const PWA_VERSION = 'tenant-pwa-v20261211-push-alerts-36';
+const PWA_VERSION = 'tenant-pwa-v20261211-specific-push-37';
 const APP_BASE_PATH = new URL('./', self.location.href).pathname;
 const TENANT_NAMESPACE = `${self.location.host}${APP_BASE_PATH}`.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'tenant';
 const CACHE_PREFIX = `${TENANT_NAMESPACE}-${PWA_VERSION}`;
@@ -114,16 +114,15 @@ self.addEventListener('sync', event => {
 });
 
 self.addEventListener('push', event => {
-    const fallback = { title: 'Hệ thống Quản lý Hành chính', body: 'Mở ứng dụng để xem các mục cần xử lý.', data: { url: '/?notifications=1' } };
-  const payload = (() => {
-    try { return event.data ? event.data.json() : fallback; } catch (_) { return fallback; }
-  })();
-  event.waitUntil(self.registration.showNotification(payload.title || fallback.title, {
-    body: payload.body || fallback.body,
+  let payload;
+  try { payload = event.data?.json(); } catch (_) { return; }
+  if (typeof payload?.title !== 'string' || !payload.title.trim()) return;
+  event.waitUntil(self.registration.showNotification(payload.title, {
+    body: typeof payload.body === 'string' ? payload.body : '',
     icon: '/assets/icons/icon-192.png?v=20260714-7',
     badge: '/assets/icons/maskable-192.png?v=20260714-7',
     tag: payload.tag || `${TENANT_NAMESPACE}-system`,
-    data: payload.data || fallback.data
+    data: payload.data || { url: '/?notifications=1' }
   }));
 });
 

@@ -122,9 +122,19 @@
     if (!window.App?.user) return;
     const url = new URL(window.location.href);
     if (url.searchParams.get('notifications') !== '1') return;
+    const key = url.searchParams.get('alert');
     url.searchParams.delete('notifications');
+    url.searchParams.delete('alert');
     history.replaceState(history.state, '', url);
-    if ($('#notificationPanel')?.classList.contains('d-none')) toggle();
+    const panel = $('#notificationPanel');
+    panel?.classList.remove('d-none');
+    $('#notificationBtn')?.setAttribute('aria-expanded', 'true');
+    refreshPushControls();
+    load().then(() => {
+      if (!key || panel?.classList.contains('d-none')) return;
+      const item = state.items.find(row => row.key === key);
+      if (item) markRead(key, true).catch(error => toast(error.message, 'danger'));
+    });
   }
 
   function closePanel() {
@@ -224,12 +234,29 @@
       toggle.disabled = !supported || state.pushBusy;
       toggle.textContent = state.pushActive ? 'Tắt thông báo đẩy' : 'Bật thông báo đẩy';
     }
+    if (state.pushActive && !state.pushBusy) updateExistingPushKeys(subscription);
     if (test) {
       test.classList.toggle('d-none', !state.pushActive);
       test.disabled = state.pushBusy;
     }
     const status = $('#notificationPushStatus');
     if (status && !supported) status.textContent = 'Trên iPhone, hãy mở ứng dụng đã thêm vào Màn hình chính.';
+  }
+
+  async function savePushSubscription(subscription) {
+    const payload = subscription.toJSON();
+    const result = await api(PUSH + '/subscription', { method: 'POST', body: { endpoint: payload.endpoint, keys: payload.keys } });
+    if (!result?.active) throw new Error('Không lưu được đăng ký thông báo đẩy.');
+  }
+
+  function updateExistingPushKeys(subscription) {
+    const storageKey = window.tenantStorageKey('pushPayloadKeys');
+    const owner = String(window.App.user.id);
+    if (localStorage.getItem(storageKey) === owner || state.pushKeyUpdate) return;
+    state.pushKeyUpdate = savePushSubscription(subscription)
+      .then(() => localStorage.setItem(storageKey, owner))
+      .catch(() => {})
+      .finally(() => { state.pushKeyUpdate = null; });
   }
 
   async function runPushAction(action) {
@@ -303,9 +330,9 @@
         await subscription.unsubscribe();
         return 'Phiên đăng nhập đã thay đổi.';
       }
-      const result = await api(PUSH + '/subscription', { method: 'POST', body: { endpoint: subscription.endpoint } });
-      if (!result?.active) throw new Error('Không lưu được đăng ký thông báo đẩy.');
+      await savePushSubscription(subscription);
       localStorage.setItem(pushOwnerKey, userId);
+      localStorage.setItem(window.tenantStorageKey('pushPayloadKeys'), userId);
       return 'Đã bật thông báo đẩy trên thiết bị này.';
     });
   }
@@ -314,6 +341,10 @@
     return runPushAction(async () => {
       const subscription = await currentSubscription();
       if (!subscription) return 'Hãy bật thông báo đẩy trước khi gửi thử.';
+      if (localStorage.getItem(window.tenantStorageKey('pushPayloadKeys')) !== String(window.App.user.id)) {
+        await savePushSubscription(subscription);
+        localStorage.setItem(window.tenantStorageKey('pushPayloadKeys'), String(window.App.user.id));
+      }
       const result = await api(PUSH + '/test', { method: 'POST', body: { endpoint: subscription.endpoint } });
       if (!result?.sent) throw new Error('Chưa gửi được thông báo thử.');
       return 'Dịch vụ đã nhận yêu cầu gửi thử. Hãy kiểm tra thông báo trên thiết bị.';
@@ -324,6 +355,7 @@
     state.items = [];
     state.unread = 0;
     state.pushActive = false;
+    localStorage.removeItem(window.tenantStorageKey('pushPayloadKeys'));
     closePanel();
     const details = $('#notificationDetails');
     if (details?.open) details.close();
