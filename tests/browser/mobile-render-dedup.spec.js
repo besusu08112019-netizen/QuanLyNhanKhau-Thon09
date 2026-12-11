@@ -475,7 +475,18 @@ test('mobile household shortcuts save GPS and a photo to the selected household'
   await expect(buttons).toHaveCount(5);
   expect(await buttons.evaluateAll(items => items.map(button => button.getAttribute('aria-label'))))
     .toEqual(['Xem', 'Sửa', 'Xóa', 'Định vị', 'Chụp ảnh']);
-  expect(await buttons.evaluateAll(items => new Set(items.map(button => button.offsetTop)).size)).toBe(1);
+  for (const width of [390, 480]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect.poll(() => card.evaluate(element => {
+      const icon = element.querySelector('.app-v2-card-icon').getBoundingClientRect();
+      const info = element.querySelector('.app-v2-title-group').getBoundingClientRect();
+      const actions = element.querySelector('.app-v2-record-actions').getBoundingClientRect();
+      return info.left >= icon.right && info.left - icon.right < 24
+        && actions.top >= info.bottom && Math.abs(actions.left - icon.left) < 2;
+    })).toBe(true);
+    expect(await buttons.evaluateAll(items => new Set(items.map(button => button.offsetTop)).size)).toBe(1);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
   const gps = page.waitForRequest(request => request.url().endsWith('/api/gis/households/2/location') && request.method() === 'PUT');
   await card.getByRole('button', { name: 'Định vị' }).click();
   expect((await gps).postDataJSON()).toMatchObject({ ...coordinates, source: 'GPS' });

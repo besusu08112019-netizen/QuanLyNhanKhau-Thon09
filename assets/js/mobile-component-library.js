@@ -580,6 +580,7 @@
       actions.appendChild(AppIconButton(item));
     });
     var target = options.householdActionTarget;
+    if (target) card.classList.add('app-v2-household-card');
     if (target && window.TenantAppCanAccess?.('gis', 'update')) {
       var locate = AppIconButton({ icon: 'fa-location-crosshairs', label: 'Định vị' });
       locate.dataset.platformAction = 'householdLocation.gps';

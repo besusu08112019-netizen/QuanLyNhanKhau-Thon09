@@ -1238,3 +1238,16 @@ html.app-device-desktop body.app-authenticated .app-v2-bottom-sheet,
 html.app-device-desktop body.app-authenticated .app-v2-global-fab {
   display: none !important;
 }
+
+@media (max-width: 1024px) {
+  body.app-authenticated .app-v2-household-card {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  body.app-authenticated .app-v2-household-card > .app-v2-record-actions {
+    grid-column: 1 / -1;
+    justify-self: start;
+    justify-content: flex-start;
+    width: 100%;
+  }
+}
