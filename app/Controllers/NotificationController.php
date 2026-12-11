@@ -20,7 +20,7 @@ final class NotificationController extends BaseController
     public function index(): void
     {
         $user = $this->requirePermission('notification', 'read');
-        $this->okOrFallback(fn() => $this->notifications->list((int)$user['id'], $this->query()), ['items' => [], 'unread' => 0, 'total' => 0, 'generatedAt' => date('c')], 'notifications.index');
+        $this->okOrFallback(fn() => $this->notifications->list($user, $this->query()), ['items' => [], 'unread' => 0, 'total' => 0, 'generatedAt' => date('c')], 'notifications.index');
     }
 
     public function pushKey(): void
@@ -82,7 +82,7 @@ final class NotificationController extends BaseController
     public function readAll(): void
     {
         $user = $this->requirePermission('notification', 'update');
-        $this->notifications->markAllRead((int)$user['id']);
+        $this->notifications->markAllRead($user);
         $this->audit($user, 'notification', 'read_all', 'Doc tat ca thong bao');
         $this->ok(['read_all' => true]);
     }

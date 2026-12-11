@@ -19,6 +19,7 @@
     } else {
       load();
       refreshPushControls();
+      openFromPush();
     }
   });
 
@@ -27,6 +28,7 @@
     bind();
     load();
     window.setInterval(load, 60000);
+    openFromPush();
   }
 
   function installShell() {
@@ -116,6 +118,15 @@
     }
   }
 
+  function openFromPush() {
+    if (!window.App?.user) return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.get('notifications') !== '1') return;
+    url.searchParams.delete('notifications');
+    history.replaceState(history.state, '', url);
+    if ($('#notificationPanel')?.classList.contains('d-none')) toggle();
+  }
+
   function closePanel() {
     $('#notificationPanel')?.classList.add('d-none');
     $('#notificationBtn')?.setAttribute('aria-expanded', 'false');
@@ -125,8 +136,59 @@
     if (!key) return;
     await api(`${API}/${encodeURIComponent(key)}/read`, { method: 'POST' });
     const item = state.items.find(row => row.key === key);
-    if (navigate && item?.screen) window.TenantAppNavigationController?.navigate(item.screen);
+    if (navigate && item?.screen) {
+      closePanel();
+      if (item.detail_filters) {
+        await openAlertDetails(item);
+      } else {
+        window.TenantAppNavigationController?.navigate(item.screen);
+      }
+    }
     await load();
+  }
+
+  async function openAlertDetails(item) {
+    let dialog = $('#notificationDetails');
+    if (!dialog) {
+      document.body.insertAdjacentHTML('beforeend',
+        '<dialog id="notificationDetails" class="border-0 rounded-4 p-3 shadow" style="width:min(560px, calc(100% - 24px));max-height:85vh" aria-labelledby="notificationDetailsTitle"><div class="d-flex justify-content-between align-items-center gap-2"><h3 id="notificationDetailsTitle" class="h5 mb-0"></h3><form method="dialog"><button class="btn-close" aria-label="Đóng"></button></form></div><div id="notificationDetailRows" class="mt-3" aria-live="polite"></div><div class="d-flex align-items-center justify-content-between gap-2 mt-2"><button type="button" class="btn btn-sm btn-outline-secondary" id="notificationDetailPrevious">Trang trước</button><span id="notificationDetailPage" class="small"></span><button type="button" class="btn btn-sm btn-outline-secondary" id="notificationDetailNext">Trang sau</button></div></dialog>');
+      dialog = $('#notificationDetails');
+    }
+    const rows = $('#notificationDetailRows', dialog);
+    const pageLabel = $('#notificationDetailPage', dialog);
+    const previous = $('#notificationDetailPrevious', dialog);
+    const next = $('#notificationDetailNext', dialog);
+    const pageSize = 20;
+    const isInsurance = Boolean(item.detail_filters.healthInsuranceExpiry);
+    $('#notificationDetailsTitle', dialog).textContent = item.title;
+    if (!dialog.open) dialog.showModal();
+
+    const loadPage = async page => {
+      previous.disabled = next.disabled = true;
+      pageLabel.textContent = '';
+      rows.textContent = 'Đang tải danh sách…';
+      try {
+        const params = new URLSearchParams({ ...item.detail_filters, page, pageSize });
+        const data = await api('/api/citizens?' + params);
+        const total = Number(data.total || 0);
+        const items = data.items || [];
+        rows.innerHTML = items.length ? '<ul class="list-group">' + items.map(row => {
+          const rawDate = String((isInsurance ? row.health_insurance_end_date : row.date_of_birth) || '');
+          const date = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate.split('-').reverse().join('/') : '';
+          const description = [row.household_code, date ? (isInsurance ? 'Hạn BHYT ' : 'Ngày sinh ') + date : ''].filter(Boolean).join(' · ');
+          return '<li class="list-group-item"><strong>' + safe(row.full_name) + '</strong><div class="small text-muted">' + safe(description) + '</div></li>';
+        }).join('') + '</ul>' : 'Không còn hồ sơ cần xử lý.';
+        pageLabel.textContent = total ? number((page - 1) * pageSize + 1) + '–' + number((page - 1) * pageSize + items.length) + ' / ' + number(total) : '';
+        previous.disabled = page <= 1;
+        next.disabled = page * pageSize >= total;
+        previous.onclick = () => loadPage(page - 1);
+        next.onclick = () => loadPage(page + 1);
+      } catch (error) {
+        rows.textContent = error.message || 'Không tải được danh sách.';
+      }
+    };
+
+    await loadPage(1);
   }
 
   async function dismiss(key) {
@@ -263,6 +325,9 @@
     state.unread = 0;
     state.pushActive = false;
     closePanel();
+    const details = $('#notificationDetails');
+    if (details?.open) details.close();
+    details?.remove();
     renderBadge(0);
     $('#notificationRows') && ($('#notificationRows').innerHTML = '');
   }

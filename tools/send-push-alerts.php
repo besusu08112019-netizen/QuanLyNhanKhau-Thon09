@@ -1,0 +1,83 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Core\Autoloader;
+use App\Core\RuntimePaths;
+use App\Core\TenantContext;
+use App\Models\NotificationCenter;
+use App\Models\PushSubscription;
+use App\Models\User;
+use App\Services\WebPushService;
+
+if (PHP_SAPI !== 'cli') exit(1);
+
+$host = strtolower($argv[1] ?? '');
+if (!filter_var($host, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME)) exit(2);
+$inspect = ($argv[2] ?? '') === '--inspect';
+$now = new DateTimeImmutable('now', new DateTimeZone('Asia/Ho_Chi_Minh'));
+$hour = (int)$now->format('G');
+if (!$inspect && ($hour < 8 || $hour >= 18)) exit;
+
+define('BASE_PATH', dirname(__DIR__));
+define('APP_ROOT', BASE_PATH);
+$_SERVER['HTTP_HOST'] = $host;
+$_SERVER['SERVER_NAME'] = $host;
+require BASE_PATH . '/app/Core/Autoloader.php';
+require BASE_PATH . '/config/env.php';
+Autoloader::register();
+env_load(BASE_PATH);
+
+try {
+    if (TenantContext::id() <= 0 || TenantContext::host() !== $host) {
+        throw new RuntimeException('Tenant is unavailable');
+    }
+    $center = new NotificationCenter();
+    if ($inspect) {
+        $counts = array_column($center->generated(), 'count', 'key');
+        echo json_encode(['host' => $host, 'alerts' => $counts], JSON_THROW_ON_ERROR), PHP_EOL;
+        exit;
+    }
+
+    $directory = RuntimePaths::storageRoot();
+    $lock = fopen($directory . '/push-alert-digest.lock', 'c');
+    if (!$lock) throw new RuntimeException('Could not open the delivery lock');
+    if (!flock($lock, LOCK_EX | LOCK_NB)) exit;
+    try {
+        $file = $directory . '/push-alert-digest.json';
+        $today = $now->format('Y-m-d');
+        $state = is_file($file) ? json_decode((string)file_get_contents($file), true, 512, JSON_THROW_ON_ERROR) : [];
+        $delivered = ($state['date'] ?? '') === $today ? ($state['delivered'] ?? []) : [];
+        $subscriptions = new PushSubscription();
+        $pending = array_filter($subscriptions->activeForDigest(), static fn(array $sub): bool => !isset($delivered[(int)$sub['id']]));
+        if (!$pending) exit;
+
+        $items = $center->generated();
+        if (!$items) exit;
+        $push = new WebPushService($subscriptions);
+        if (!$push->prepare()) throw new RuntimeException('Push keys are unavailable');
+        $users = new User();
+        $eligible = [];
+        foreach ($pending as $subscription) {
+            $userId = (int)$subscription['user_id'];
+            if (!array_key_exists($userId, $eligible)) {
+                $user = $users->findById($userId);
+                $eligible[$userId] = $user && ($user['status'] ?? '') === 'ACTIVE'
+                    && $users->can($user, 'notification', 'read') && (bool)$center->visibleItems($items, $user);
+            }
+            if (!$eligible[$userId] || !$push->sendToSubscription($subscription, 28800)) continue;
+
+            $delivered[(int)$subscription['id']] = true;
+            $temporary = $file . '.tmp';
+            $encoded = json_encode(['date' => $today, 'delivered' => $delivered], JSON_THROW_ON_ERROR);
+            if (file_put_contents($temporary, $encoded, LOCK_EX) !== strlen($encoded) || !rename($temporary, $file)) {
+                throw new RuntimeException('Could not save notification delivery state');
+            }
+        }
+    } finally {
+        fclose($lock);
+    }
+} catch (Throwable $error) {
+    fwrite(STDERR, 'Push alert check failed for ' . $host . ': ' . $error->getMessage() . PHP_EOL);
+    exit(1);
+}

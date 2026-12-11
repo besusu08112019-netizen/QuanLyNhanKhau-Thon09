@@ -76,6 +76,12 @@ final class Citizen extends BaseModel
         return self::HEALTH_INSURANCE_GROUPS;
     }
 
+    public function countMatching(array $filters): int
+    {
+        [$where, $params] = $this->where($filters);
+        return (int) ($this->fetchOne("SELECT COUNT(*) AS total FROM citizens c INNER JOIN households h ON h.id=c.household_id $where", $params)['total'] ?? 0);
+    }
+
     public function paginate(array $filters): array
     {
         $this->ensureHealthInsuranceSchema();

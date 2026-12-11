@@ -3,6 +3,8 @@
 namespace App\Models;
 
 use App\Core\BaseModel;
+use App\Policies\AgePolicy;
+use App\Policies\InsurancePolicy;
 
 final class NotificationCenter extends BaseModel
 {
@@ -29,10 +31,11 @@ final class NotificationCenter extends BaseModel
         $this->assertIndex('notification_states', 'idx_notification_states_user_dismissed', ['user_id', 'dismissed_at']);
     }
 
-    public function list(int $userId, array $filters = []): array
+    public function list(array $user, array $filters = []): array
     {
         $this->ensureSchema();
-        $items = $this->generated();
+        $userId = (int)$user['id'];
+        $items = $this->visibleItems($this->generated(), $user);
         $states = $this->states($userId, array_column($items, 'key'));
         foreach ($items as &$item) {
             $state = $states[$item['key']] ?? [];
@@ -61,20 +64,57 @@ final class NotificationCenter extends BaseModel
         $this->execute('INSERT INTO notification_states (village_id, user_id, notification_key, read_at, dismissed_at) VALUES (:village_id,:user_id,:notification_key,NOW(),NOW()) ON DUPLICATE KEY UPDATE read_at=COALESCE(read_at, NOW()), dismissed_at=NOW()', $this->withTenant(['user_id' => $userId, 'notification_key' => $key]));
     }
 
-    public function markAllRead(int $userId): void
+    public function markAllRead(array $user): void
     {
-        foreach ($this->generated() as $item) $this->markRead($userId, (string)$item['key']);
+        foreach ($this->visibleItems($this->generated(), $user) as $item) {
+            $this->markRead((int)$user['id'], (string)$item['key']);
+        }
     }
 
-    private function generated(): array
+    public function visibleItems(array $items, array $user): array
+    {
+        $users = new User();
+        $modules = ['persons' => 'citizen', 'workTasks' => 'work_tasks', 'workCalendar' => 'work_calendar',
+            'complaints' => 'complaints', 'documents' => 'documents', 'backups' => 'backup'];
+        $allowed = [];
+        return array_values(array_filter($items, static function (array $item) use ($user, $users, $modules, &$allowed): bool {
+            $module = $modules[$item['screen']] ?? null;
+            return $module !== null && ($allowed[$module] ??= $users->can($user, $module, 'read'));
+        }));
+    }
+
+    public function generated(): array
     {
         return array_values(array_filter(array_merge(
+            $this->citizenNotifications(),
             $this->complaintNotifications(),
             $this->workTaskNotifications(),
             $this->calendarNotifications(),
             $this->documentNotifications(),
             $this->backupNotifications()
         ), fn($item) => (int)($item['count'] ?? 0) > 0));
+    }
+
+    private function citizenNotifications(): array
+    {
+        $citizens = new Citizen();
+        $upcoming = AgePolicy::UPCOMING_POLICY_LOOKAHEAD_DAYS;
+        $expiryDays = InsurancePolicy::EXPIRING_DAYS;
+        $rules = [
+            ['bhyt_expired', 'BHYT đã hết hạn', 'Mở danh sách người có thẻ đã hết hạn', 'urgent', ['healthInsuranceExpiry' => 'expired']],
+            ['bhyt_expires_today', 'BHYT hết hạn hôm nay', 'Mở danh sách người có thẻ hết hạn hôm nay', 'urgent', ['healthInsuranceExpiry' => 'expires_today']],
+            ['bhyt_expiring', 'BHYT sắp hết hạn', "Thẻ hết hạn trong $expiryDays ngày tới", 'high', ['healthInsuranceExpiry' => 'expiring_30']],
+            ['upcoming_70', 'Sắp đủ 70 tuổi', "Rà soát BHYT cho người tròn 70 tuổi trong $upcoming ngày tới", 'high', ['policyAlert' => 'upcoming_70']],
+            ['upcoming_75', 'Sắp đủ 75 tuổi', "Rà soát trợ cấp cho người tròn 75 tuổi trong $upcoming ngày tới", 'high', ['policyAlert' => 'upcoming_75_all']],
+        ];
+
+        $items = [];
+        foreach ($rules as [$key, $title, $message, $priority, $filters]) {
+            $count = $citizens->countMatching($filters);
+            $items[] = $this->item($key, $title, $message, $count, $priority, 'persons', 'fa-bell')
+                + ['detail_filters' => $filters];
+        }
+        return $items;
     }
 
     private function complaintNotifications(): array

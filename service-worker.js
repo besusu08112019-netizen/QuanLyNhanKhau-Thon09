@@ -1,4 +1,4 @@
-const PWA_VERSION = 'tenant-pwa-v20261211-web-push-key-35';
+const PWA_VERSION = 'tenant-pwa-v20261211-push-alerts-36';
 const APP_BASE_PATH = new URL('./', self.location.href).pathname;
 const TENANT_NAMESPACE = `${self.location.host}${APP_BASE_PATH}`.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'tenant';
 const CACHE_PREFIX = `${TENANT_NAMESPACE}-${PWA_VERSION}`;
@@ -114,7 +114,7 @@ self.addEventListener('sync', event => {
 });
 
 self.addEventListener('push', event => {
-    const fallback = { title: 'Hệ thống Quản lý Hành chính', body: 'Bạn có thông báo mới từ hệ thống.', data: { url: '/' } };
+    const fallback = { title: 'Hệ thống Quản lý Hành chính', body: 'Mở ứng dụng để xem các mục cần xử lý.', data: { url: '/?notifications=1' } };
   const payload = (() => {
     try { return event.data ? event.data.json() : fallback; } catch (_) { return fallback; }
   })();
@@ -135,8 +135,8 @@ self.addEventListener('notificationclick', event => {
     const clientsList = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     for (const client of clientsList) {
       if ('focus' in client) {
-        client.navigate(url);
-        return client.focus();
+        const opened = await client.navigate(url).catch(() => null);
+        if (opened) return opened.focus();
       }
     }
     return self.clients.openWindow(url);

@@ -90,25 +90,29 @@ final class WebPushService
         $sent = 0;
         $failed = 0;
         foreach ($this->subscriptions->activeForUser($userId) as $subscription) {
-            $status = $this->send((string)$subscription['endpoint']);
-            if ($status >= 200 && $status < 300) {
-                $sent++;
-                $this->subscriptions->touchPushed((int)$subscription['id']);
-            } else {
-                $failed++;
-                if (in_array($status, [404, 410], true)) {
-                    $this->subscriptions->deactivate((int)$subscription['id']);
-                }
-            }
+            if ($this->sendToSubscription($subscription)) $sent++;
+            else $failed++;
         }
         return ['sent' => $sent, 'failed' => $failed, 'disabled' => false];
     }
 
-    private function send(string $endpoint): int
+    public function sendToSubscription(array $subscription, int $ttl = 60): bool
+    {
+        $status = $this->send((string)$subscription['endpoint'], $ttl);
+        $id = (int)$subscription['id'];
+        if ($status >= 200 && $status < 300) {
+            $this->subscriptions->touchPushed($id);
+            return true;
+        }
+        if (in_array($status, [404, 410], true)) $this->subscriptions->deactivate($id);
+        return false;
+    }
+
+    private function send(string $endpoint, int $ttl = 60): int
     {
         if (!PushSubscription::supportedEndpoint($endpoint)) return 0;
         $headers = [
-            'TTL: 60',
+            'TTL: ' . $ttl,
             'Content-Length: 0',
             'Authorization: vapid t=' . $this->jwt($endpoint) . ', k=' . $this->publicKey(),
             'Crypto-Key: p256ecdsa=' . $this->publicKey(),

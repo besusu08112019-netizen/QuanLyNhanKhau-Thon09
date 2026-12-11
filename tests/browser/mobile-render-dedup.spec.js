@@ -619,3 +619,31 @@ test('mobile notifications register, test and revoke a push subscription', async
     { path: 'subscription', method: 'DELETE', body: { endpoint } }
   ]);
 });
+
+test('notification links open the filtered resident list for a BHYT warning', async ({ page }) => {
+  await openAuthenticatedApp(page);
+  await page.route('**/api/notifications?**', route => route.fulfill(payload({
+    items: [{ key: 'bhyt_expired', title: 'BHYT đã hết hạn', count: 1, screen: 'persons',
+      detail_filters: { healthInsuranceExpiry: 'expired' } }],
+    unread: 1
+  })));
+  await page.route('**/api/citizens?**', route => route.fulfill(payload({
+    items: [{ id: 101, full_name: 'Nhân khẩu mẫu', health_insurance_end_date: '2026-11-30' }],
+    total: 1
+  })));
+  await page.evaluate(() => {
+    history.replaceState(null, '', '/?notifications=1');
+    document.dispatchEvent(new CustomEvent('tenant:auth-state', { detail: { authenticated: true } }));
+  });
+  const panel = page.locator('#notificationPanel');
+  await expect(panel).toBeVisible();
+  const request = page.waitForRequest(request => {
+    const url = new URL(request.url());
+    return url.pathname === '/api/citizens' && url.searchParams.get('healthInsuranceExpiry') === 'expired';
+  });
+  await panel.getByRole('button', { name: 'BHYT đã hết hạn' }).click();
+  await request;
+  await expect(page.locator('#notificationDetails')).toBeVisible();
+  await expect(page.locator('#notificationDetailRows')).toContainText('Nhân khẩu mẫu');
+  await expect(page.locator('#notificationDetailRows')).toContainText('30/11/2026');
+});

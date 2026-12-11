@@ -78,6 +78,16 @@ SQL);
         $this->execute('UPDATE push_subscriptions SET status="DELETED", updated_at=NOW() WHERE user_id=:user_id AND endpoint=:endpoint AND ' . $this->tenantWhere('push_subscriptions'), $this->withTenant(['user_id' => $userId, 'endpoint' => $endpoint]));
     }
 
+    public function activeForDigest(): array
+    {
+        $this->ensureSchema();
+        return $this->fetchAll(
+            'SELECT id, user_id, endpoint FROM push_subscriptions WHERE status="ACTIVE" AND '
+                . $this->tenantWhere('push_subscriptions') . ' ORDER BY user_id, id',
+            $this->withTenant()
+        );
+    }
+
     public function activeForUser(int $userId): array
     {
         $this->ensureSchema();
