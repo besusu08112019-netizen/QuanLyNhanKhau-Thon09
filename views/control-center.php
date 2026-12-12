@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow">
   <title>{{APP_NAME}}</title>
-  <link rel="icon" href="{{PLATFORM_FAVICON_URL}}">
+  <link rel="icon" type="image/png" sizes="192x192" href="/assets/icons/control-center-icon-192.png">
   <link rel="manifest" href="/control-center/manifest.webmanifest">
   <link rel="apple-touch-icon" sizes="180x180" href="/assets/icons/control-center-apple-180.png">
   <meta name="theme-color" content="#0f766e">

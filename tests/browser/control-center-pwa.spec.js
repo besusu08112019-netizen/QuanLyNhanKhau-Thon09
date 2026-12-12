@@ -20,6 +20,7 @@ test('Control Center can launch in its own app scope and shows a network fallbac
     expect(`${png.readUInt32BE(16)}x${png.readUInt32BE(20)}`).toBe(icon.sizes);
   }
   const appleIcon = await page.locator('link[rel="apple-touch-icon"]').getAttribute('href');
+  await expect(page.locator('link[rel="icon"]')).toHaveAttribute('href', '/assets/icons/control-center-icon-192.png');
   expect(appleIcon).toBe('/assets/icons/control-center-apple-180.png');
   const appleResponse = await page.request.get(appleIcon);
   expect(appleResponse.ok()).toBe(true);
