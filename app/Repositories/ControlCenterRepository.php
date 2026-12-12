@@ -3,8 +3,7 @@
 namespace App\Repositories;
 
 use App\Core\Database;
-use App\Policies\AgePolicy;
-use App\Policies\InsurancePolicy;
+use App\Services\TenantDashboardMetrics;
 use PDO;
 
 final class ControlCenterRepository
@@ -15,12 +14,11 @@ final class ControlCenterRepository
 
     public function dashboardMetrics(): array
     {
-        $citizenWhere = $this->activeCitizenWhere();
-        $totalCitizens = $this->count('citizens', $citizenWhere);
-        $insuredCitizens = $this->count('citizens', $citizenWhere . ' AND ' . InsurancePolicy::enrolledConditionSql('citizens'));
+        $tenants = $this->db()->query('SELECT code, name, domain, subdomain, database_name FROM villages ORDER BY code')->fetchAll();
+        $metrics = (new TenantDashboardMetrics())->aggregate($tenants);
 
         return [
-            'totalUnits' => $this->count('villages', '1=1'),
+            'totalUnits' => count($tenants),
             'activeUnits' => $this->count('villages', "status IN ('READY','ACTIVE')"),
             'inactiveUnits' => $this->count('villages', "status NOT IN ('READY','ACTIVE')"),
             'websiteOnlineUnits' => $this->tenantStatusCount('website_status', 'ONLINE'),
@@ -30,16 +28,9 @@ final class ControlCenterRepository
             'lockedUnits' => $this->count('villages', "status NOT IN ('READY','ACTIVE')"),
             'latestBackupAt' => $this->latestTenantValue('last_backup_at'),
             'versions' => $this->tenantVersions(),
-            'totalHouseholds' => $this->count('households', "status <> 'DELETED'"),
-            'totalCitizens' => $totalCitizens,
-            'totalChildren' => $this->count('citizens', $citizenWhere . ' AND ' . AgePolicy::childConditionSql('citizens')),
-            'totalElderly' => $this->count('citizens', $citizenWhere . ' AND ' . AgePolicy::statisticalElderlyConditionSql('citizens')),
-            'totalWorkers' => $this->count('citizens', $citizenWhere . " AND (employed = 1 OR freelance_labor = 1 OR out_province_labor = 1 OR foreign_labor = 1)"),
-            'totalPartyMembers' => $this->partyMemberCount(),
-            'healthInsuranceRate' => $totalCitizens > 0 ? round(($insuredCitizens / $totalCitizens) * 100, 1) : 0.0,
             'operations' => $this->operationItems(),
             'recentActivity' => $this->recentAudit(6),
-        ];
+        ] + $metrics;
     }
 
     public function units(): array
@@ -193,15 +184,6 @@ final class ControlCenterRepository
         return ['items' => array_map([$this, 'normalizeAuditRow'], $stmt->fetchAll() ?: [])];
     }
 
-    private function partyMemberCount(): int
-    {
-        if ($this->tableExists('party_members')) {
-            return $this->count('party_members', "status <> 'DELETED'");
-        }
-
-        return $this->count('citizens', $this->activeCitizenWhere() . ' AND party_member = 1');
-    }
-
     private function roleCounts(): array
     {
         if (!$this->tableExists('users')) {
@@ -341,11 +323,6 @@ final class ControlCenterRepository
         $sql = 'SELECT COUNT(*) AS total FROM `' . str_replace('`', '', $table) . '` WHERE ' . $where;
         $row = $this->db()->query($sql)->fetch();
         return (int) ($row['total'] ?? 0);
-    }
-
-    private function activeCitizenWhere(): string
-    {
-        return "status <> 'DELETED' AND life_status = 'ALIVE'";
     }
 
     private function tableExists(string $table): bool

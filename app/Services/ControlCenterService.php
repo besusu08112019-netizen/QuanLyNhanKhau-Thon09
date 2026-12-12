@@ -18,14 +18,15 @@ final class ControlCenterService
         return $this->withFallback(
             fn(): array => $this->repository->dashboardMetrics(),
             [
-                'totalUnits' => 0,
-                'totalHouseholds' => 0,
-                'totalCitizens' => 0,
-                'totalChildren' => 0,
-                'totalElderly' => 0,
-                'totalWorkers' => 0,
-                'totalPartyMembers' => 0,
-                'healthInsuranceRate' => 0.0,
+                'totalUnits' => null,
+                'totalHouseholds' => null,
+                'totalCitizens' => null,
+                'totalChildren' => null,
+                'totalElderly' => null,
+                'totalWorkers' => null,
+                'totalPartyMembers' => null,
+                'totalUsers' => null,
+                'healthInsuranceRate' => null,
             ],
             'dashboard'
         );

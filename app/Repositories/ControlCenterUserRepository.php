@@ -357,24 +357,7 @@ final class ControlCenterUserRepository
 
     private function tenantLocalVillageId(PDO $pdo, array $tenant): int
     {
-        $conditions = [];
-        $params = [];
-        foreach (['code', 'domain'] as $field) {
-            $value = trim((string) ($tenant[$field] ?? ''));
-            if ($value !== '') {
-                $conditions[] = $field . ' = :' . $field;
-                $params[$field] = $value;
-            }
-        }
-        if ($conditions !== []) {
-            $stmt = $pdo->prepare('SELECT id FROM villages WHERE ' . implode(' OR ', $conditions) . ' LIMIT 2');
-            $stmt->execute($params);
-            $matches = $stmt->fetchAll(PDO::FETCH_COLUMN);
-            if (count($matches) === 1 && (int) $matches[0] > 0) {
-                return (int) $matches[0];
-            }
-        }
-        throw new \RuntimeException('No unique village matches the registered tenant.');
+        return TenantDatabaseConnection::localVillageId($pdo, $tenant);
     }
 
     private function tenantPdo(array $tenant): PDO

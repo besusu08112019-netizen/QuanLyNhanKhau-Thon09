@@ -41,6 +41,27 @@ final class TenantDatabaseConnection
         return array_diff_key($changes, $fields);
     }
 
+    public static function localVillageId(PDO $pdo, array $tenant): int
+    {
+        $keys = [];
+        foreach (['code', 'domain'] as $field) {
+            $value = trim((string) ($tenant[$field] ?? ''));
+            if ($value !== '') {
+                $keys[$field] = $value;
+            }
+        }
+        if ($keys !== []) {
+            $conditions = array_map(static fn(string $field): string => "$field = :$field", array_keys($keys));
+            $statement = $pdo->prepare('SELECT id FROM villages WHERE ' . implode(' OR ', $conditions) . ' LIMIT 2');
+            $statement->execute($keys);
+            $matches = $statement->fetchAll(PDO::FETCH_COLUMN);
+            if (count($matches) === 1 && (int) $matches[0] > 0) {
+                return (int) $matches[0];
+            }
+        }
+        throw new RuntimeException('No unique village matches the registered tenant.');
+    }
+
     private static function settings(string $domain, string $registeredDatabase): array
     {
         $domain = strtolower(trim($domain));

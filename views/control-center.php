@@ -1064,6 +1064,7 @@
             </div>
             <div class="operation-list" id="operationsList"></div>
           </div>
+          <p class="cc-meta" id="dashboardTenantCoverage" role="status"></p>
           <div class="metric-grid" id="metricGrid"></div>
           <div class="cc-panel">
             <div class="cc-panel-header">
@@ -2022,20 +2023,30 @@
 
     async function loadDashboard() {
       const data = await api('/api/control-center/dashboard');
+      const number = (value) => value == null ? 'Chưa có dữ liệu' : nf.format(value);
+      const coverage = data.tenantCoverage;
+      const missing = (coverage?.unavailable || []).map((tenant) => tenant.name || tenant.code);
+      const coverageLabel = coverage?.total > 0
+        ? `Số liệu tổng hợp từ ${coverage.included}/${coverage.total} đơn vị.`
+        : 'Chưa có dữ liệu tổng hợp từ các đơn vị.';
+      document.getElementById('dashboardTenantCoverage').textContent = missing.length
+        ? coverageLabel + ' Chưa đọc được dữ liệu của ' + missing.join(', ') + '.'
+        : coverageLabel;
       const metrics = [
-        ['Tổng số đơn vị', nf.format(data.totalUnits), 'Đơn vị đang quản lý'],
-        ['Đơn vị đang hoạt động', nf.format(data.activeUnits || 0), 'Theo registry đơn vị'],
-        ['Trang web trực tuyến', nf.format(data.websiteOnlineUnits || 0), 'Đơn vị có trang web đang truy cập được'],
-        ['Cơ sở dữ liệu OK', nf.format(data.databaseConnectedUnits || 0), 'Đơn vị kết nối cơ sở dữ liệu thành công'],
-        ['Đơn vị lỗi trang web', nf.format(data.websiteOfflineUnits || 0), 'Cần kiểm tra tên miền/máy chủ lưu trữ'],
-        ['Đơn vị lỗi cơ sở dữ liệu', nf.format(data.databaseDisconnectedUnits || 0), 'Cần kiểm tra cấu hình cơ sở dữ liệu'],
-        ['Tổng hộ', nf.format(data.totalHouseholds), 'Tổng hợp toàn hệ thống'],
-        ['Tổng người dùng', nf.format(accountState.items.length), 'Tài khoản trong Community Control Center'],
-        ['Tổng trẻ em', nf.format(data.totalChildren), 'Số liệu tổng hợp'],
-        ['Tổng người cao tuổi', nf.format(data.totalElderly), 'Theo cấu hình chính sách hiện có'],
-        ['Tổng lao động', nf.format(data.totalWorkers), 'Theo trường lao động hiện có'],
-        ['Tổng Đảng viên', nf.format(data.totalPartyMembers), 'Số liệu tổng hợp'],
-        ['Tổng tỷ lệ BHYT', percent(data.healthInsuranceRate), 'Trên nhân khẩu còn sống']
+        ['Tổng số đơn vị', number(data.totalUnits), 'Đơn vị đang quản lý'],
+        ['Đơn vị đang hoạt động', number(data.activeUnits), 'Theo danh mục đơn vị'],
+        ['Trang web trực tuyến', number(data.websiteOnlineUnits), 'Theo lần kiểm tra đã lưu'],
+        ['Cơ sở dữ liệu OK', number(data.databaseConnectedUnits), 'Theo lần kiểm tra đã lưu'],
+        ['Đơn vị lỗi trang web', number(data.websiteOfflineUnits), 'Cần kiểm tra tên miền/máy chủ lưu trữ'],
+        ['Đơn vị lỗi cơ sở dữ liệu', number(data.databaseDisconnectedUnits), 'Cần kiểm tra cấu hình cơ sở dữ liệu'],
+        ['Tổng hộ', number(data.totalHouseholds), 'Hộ tại các đơn vị đã tổng hợp'],
+        ['Tổng người dùng', number(data.totalUsers), 'Tài khoản tại các đơn vị đã tổng hợp'],
+        ['Tổng trẻ em', number(data.totalChildren), 'Nhân khẩu dưới 16 tuổi'],
+        ['Tổng người cao tuổi', number(data.totalElderly), 'Nhân khẩu từ 60 tuổi'],
+        ['Tổng lao động', number(data.totalWorkers), 'Theo thông tin việc làm đã cập nhật'],
+        ['Tổng Đảng viên', number(data.totalPartyMembers), 'Hồ sơ tại các đơn vị đã tổng hợp'],
+        ['Tổng tỷ lệ BHYT', data.healthInsuranceRate == null ? 'Chưa có dữ liệu' : percent(data.healthInsuranceRate), 'Tỷ lệ nhân khẩu còn sống được ghi nhận có BHYT'],
+        ['Tổng nhân khẩu', number(data.totalCitizens), 'Nhân khẩu còn sống tại các đơn vị đã tổng hợp']
       ];
       const grid = document.getElementById('metricGrid');
       grid.replaceChildren(...metrics.map((item) => metric(item[0], item[1], item[2])));
