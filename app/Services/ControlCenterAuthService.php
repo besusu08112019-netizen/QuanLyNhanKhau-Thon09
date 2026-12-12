@@ -35,7 +35,7 @@ final class ControlCenterAuthService
                 $stmt->execute(['id' => $user['id'], 'hash' => password_hash($password, PASSWORD_DEFAULT)]);
             }
 
-            $stmt = $db->prepare('UPDATE users SET last_login_at = NOW() WHERE id = :id');
+            $stmt = $db->prepare('UPDATE users SET last_login_at = NOW(), updated_at = updated_at WHERE id = :id');
             $stmt->execute(['id' => $user['id']]);
 
             $token = bin2hex(random_bytes(32));

@@ -1,4 +1,4 @@
-const PWA_VERSION = 'tenant-pwa-v20261211-live-alert-test-38';
+const PWA_VERSION = 'tenant-pwa-v20261212-session-privacy-39';
 const APP_BASE_PATH = new URL('./', self.location.href).pathname;
 const TENANT_NAMESPACE = `${self.location.host}${APP_BASE_PATH}`.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'tenant';
 const CACHE_PREFIX = `${TENANT_NAMESPACE}-${PWA_VERSION}`;
@@ -101,7 +101,10 @@ self.addEventListener('message', event => {
   if (type === 'CLEAR_PWA_DATA') {
     event.waitUntil((async () => {
       const keys = await caches.keys();
-      await Promise.allSettled(keys.map(key => caches.delete(key)));
+      const matches = event.data.preserveShell
+        ? keys.filter(key => key.startsWith(TENANT_NAMESPACE + '-') && key.endsWith('-runtime'))
+        : keys;
+      await Promise.allSettled(matches.map(key => caches.delete(key)));
       await broadcast({ type: 'PWA_CACHE_CLEARED' });
     })());
   }

@@ -9,6 +9,7 @@ use PDO;
 final class Backup extends BaseModel
 {
     private const BACKUP_HEADER = '-- Quan Ly Hanh Chinh backup';
+    private const AUTH_TABLES = ['users', 'user_sessions'];
 
     public function createSqlDump(int $userId): array
     {
@@ -17,6 +18,7 @@ final class Backup extends BaseModel
         $body = "SET NAMES utf8mb4;\nSET FOREIGN_KEY_CHECKS=0;\n\n";
         foreach ($tables as $row) {
             $table = array_values($row)[0];
+            if (in_array(strtolower((string) $table), self::AUTH_TABLES, true)) continue;
             $scoped = $this->tenantColumnExists((string) $table);
             if ($shared && !$scoped) continue;
             $safeTable = str_replace('`', '``', $table);
@@ -59,6 +61,7 @@ final class Backup extends BaseModel
             $this->db->beginTransaction();
             $count = 0;
             foreach ($tables as $table => $inserts) {
+                if (in_array(strtolower($table), self::AUTH_TABLES, true)) continue;
                 if ($this->tenantColumnExists($table)) {
                     $this->execute("DELETE FROM `$table` WHERE village_id = :village_id", $this->withTenant());
                 } else {

@@ -22,6 +22,7 @@
   const QUEUEABLE_API = /^\/api\/(?:households|persons|gis|files|public-assets|reports|household-business|livestock|agriculture|houses|notifications)(?:\/|\?|$)/;
   const state = {
     db: null,
+    sessionGeneration: 0,
     deferredInstall: null,
     registration: null,
     refreshing: false,
@@ -33,6 +34,8 @@
     installError: '',
     appinstalledFired: false
   };
+
+  window.TenantAppPWA = Object.assign(window.TenantAppPWA || {}, { clearUserData });
 
   if (navigator.webdriver && 'serviceWorker' in navigator) {
     navigator.serviceWorker.getRegistrations?.().then(registrations => registrations.forEach(registration => registration.unregister())).catch(() => {});
@@ -185,13 +188,13 @@
       const response = await nativeFetch(input, init);
       if (bucket && response.ok && isJsonResponse(response)) {
         const copy = response.clone();
-        copy.json().then(payload => storeApiResponse(bucket, request.cacheKey, payload)).catch(() => {});
+        copy.json().then(payload => storeApiResponse(bucket, request, payload)).catch(() => {});
       }
       return response;
     } catch (error) {
-      if (!bucket) throw error;
+      if (!bucket || !currentRequestSession(request)) throw error;
       const cached = await readApiResponse(request.cacheKey);
-      if (!cached) throw error;
+      if (!cached || !currentRequestSession(request)) throw error;
       setOfflineReadonly(true);
       return jsonResponse(cached.payload, 200, { 'X-tenant-app-Offline': '1' });
     }
@@ -206,7 +209,9 @@
 
     const entry = await buildQueueEntry(input, init, request);
     if (!entry) return jsonResponse({ ok: false, error: { message: 'Không thể lưu thao tác ngoại tuyến này.' } }, 422);
-    await addQueueEntry(entry);
+    if (!await putForSession('syncQueue', entry, request)) {
+      return jsonResponse({ ok: false, error: { message: 'Session changed.' } }, 401);
+    }
     await registerBackgroundSync();
     updateNetworkStatus(true);
     notify('Đã lưu thao tác vào hàng đợi đồng bộ', 'warning');
@@ -219,7 +224,7 @@
       const url = new URL(source.url, location.href);
       const method = ((init && init.method) || source.method || 'GET').toUpperCase();
       const path = url.pathname + url.search;
-      return { source, url, method, path, cacheKey: userKey(path), headers: new Headers((init && init.headers) || source.headers || {}) };
+      return { source, url, method, path, cacheKey: userKey(path), ...sessionContext(), headers: new Headers((init && init.headers) || source.headers || {}) };
     } catch (_) { return null; }
   }
 
@@ -245,7 +250,7 @@
     });
     return {
       id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
-      userId: currentUserId(),
+      userId: request.userId,
       url: request.path,
       method: request.method,
       headers,
@@ -287,9 +292,11 @@
   }
 
   async function flushQueue() {
+    const context = sessionContext();
     const entries = await getQueueEntries();
     if (!entries.length) return;
     for (const entry of entries) {
+      if (!currentRequestSession(context)) return;
       try {
         await replayQueueEntry(entry);
         await deleteQueueEntry(entry.id);
@@ -299,7 +306,7 @@
         entry.updatedAt = Date.now();
         entry.lastError = error.message || 'Đồng bộ thất bại';
         entry.status = entry.attempts >= 5 ? 'failed' : 'pending';
-        await put('syncQueue', entry);
+        if (!await putForSession('syncQueue', entry, context)) return;
         if (entry.status === 'failed') notify('Một thao tác đồng bộ thất bại. Vui lòng kiểm tra lại dữ liệu.', 'danger');
       }
     }
@@ -714,8 +721,11 @@
   }
 
   async function clearUserData() {
+    state.sessionGeneration++;
     try {
-      if (navigator.serviceWorker.controller) navigator.serviceWorker.controller.postMessage({ type: 'CLEAR_PWA_DATA' });
+      if (navigator.serviceWorker?.controller) {
+        navigator.serviceWorker.controller.postMessage({ type: 'CLEAR_PWA_DATA', preserveShell: true });
+      }
       if (!state.db) state.db = await openDb();
       await Promise.all(['apiCache', 'syncQueue', 'settings'].map(clearStore));
       updateNetworkStatus();
@@ -736,12 +746,26 @@
     });
   }
 
-  async function storeApiResponse(bucket, key, payload) {
-    await put('apiCache', { key, userId: currentUserId(), bucket, payload, updatedAt: Date.now() });
+  function sessionContext() {
+    return { userId: currentUserId(), generation: state.sessionGeneration };
+  }
+
+  function currentRequestSession(context) {
+    return !!context.userId && context.userId === currentUserId() && context.generation === state.sessionGeneration;
+  }
+
+  async function putForSession(storeName, value, context) {
+    const store = await txStore(storeName, 'readwrite');
+    if (!currentRequestSession(context)) return false;
+    await requestPromise(store.put(value));
+    return true;
+  }
+
+  async function storeApiResponse(bucket, request, payload) {
+    await putForSession('apiCache', { key: request.cacheKey, userId: request.userId, bucket, payload, updatedAt: Date.now() }, request);
   }
 
   async function readApiResponse(key) { return get('apiCache', key); }
-  async function addQueueEntry(entry) { await put('syncQueue', entry); }
   async function deleteQueueEntry(id) { await del('syncQueue', id); }
   async function getQueueEntries() {
     const rows = await all('syncQueue');
@@ -753,7 +777,6 @@
     if (!state.db) state.db = await openDb();
     return state.db.transaction(storeName, mode).objectStore(storeName);
   }
-  async function put(storeName, value) { return requestPromise((await txStore(storeName, 'readwrite')).put(value)); }
   async function get(storeName, key) { return requestPromise((await txStore(storeName, 'readonly')).get(key)); }
   async function del(storeName, key) { return requestPromise((await txStore(storeName, 'readwrite')).delete(key)); }
   async function clearStore(storeName) { return requestPromise((await txStore(storeName, 'readwrite')).clear()); }

@@ -96,6 +96,10 @@ final class ControlCenterUserService
     {
         $actor = $this->authorization->authorize('control_center.users.reset_password');
         $user = $this->findExisting($id);
+        if (($actor['platformRole'] ?? '') !== 'SYSTEM_ADMIN'
+            && ((int) ($actor['village_id'] ?? 0) <= 0 || (int) $actor['village_id'] !== (int) ($user['unitId'] ?? 0))) {
+            throw new \App\Core\Authorization\ControlCenterAuthorizationException('Không có quyền đặt lại mật khẩu ở đơn vị này.', 403);
+        }
         if ((string) $user['role'] === 'SYSTEM_ADMIN' && (int) $user['id'] !== (int) $actor['id']) {
             throw new InvalidArgumentException('Chưa cho phép đặt lại mật khẩu SYSTEM_ADMIN khác trong tính năng này');
         }

@@ -167,9 +167,22 @@ try {
         $revocationFailed = true;
     }
     check($revocationFailed && $db->query('SELECT password_hash FROM users WHERE village_id=1')->fetchColumn() === 'new', 'Password was changed even though session revocation failed');
+    $db->exec("DROP TRIGGER fixture_revoke_error;
+        INSERT INTO INFORMATION_SCHEMA.COLUMNS VALUES ('fixture','users','village_id');
+        INSERT INTO INFORMATION_SCHEMA.TABLES VALUES ('fixture','users','InnoDB','BASE TABLE'),('fixture','user_sessions','InnoDB','BASE TABLE');");
 
     $backup = fixture(\App\Models\Backup::class);
     (new ReflectionProperty(\App\Core\BaseModel::class, 'db'))->setValue($backup, $db);
+    $oldAuthSnapshot = backupContents("'restore-auth-fixture'");
+    $body = substr($oldAuthSnapshot, strpos($oldAuthSnapshot, 'SET NAMES'));
+    $body .= "\nDROP TABLE IF EXISTS `users`;\nCREATE TABLE `users` (id integer);\n"
+        . "INSERT INTO `users` (`id`,`village_id`,`password_hash`) VALUES ('7','1','superseded');\n"
+        . "DROP TABLE IF EXISTS `user_sessions`;\nCREATE TABLE `user_sessions` (id integer);\n"
+        . "INSERT INTO `user_sessions` (`id`,`user_id`,`village_id`,`revoked_at`) VALUES ('9','7','1',NULL);\n";
+    $backup->restoreSql(signBackup($body), 7);
+    check($db->query('SELECT password_hash FROM users WHERE village_id=1')->fetchColumn() === 'new', 'Backup restored a superseded password');
+    check((int) $db->query('SELECT COUNT(*) FROM user_sessions WHERE id=9')->fetchColumn() === 0, 'Backup restored a superseded session');
+    $db->exec('DELETE FROM backups');
     $message = "example; with a newline\nand 'quoted text'";
     $result = $backup->restoreSql(backupContents($db->quote($message)), 7);
     check($result['statements'] === 1 && $db->query('SELECT text FROM note')->fetchColumn() === $message, 'Legacy backup not restored');

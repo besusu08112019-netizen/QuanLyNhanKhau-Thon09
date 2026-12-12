@@ -40,7 +40,7 @@ final class CentralSuperAdminAuthService
         $hasUsername = $this->hasColumn('username');
         $usernameSelect = $hasUsername ? 'username' : 'NULL AS username';
         $usernameCondition = $hasUsername ? ' OR LOWER(username) = :login_username' : '';
-        $sql = 'SELECT id, ' . $usernameSelect . ', village_id, email, display_name, password_hash, role, status, last_login_at
+        $sql = 'SELECT id, ' . $usernameSelect . ', village_id, email, display_name, password_hash, role, status, last_login_at, updated_at
                 FROM users
                 WHERE role = "SUPER_ADMIN"
                   AND status <> "DELETED"
@@ -55,6 +55,20 @@ final class CentralSuperAdminAuthService
         $stmt->execute($params);
         $row = $stmt->fetch();
         return $row ?: null;
+    }
+
+    public function activeAccount(int $id): ?array
+    {
+        $username = $this->hasColumn('username') ? 'username' : 'NULL AS username';
+        $stmt = $this->db()->prepare('SELECT ' . $username . ', email, display_name, password_hash, updated_at
+            FROM users WHERE id=:id AND status="ACTIVE" AND role="SUPER_ADMIN" LIMIT 1');
+        $stmt->execute(['id' => $id]);
+        return $stmt->fetch() ?: null;
+    }
+
+    public static function credentialVersion(array $user): string
+    {
+        return hash('sha256', $user['password_hash'] . '|' . ($user['updated_at'] ?? ''));
     }
 
     private function hasColumn(string $column): bool

@@ -186,6 +186,7 @@
 
   function clearSession(message) {
     stopSessionWatchers();
+    const offlineCleanup = window.TenantAppPWA?.clearUserData?.();
     App.token = '';
     App.user = null;
     App.csrfToken = '';
@@ -199,6 +200,7 @@
       history.replaceState(null, document.title, location.pathname + location.search);
     } catch (_) {}
     if (message && typeof showToast === 'function') showToast(message, 'warning');
+    return offlineCleanup;
   }
 
   window.clearClientSession = clearSession;
@@ -212,7 +214,7 @@
       ? 'Phiên làm việc đã hết hạn do không có hoạt động. Vui lòng đăng nhập lại.'
       : '';
 
-    clearSession(message);
+    const offlineCleanup = clearSession(message);
     writeStorageSignal(logoutKey, Date.now());
     if (!options.remote) postSessionMessage({ type: 'logout', reason, at: Date.now() });
 
@@ -229,6 +231,7 @@
         });
       } catch (_) {}
     }
+    await offlineCleanup;
     isLoggingOut = false;
   }
 

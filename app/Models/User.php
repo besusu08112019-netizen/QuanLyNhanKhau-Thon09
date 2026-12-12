@@ -347,13 +347,13 @@ final class User extends BaseModel
     private function createCentralSuperAdminSession(array $centralUser): array
     {
         $holder = $this->findCentralSuperAdminSessionHolder();
-        $this->ensureCentralSessionColumns();
-        $this->execute('UPDATE users SET last_login_at = NOW() WHERE id = :id AND ' . $this->tenantWhere('users'), $this->withTenant(['id' => $holder['id']]));
+        $this->ensureCentralSessionColumns(true);
+        $this->execute('UPDATE users SET last_login_at = NOW(), updated_at = updated_at WHERE id = :id AND ' . $this->tenantWhere('users'), $this->withTenant(['id' => $holder['id']]));
 
         $token = bin2hex(random_bytes(32));
         $config = require BASE_PATH . '/config/app.php';
         $ttl = min((int) $config['session_ttl_seconds'], max(2, (int) $config['idle_timeout_seconds']));
-        $columns = ['user_id', 'token_hash', 'ip_address', 'user_agent', 'expires_at', 'central_user_id', 'central_email', 'central_username', 'central_display_name', 'central_role'];
+        $columns = ['user_id', 'token_hash', 'ip_address', 'user_agent', 'expires_at', 'central_user_id', 'central_email', 'central_username', 'central_display_name', 'central_role', 'central_credential_version'];
         $params = [
             'user_id' => (int) $holder['id'],
             'token_hash' => hash('sha256', $token),
@@ -365,6 +365,7 @@ final class User extends BaseModel
             'central_username' => (string) ($centralUser['username'] ?? ''),
             'central_display_name' => (string) ($centralUser['display_name'] ?? $centralUser['email'] ?? ''),
             'central_role' => 'SUPER_ADMIN',
+            'central_credential_version' => CentralSuperAdminAuthService::credentialVersion($centralUser),
         ];
         $this->addTenantInsert('user_sessions', $columns, $params);
         $this->insert('INSERT INTO user_sessions (' . implode(',', $columns) . ') VALUES (:' . implode(',:', $columns) . ')', $params);
@@ -390,7 +391,7 @@ final class User extends BaseModel
         return $holder;
     }
 
-    private function ensureCentralSessionColumns(): void
+    private function ensureCentralSessionColumns(bool $includeCredentialVersion = false): void
     {
         $columns = [
             'central_user_id' => 'BIGINT UNSIGNED NULL AFTER user_id',
@@ -399,9 +400,18 @@ final class User extends BaseModel
             'central_display_name' => 'VARCHAR(190) NULL AFTER central_username',
             'central_role' => 'VARCHAR(30) NULL AFTER central_display_name',
         ];
+        if ($includeCredentialVersion) {
+            $columns['central_credential_version'] = 'CHAR(64) NULL AFTER central_role';
+        }
         foreach ($columns as $column => $definition) {
             if (!$this->columnExists('user_sessions', $column)) {
-                $this->execute('ALTER TABLE user_sessions ADD COLUMN ' . $column . ' ' . $definition);
+                try {
+                    $this->execute('ALTER TABLE user_sessions ADD COLUMN ' . $column . ' ' . $definition);
+                } catch (PDOException $e) {
+                    if ((string) $e->getCode() !== '42S21') {
+                        throw $e;
+                    }
+                }
             }
         }
     }
@@ -430,17 +440,26 @@ final class User extends BaseModel
     public function findByToken(string $token): ?array
     {
         $this->ensureCentralSessionColumns();
-        $row = $this->fetchOne('SELECT ' . $this->userSelectList('u') . ', s.central_user_id, s.central_email, s.central_username, s.central_display_name, s.central_role FROM user_sessions s INNER JOIN users u ON u.id = s.user_id WHERE s.token_hash = :hash AND s.revoked_at IS NULL AND s.expires_at > NOW() AND ' . $this->tenantWhere('s', 'user_sessions') . ' LIMIT 1', $this->withTenant(['hash' => hash('sha256', $token)]));
+        $version = $this->columnExists('user_sessions', 'central_credential_version') ? 's.central_credential_version' : 'NULL AS central_credential_version';
+        $row = $this->fetchOne('SELECT ' . $this->userSelectList('u') . ', s.central_user_id, ' . $version . ' FROM user_sessions s INNER JOIN users u ON u.id = s.user_id WHERE s.token_hash = :hash AND s.revoked_at IS NULL AND s.expires_at > NOW() AND ' . $this->tenantWhere('s', 'user_sessions') . ' LIMIT 1', $this->withTenant(['hash' => hash('sha256', $token)]));
         if (!$row) {
             return null;
         }
-        if (!empty($row['central_user_id']) && (string) ($row['central_role'] ?? '') === 'SUPER_ADMIN') {
-            $row['username'] = (string) ($row['central_username'] ?? '');
-            $row['email'] = (string) ($row['central_email'] ?? '');
-            $row['display_name'] = (string) ($row['central_display_name'] ?? $row['central_email'] ?? 'Super Admin');
-            $row['role'] = 'SUPER_ADMIN';
-            $row['status'] = 'ACTIVE';
-            return $row;
+        if (!empty($row['central_user_id'])) {
+            if (empty($row['central_credential_version'])) {
+                $this->revoke($token);
+                return null;
+            }
+            try {
+                $account = (new CentralSuperAdminAuthService())->activeAccount((int) $row['central_user_id']);
+            } catch (\Throwable) {
+                return null;
+            }
+            if (!$account || !hash_equals(CentralSuperAdminAuthService::credentialVersion($account), (string) $row['central_credential_version'])) {
+                $this->revoke($token);
+                return null;
+            }
+            return $this->centralSessionUser($account, $row);
         }
         return (string) ($row['status'] ?? '') === 'ACTIVE' ? $row : null;
     }
