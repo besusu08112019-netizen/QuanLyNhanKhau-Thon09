@@ -43,7 +43,12 @@ async function mockApis(page) {
     if (url.pathname === '/api/defense-security/dashboard') return payload({ year: 2026, nvqs: { warning_age: 1, registration_age: 1, tracking_age: 2, registered: 0, unregistered: 1, preliminary_missing: 1, medical_missing: 1, enlisted: 0, active_service: 0 }, militia: { total: 0, active: 0 }, security_force: { total: 0, active: 0 } });
     if (url.pathname === '/api/defense-security/citizen-search') return payload({ items: [{ id: 501, citizen_code: 'NK09-0501', full_name: 'Nguyen Van Nam', date_of_birth: '2009-08-11', gender: 'Nam', household_code: 'H09-0125', address: 'Xom 2' }] });
     if (url.pathname === '/api/defense-security/nvqs' && request.method() === 'POST') { savedNvqs = JSON.parse(request.postData() || '{}'); return payload({ id: 91, ...savedNvqs, citizen_code: 'NK09-0501', full_name: 'Nguyen Van Nam', household_code: 'H09-0125' }); }
-    if (url.pathname === '/api/defense-security/nvqs') return payload({ items: [{ id: null, citizen_id: 501, citizen_code: 'NK09-0501', full_name: 'Nguyen Van Nam', date_of_birth: '2009-08-11', gender: 'Nam', household_code: 'H09-0125', recruitment_year: 2026, registered_status_label: 'Khong', preliminary_status_label: 'Chua cap nhat', medical_exam_status_label: 'Chua cap nhat', eligibility_status_label: 'Chua xac dinh', selection_status_label: 'Chua trung tuyen', address: 'Xom 2' }], total: 1, page: 1, pageSize: 20, totalPages: 1 });
+    const nvqsRow = { id: savedNvqs ? 91 : null, citizen_id: 501, citizen_code: 'NK09-0501', full_name: 'Nguyen Van Nam', date_of_birth: '2009-08-11', gender: 'Nam', household_code: 'H09-0125', recruitment_year: 2026, registered_status_label: 'Khong', preliminary_status_label: 'Chua cap nhat', medical_exam_status_label: 'Chua cap nhat', eligibility_status_label: 'Chua xac dinh', selection_status_label: 'Chua trung tuyen', address: 'Xom 2' };
+    if (url.pathname === '/api/defense-security/nvqs') return payload({ items: [nvqsRow], total: 1, page: 1, pageSize: 20, totalPages: 1 });
+    if (url.pathname === '/api/defense-security/nvqs/91') {
+      if (request.method() === 'DELETE') { savedNvqs = null; return payload({}); }
+      return payload(nvqsRow);
+    }
     if (url.pathname.includes('/api/defense-security/militia') || url.pathname.includes('/api/defense-security/security-force')) return payload({ items: [], total: 0, page: 1, pageSize: 20, totalPages: 1 });
     if (url.pathname.includes('/api/dashboard')) return payload({ metrics: {}, charts: {}, generatedAt: new Date().toISOString() });
     return payload({ items: [], total: 0, page: 1, pageSize: 20 });
@@ -91,4 +96,24 @@ test('defense security NVQS uses citizen autocomplete and saves citizen_id', asy
   await page.locator('input[name="registration_date"]').fill('11/08/2026');
   await page.locator('#defenseRecordForm button[type="submit"]').click();
   await expect.poll(() => page.evaluate(() => window.__getSavedDefenseNvqs())).toMatchObject({ citizen_id: '501', registration_date: '2026-08-11' });
+});
+
+test('defense overview offers candidate creation and existing record actions', async ({ page }) => {
+  await openAuthenticatedApp(page);
+  const metric = page.locator('[data-defense-kpi][data-metric="warning_age"]');
+  await metric.click();
+  const row = page.locator('#defenseRows tr').filter({ hasText: 'NK09-0501' });
+  await expect(row.getByRole('button', { name: 'Sửa' })).toHaveCount(0);
+  await row.getByRole('button', { name: 'Tạo hồ sơ NVQS' }).click();
+  const modal = page.locator('#defenseRecordModal');
+  await expect(modal.locator('[name="citizen_id"]')).toHaveValue('501');
+  await expect(modal.locator('[name="recruitment_year"]')).toHaveValue('2026');
+  await expect(modal.locator('#defenseCitizenSearch')).toHaveValue(/NK09-0501.*Nguyen Van Nam/);
+  await modal.locator('button[type="submit"]').click();
+  await expect(modal).toBeHidden();
+  await expect(metric).toHaveAttribute('aria-pressed', 'true');
+  await row.getByRole('button', { name: 'Sửa' }).click();
+  await expect(modal.locator('[name="id"]')).toHaveValue('91');
+  await expect(modal).toBeVisible();
+  await expect(row.getByRole('button', { name: 'Xóa' })).toHaveCount(1);
 });

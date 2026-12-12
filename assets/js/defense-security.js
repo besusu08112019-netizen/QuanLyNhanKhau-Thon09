@@ -11,6 +11,7 @@
   };
   const TAB_TO_MODULE = Object.fromEntries(Object.entries(SUBMODULES).map(([key, value]) => [value.tab, key]));
   const state = { tab: 'overview', listTab: 'nvqs', page: 1, pageSize: 20, sort: '', direction: 'ASC', catalogs: null, metric: '', metricLabel: '' };
+  let listRequest = 0;
   const API = '/api/defense-security';
   const KPI_GROUPS = [
     { key: 'nvqs', title: 'NVQS', items: [
@@ -93,9 +94,23 @@
     actions.register('defenseSecurity.reset', resetFilters);
     actions.register('defenseSecurity.metric', ctx => selectMetric(ctx.target?.closest('[data-defense-kpi]') || ctx));
     actions.register('defenseSecurity.create', openCreate);
-    actions.register('defenseSecurity.createForCitizen', ctx => openForm({ citizen_id: ctx.dataset.citizenId, full_name: ctx.dataset.label || '', address: ctx.dataset.address || '', recruitment_year: $('#defenseYearFilter')?.value || new Date().getFullYear() }));
-    actions.register('defenseSecurity.edit', ctx => edit(ctx.dataset.id));
-    actions.register('defenseSecurity.delete', ctx => remove(ctx.dataset.id));
+    actions.register('defenseSecurity.createForCitizen', ({ dataset }) => {
+      if (effectiveListTab() !== 'nvqs' || !dataset.citizenId || !canWrite('create')) return;
+      openForm({
+        citizen_id: dataset.citizenId,
+        citizen_code: dataset.citizenCode,
+        full_name: dataset.label,
+        household_code: dataset.householdCode,
+        address: dataset.address,
+        recruitment_year: dataset.year
+      });
+    });
+    actions.register('defenseSecurity.edit', ({ dataset }) => {
+      if (dataset.tab === effectiveListTab() && canWrite('update')) return edit(dataset.id);
+    });
+    actions.register('defenseSecurity.delete', ({ dataset }) => {
+      if (dataset.tab === effectiveListTab() && canWrite('delete')) return remove(dataset.id);
+    });
     actions.register('defenseSecurity.page', ctx => page(ctx.dataset.direction));
     actions.register('defenseSecurity.selectCitizen', ctx => selectCitizen(ctx.target?.closest('[data-citizen-id]') || ctx.target));
     actions.register('defenseSecurity.clearCitizen', clearCitizenSelection);
@@ -206,6 +221,7 @@
     $('#defenseStatusFilter')?.closest('.col-md-3')?.classList.remove('d-none');
     $('#defenseSearch')?.closest('.col-md-4')?.classList.remove('d-none');
     $('#defensePageActions')?.classList.toggle('d-none', isOverview);
+    $('[data-platform-action="defenseSecurity.create"]')?.classList.toggle('d-none', !canWrite('create'));
   }
 
   function subtitleForTab() {
@@ -257,8 +273,10 @@
   }
 
   async function loadList() {
+    const request = ++listRequest;
     const endpoint = endpointForTab();
     const data = await api(API + endpoint + '?' + baseQuery(true));
+    if (request !== listRequest || endpoint !== endpointForTab()) return;
     $('#defenseTotalCount').textContent = 'Tổng số: ' + fmt(data.total || 0) + ' hồ sơ';
     $('#defenseListTitle').textContent = titleForTab();
     renderHead();
@@ -280,13 +298,28 @@ const headers = tab === 'nvqs' ? nvqs : (tab === 'militia' ? militia : (tab === 
   function rowHtml(row, index, data) {
     const stt = index + 1 + ((data.page || 1) - 1) * (data.pageSize || 20);
     const td = (label, html, className = '') => '<td data-label="' + esc(label) + '"' + (className ? ' class="' + className + '"' : '') + '>' + html + '</td>';
-    const actions = state.tab === 'overview' ? td('Thao tác', '', 'text-end') : td('Thao tác', '<button class="btn btn-sm btn-outline-primary" data-platform-action="defenseSecurity.edit" data-id="' + esc(row.id) + '" title="Sửa"><i class="fa-solid fa-pen"></i></button> <button class="btn btn-sm btn-outline-danger" data-platform-action="defenseSecurity.delete" data-id="' + esc(row.id) + '" title="Xóa"><i class="fa-solid fa-trash"></i></button>', 'text-end');
     const tab = effectiveListTab();
+    const actions = td('Thao tác', rowActions(row, tab), 'text-end');
     if (tab === 'nvqs') return '<tr>' + td('STT', stt) + td('Mã NK', esc(row.citizen_code)) + td('Họ tên', esc(row.full_name)) + td('Ngày sinh', esc(formatDate(row.date_of_birth))) + td('Mã hộ', esc(row.household_code)) + td('Năm', esc(row.recruitment_year)) + td('Đăng ký', esc(row.registered_status_label)) + td('Sơ tuyển', esc(row.preliminary_status_label)) + td('Khám tuyển', esc(row.medical_exam_status_label)) + td('Điều kiện', esc(row.eligibility_status_label)) + td('Tuyển chọn', esc(row.selection_status_label)) + actions + '</tr>';
     if (tab === 'militia') return '<tr>' + td('STT', stt) + td('Mã NK', esc(row.citizen_code)) + td('Họ tên', esc(row.full_name)) + td('Mã hộ', esc(row.household_code)) + td('Loại', esc(row.militia_type_label)) + td('Chức vụ', esc(row.position_name)) + td('Đơn vị/tổ', esc(row.unit_name)) + td('Ngày tham gia', esc(formatDate(row.joined_date))) + td('Huấn luyện', esc(row.training_result || row.training_name)) + td('Trạng thái', esc(row.participation_status_label)) + actions + '</tr>';
     if (tab === 'security_force') return '<tr>' + td('STT', stt) + td('Mã NK', esc(row.citizen_code)) + td('Họ tên', esc(row.full_name)) + td('Mã hộ', esc(row.household_code)) + td('Tổ ANTT', esc(row.team_name)) + td('Chức vụ', esc(row.position_label)) + td('Khu vực', esc(row.area_in_charge)) + td('Ngày tham gia', esc(formatDate(row.joined_date))) + td('Trạng thái', esc(row.participation_status_label)) + actions + '</tr>';
     if (tab === 'security_records') return '<tr>' + td('STT', stt) + td('Mã NK', esc(row.citizen_code)) + td('Họ tên', esc(row.full_name)) + td('Mã hộ', esc(row.household_code)) + td('Loại hồ sơ', esc(row.record_type_label)) + td('Phân loại', esc(row.classification)) + td('Trạng thái', esc(row.current_status_label)) + td('Rà soát tiếp', esc(formatDate(row.next_review_date))) + td('Nội dung', esc(row.summary)) + actions + '</tr>';
     return '<tr>' + td('STT', stt) + td('Mã vụ việc', esc(row.incident_code)) + td('Ngày', esc(formatDate(row.occurred_date))) + td('Loại vụ việc', esc(row.incident_type_label)) + td('Địa điểm', esc(row.location)) + td('Trạng thái', esc(row.incident_status_label)) + td('Người trình báo', esc(row.reporter_name)) + td('Nội dung', esc(row.summary)) + actions + '</tr>';
+  }
+
+  function canWrite(action) {
+    return Boolean(window.TenantAppPlatform?.permissions?.can('defense_security', action, window.App?.user));
+  }
+
+  function rowActions(row, tab) {
+    if (row.id) {
+      const attributes = ' data-id="' + esc(row.id) + '" data-tab="' + esc(tab) + '"';
+      const editButton = canWrite('update') ? '<button type="button" class="btn btn-sm btn-outline-primary" data-platform-action="defenseSecurity.edit"' + attributes + ' title="Sửa" aria-label="Sửa"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>' : '';
+      const deleteButton = canWrite('delete') ? '<button type="button" class="btn btn-sm btn-outline-danger" data-platform-action="defenseSecurity.delete"' + attributes + ' title="Xóa" aria-label="Xóa"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>' : '';
+      return [editButton, deleteButton].filter(Boolean).join(' ');
+    }
+    if (tab !== 'nvqs' || !row.citizen_id || !canWrite('create')) return '';
+    return '<button type="button" class="btn btn-sm btn-outline-primary" data-platform-action="defenseSecurity.createForCitizen" data-citizen-id="' + esc(row.citizen_id) + '" data-citizen-code="' + esc(row.citizen_code) + '" data-label="' + esc(row.full_name) + '" data-household-code="' + esc(row.household_code) + '" data-address="' + esc(row.address) + '" data-year="' + esc(row.recruitment_year) + '" title="Tạo hồ sơ NVQS" aria-label="Tạo hồ sơ NVQS"><i class="fa-solid fa-plus" aria-hidden="true"></i></button>';
   }
 
   function baseQuery(withPaging) {
@@ -351,7 +384,7 @@ function switchTab(tab, reload = true) {
   }
 
   function openCreate() {
-    if (state.tab === 'overview') return;
+    if (!canWrite('create')) return;
     openForm();
   }
 
@@ -402,7 +435,10 @@ function textareaNamed(name, label, value) { return '<div class=\"col-12\"><labe
   async function edit(id) {
     if (!id) return;
     const endpoint = endpointForTab() + '/';
-    try { openForm(await api(API + endpoint + encodeURIComponent(id))); } catch (error) { toast(error.message, 'danger'); }
+    try {
+      const record = await api(API + endpoint + encodeURIComponent(id));
+      if (endpoint === endpointForTab() + '/') openForm(record);
+    } catch (error) { toast(error.message, 'danger'); }
   }
 
   function bindForm() {
@@ -418,7 +454,7 @@ function textareaNamed(name, label, value) { return '<div class=\"col-12\"><labe
         const endpoint = endpointForTab();
         await api(API + endpoint + (id ? '/' + encodeURIComponent(id) : ''), { method: id ? 'PUT' : 'POST', body: data });
         bootstrap.Modal.getOrCreateInstance($('#defenseRecordModal')).hide();
-        await loadAll();
+        await loadAll({ preserveState: true });
         toast('Đã lưu hồ sơ Quốc phòng - An ninh');
       } catch (error) { toast(error.message, 'danger'); }
     });
@@ -479,7 +515,7 @@ function textareaNamed(name, label, value) { return '<div class=\"col-12\"><labe
   async function remove(id) {
     if (!id || !confirm('Xóa hồ sơ này?')) return;
     const endpoint = endpointForTab() + '/';
-    try { await api(API + endpoint + encodeURIComponent(id), { method: 'DELETE' }); await loadAll(); toast('Đã xóa hồ sơ'); } catch (error) { toast(error.message, 'danger'); }
+    try { await api(API + endpoint + encodeURIComponent(id), { method: 'DELETE' }); await loadAll({ preserveState: true }); toast('Đã xóa hồ sơ'); } catch (error) { toast(error.message, 'danger'); }
   }
 
   function page(direction) {
