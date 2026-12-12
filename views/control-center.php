@@ -81,6 +81,10 @@
       gap: 6px;
     }
 
+    .cc-btn.cc-menu-toggle {
+      display: none;
+    }
+
     .cc-nav button {
       border: 0;
       border-radius: 8px;
@@ -767,19 +771,73 @@
       }
     }
 
-    @media (max-width: 760px) {
+    @media (max-width: 1320px) {
+      .cc-toolbar,
+      .tenant-toolbar {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+    }
+
+    @media (max-width: 900px) {
       .control-center {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: auto 1fr;
       }
 
       .cc-sidebar {
-        position: static;
+        padding: 12px 16px;
+        gap: 12px;
+      }
+
+      .cc-brand-mark {
+        flex-shrink: 0;
+      }
+
+      .cc-btn.cc-menu-toggle {
+        display: inline-flex;
+        min-height: 44px;
+        flex-shrink: 0;
+        margin-inline-start: auto;
       }
 
       .cc-nav {
         grid-template-columns: repeat(2, minmax(0, 1fr));
       }
 
+      .cc-brand:has(.cc-menu-toggle[aria-expanded="false"]) + .cc-nav {
+        display: none;
+      }
+
+      .cc-nav button,
+      .cc-header .cc-btn,
+      .cc-toolbar .cc-btn,
+      .cc-input,
+      .cc-select {
+        min-height: 44px;
+      }
+
+      .cc-input,
+      .cc-select {
+        font-size: max(16px, 1em);
+      }
+
+      .cc-header {
+        flex-wrap: wrap;
+        gap: 10px;
+      }
+
+      .cc-header-actions {
+        justify-content: flex-start;
+        min-width: 0;
+      }
+
+      .cc-table-wrap {
+        max-width: 100%;
+        overflow-x: auto;
+      }
+    }
+
+    @media (max-width: 760px) {
       .cc-header,
       .cc-content,
       .cc-footer {
@@ -809,8 +867,8 @@
         grid-template-columns: 1fr;
       }
 
-      .cc-table-wrap {
-        overflow-x: auto;
+      .cc-header-actions {
+        width: 100%;
       }
     }
     .settings-tabs {
@@ -981,6 +1039,7 @@
     @media (prefers-reduced-motion: reduce) { .cc-login-card .cc-input, .cc-password-toggle, .cc-login-submit { transition: none; } .cc-login-submit:hover:not(:disabled) { transform: none; } }
     [data-cc-install][hidden], [data-cc-install-help][hidden] { display: none; }
     .cc-install-help { flex-basis: 100%; font-size: 13px; }
+    @media (max-width: 900px) { .cc-login-card .cc-input { font-size: max(16px, 1em); } }
 </style>
   <script>
     window.AppSettings={{APP_SETTINGS_JSON}};
@@ -1020,8 +1079,11 @@
           <div class="cc-brand-title">HONG PHONG COMMUNITY PLATFORM</div>
           <div class="cc-brand-subtitle">Community Control Center</div>
         </div>
+        <button class="cc-btn cc-menu-toggle" id="controlCenterMenuToggle" type="button" aria-controls="controlCenterNav" aria-expanded="false">
+          <i class="fa-solid fa-bars" aria-hidden="true"></i>Menu
+        </button>
       </div>
-      <nav class="cc-nav" aria-label="Control Center">
+      <nav class="cc-nav" id="controlCenterNav" aria-label="Control Center">
         <button class="active" type="button" data-section="dashboard"><i class="fa-solid fa-chart-line"></i>Tổng quan</button>
         <button type="button" data-section="units"><i class="fa-solid fa-sitemap"></i>Đơn vị</button>
         <button type="button" data-section="tenants"><i class="fa-solid fa-building-user"></i>Tenant</button>
@@ -1039,7 +1101,7 @@
     <main class="cc-main">
       <header class="cc-header">
         <div>
-          <h1 class="cc-title" id="sectionTitle">Tổng quan</h1>
+          <h1 class="cc-title" id="sectionTitle" tabindex="-1">Tổng quan</h1>
           <div class="cc-meta" id="portalMeta">HONG PHONG COMMUNITY PLATFORM - Community Control Center</div>
         </div>
         <div class="cc-header-actions">
@@ -4139,6 +4201,11 @@
     function registerControlCenterActions() {
       registerControlCenterAction('section.activate', ({ target, dataset }) => {
         activateSection(dataset.section || dataset.goSection || target.dataset.section || target.dataset.goSection);
+        const toggle = document.getElementById('controlCenterMenuToggle');
+        if (target.closest('#controlCenterNav') && toggle.getAttribute('aria-expanded') === 'true' && toggle.offsetWidth > 0) {
+          toggle.setAttribute('aria-expanded', 'false');
+          document.getElementById('sectionTitle').focus();
+        }
       });
       registerControlCenterAction('auth.logout', () => logout());
       registerControlCenterAction('dashboard.refresh', () => loadDashboard().catch(() => {}));
@@ -4319,6 +4386,16 @@
     }
 
     registerControlCenterActions();
+    const menuToggle = document.getElementById('controlCenterMenuToggle');
+    menuToggle.addEventListener('click', () => {
+      menuToggle.setAttribute('aria-expanded', menuToggle.getAttribute('aria-expanded') === 'false' ? 'true' : 'false');
+    });
+    menuToggle.closest('.cc-sidebar').addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape' || menuToggle.getAttribute('aria-expanded') !== 'true' || !menuToggle.offsetWidth) return;
+      event.preventDefault();
+      menuToggle.setAttribute('aria-expanded', 'false');
+      menuToggle.focus();
+    });
     bindStaticControlCenterActions();
 
     restoreSession().then((restored) => {

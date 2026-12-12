@@ -89,3 +89,52 @@ test('Tenant Management UI renders without console errors across responsive view
 
   expect(errors).toEqual([]);
 });
+
+test('Control Center keeps compact navigation and toolbar controls within the viewport', async ({ page }) => {
+  await page.route('**/', route => route.fulfill({
+    contentType: 'text/html; charset=utf-8',
+    body: renderControlCenterHtml(),
+  }));
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await page.evaluate(() => {
+    window.App = { token: 'layout-fixture', user: { role: 'SYSTEM_ADMIN', displayName: 'Admin Test' } };
+    renderAuthState();
+  });
+
+  const toggle = page.locator('#controlCenterMenuToggle');
+  const nav = page.locator('#controlCenterNav');
+  const targetSections = ['units', 'tenants', 'permissions'];
+  for (const width of [320, 390, 768, 900, 1024, 1201, 1366]) {
+    await page.setViewportSize({ width, height: 844 });
+    if (width <= 900) {
+      await expect(nav).toBeHidden();
+      expect((await page.locator('.cc-sidebar').boundingBox()).height).toBeLessThan(130);
+      await toggle.click();
+      await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+      await expect(nav.locator('[data-section]')).toHaveCount(11);
+      await nav.locator('[data-section="tenants"]').click();
+      await expect(page.locator('#tenantsSection')).toHaveClass(/active/);
+      await expect(nav).toBeHidden();
+      await expect(page.locator('#sectionTitle')).toBeFocused();
+      await toggle.click();
+      await page.keyboard.press('Escape');
+      await expect(toggle).toBeFocused();
+      await expect(nav).toBeHidden();
+    } else {
+      await expect(toggle).toBeHidden();
+      await expect(nav).toBeVisible();
+    }
+    for (const section of targetSections) {
+      await page.evaluate(section => activateSection(section), section);
+      const overflows = await page.locator('.cc-content .active .cc-toolbar').evaluateAll(toolbars =>
+        toolbars.flatMap(toolbar => {
+          const bounds = toolbar.getBoundingClientRect();
+          return [...toolbar.children].filter(control => {
+            const rect = control.getBoundingClientRect();
+            return rect.width > 0 && (rect.right > bounds.right + 1 || rect.left < bounds.left - 1);
+          }).map(control => control.id);
+        }));
+      expect(overflows, `${section} toolbar at ${width}px`).toEqual([]);
+    }
+  }
+});
