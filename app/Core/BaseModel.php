@@ -103,6 +103,14 @@ abstract class BaseModel
         return $params;
     }
 
+    protected function activeAttachmentParent(string $parentTable, string $attachmentTable, string $parentKey, string $statusColumn): string
+    {
+        return 'EXISTS (SELECT 1 FROM ' . $parentTable . ' parent_record'
+            . ' WHERE parent_record.id=' . $attachmentTable . '.' . $parentKey
+            . ' AND parent_record.village_id=:village_id'
+            . " AND parent_record." . $statusColumn . " <> 'DELETED')";
+    }
+
     protected function addAreaCodeWhere(array &$where, array &$params, array $filters, string $householdAlias = 'h', string $paramName = 'area_code'): void
     {
         $areaCode = trim((string) ($filters['area_code'] ?? $filters['areaCode'] ?? ''));

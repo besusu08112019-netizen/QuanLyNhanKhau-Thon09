@@ -243,8 +243,9 @@ final class User extends BaseModel
         return $this->findById($id);
     }
 
-    public function deleteUser(int $id, int $actorId): void
+    public function deleteUser(int $id, array|int $actor): void
     {
+        $actor = $this->actorUser($actor);
         $user = $this->findById($id);
         if (!$user) {
             throw new RuntimeException('Không tìm thấy người dùng');
@@ -253,7 +254,14 @@ final class User extends BaseModel
             throw new RuntimeException('Không xóa tài khoản Super Admin');
         }
 
-        $this->execute('UPDATE users SET status="DELETED", deleted_at=NOW(), deleted_by=:actor WHERE id=:id AND ' . $this->tenantWhere('users'), $this->withTenant(['id' => $id, 'actor' => $actorId]));
+        $this->assertRoleAssignmentAllowed((string) $user['role'], (string) $user['role'], $actor);
+        $count = $this->execute(
+            'UPDATE users SET status="DELETED", deleted_at=NOW(), deleted_by=:actor WHERE id=:id AND role=:role AND status <> "DELETED" AND ' . $this->tenantWhere('users'),
+            $this->withTenant(['id' => $id, 'actor' => $actor['id'], 'role' => $user['role']])
+        );
+        if ($count !== 1) {
+            throw new RuntimeException('Tài khoản đã thay đổi. Vui lòng tải lại trước khi xóa.');
+        }
     }
 
     public function lock(int $id, int $actorId): void

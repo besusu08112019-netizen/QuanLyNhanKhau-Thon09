@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Core\Authorization\ControlCenterAuthorizationInterface;
+use App\Core\Authorization\ControlCenterAuthorizationException;
 use App\Repositories\ControlCenterUserRepository;
 use InvalidArgumentException;
 use RuntimeException;
@@ -59,7 +60,12 @@ final class ControlCenterUserService
     {
         $actor = $this->authorization->authorize('control_center.users.update');
         $current = $this->findExisting($id);
+        $this->assertAccountManagement($actor, (int) $current['unitId'], (string) $current['role']);
         $data = $this->validate($input, false, $actor, $current);
+        $data['previous_source_role'] = (string) $current['sourceRole'];
+        if ($data['status'] !== (string) $current['status']) {
+            $this->authorization->authorize($data['status'] === 'ACTIVE' ? 'control_center.users.activate' : 'control_center.users.deactivate');
+        }
         $this->assertUnique($data, $id);
         $this->assertSystemAdminSafety($current, $data['role'], $data['status'], $actor);
         $user = $this->repository->update($id, $data);
@@ -71,11 +77,12 @@ final class ControlCenterUserService
     {
         $actor = $this->authorization->authorize('control_center.users.deactivate');
         $user = $this->findExisting($id);
+        $this->assertAccountManagement($actor, (int) $user['unitId'], (string) $user['role']);
         $this->assertSystemAdminSafety($user, (string) $user['role'], 'INACTIVE', $actor);
         if ((string) ($user['status'] ?? '') === 'INACTIVE') {
             throw new InvalidArgumentException('Tài khoản đã ngừng sử dụng');
         }
-        $updated = $this->repository->setStatus($id, 'INACTIVE', (int) $actor['id']);
+        $updated = $this->repository->setStatus($id, 'INACTIVE', (int) $actor['id'], (string) $user['sourceRole']);
         $this->audit->write($actor, 'user.deactivated', (int) ($updated['unitId'] ?? 0), 'Vô hiệu hóa tài khoản hệ thống', ['user_id' => $id]);
         return $updated;
     }
@@ -84,10 +91,11 @@ final class ControlCenterUserService
     {
         $actor = $this->authorization->authorize('control_center.users.activate');
         $user = $this->findExisting($id);
+        $this->assertAccountManagement($actor, (int) $user['unitId'], (string) $user['role']);
         if ((string) ($user['status'] ?? '') === 'ACTIVE') {
             throw new InvalidArgumentException('Tài khoản đã đang hoạt động');
         }
-        $updated = $this->repository->setStatus($id, 'ACTIVE', (int) $actor['id']);
+        $updated = $this->repository->setStatus($id, 'ACTIVE', (int) $actor['id'], (string) $user['sourceRole']);
         $this->audit->write($actor, 'user.activated', (int) ($updated['unitId'] ?? 0), 'Kích hoạt tài khoản hệ thống', ['user_id' => $id]);
         return $updated;
     }
@@ -96,16 +104,13 @@ final class ControlCenterUserService
     {
         $actor = $this->authorization->authorize('control_center.users.reset_password');
         $user = $this->findExisting($id);
-        if (($actor['platformRole'] ?? '') !== 'SYSTEM_ADMIN'
-            && ((int) ($actor['village_id'] ?? 0) <= 0 || (int) $actor['village_id'] !== (int) ($user['unitId'] ?? 0))) {
-            throw new \App\Core\Authorization\ControlCenterAuthorizationException('Không có quyền đặt lại mật khẩu ở đơn vị này.', 403);
-        }
+        $this->assertAccountManagement($actor, (int) $user['unitId'], (string) $user['role']);
         if ((string) $user['role'] === 'SYSTEM_ADMIN' && (int) $user['id'] !== (int) $actor['id']) {
             throw new InvalidArgumentException('Chưa cho phép đặt lại mật khẩu SYSTEM_ADMIN khác trong tính năng này');
         }
         $password = (string) ($input['password'] ?? '');
         $this->assertPassword($password);
-        $updated = $this->repository->resetPassword($id, $password, (int) $actor['id']);
+        $updated = $this->repository->resetPassword($id, $password, (int) $actor['id'], (string) $user['sourceRole']);
         $this->audit->write($actor, 'user.password_reset', (int) ($updated['unitId'] ?? $user['unitId'] ?? 0), 'Đặt lại mật khẩu tài khoản hệ thống', ['user_id' => $id]);
         return $updated;
     }
@@ -131,6 +136,7 @@ final class ControlCenterUserService
         if (!isset(self::ROLE_MAP[$role])) {
             throw new InvalidArgumentException($role === 'COMMUNE_ADMIN' ? 'COMMUNE_ADMIN chưa sẵn sàng trong tính năng này' : 'Vai trò không hợp lệ');
         }
+        $this->assertAccountManagement($actor, $unitId, $role);
         if (!in_array($status, self::STATUSES, true)) {
             throw new InvalidArgumentException('Trạng thái tài khoản không hợp lệ');
         }
@@ -154,6 +160,21 @@ final class ControlCenterUserService
             'position' => $this->nullable($input['position'] ?? $current['position'] ?? null),
             'actor_id' => (int) $actor['id'],
         ];
+    }
+
+    private function assertAccountManagement(array $actor, int $unitId, string $role): void
+    {
+        $actorRole = (string) ($actor['platformRole'] ?? '');
+        if ($actorRole === 'SYSTEM_ADMIN') {
+            return;
+        }
+        $roles = array_keys(self::ROLE_MAP);
+        $actorRank = array_search($actorRole, $roles, true);
+        $targetRank = array_search($role, $roles, true);
+        if ($unitId <= 0 || $unitId !== (int) ($actor['village_id'] ?? 0)
+            || $actorRank === false || $targetRank === false || $targetRank <= $actorRank) {
+            throw new ControlCenterAuthorizationException('Không có quyền quản lý tài khoản này.', 403);
+        }
     }
 
     private function assertUnique(array $data, ?int $ignoreId = null): void

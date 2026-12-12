@@ -40,7 +40,7 @@ final class UserController extends BaseController
     public function destroy(string $id): void
     {
         $actor = $this->requirePermission('user', 'delete');
-        $this->users()->deleteUser((int) $id, (int) $actor['id']);
+        $this->users()->deleteUser((int) $id, $actor);
         $this->audit($actor, 'user', 'delete', 'Xóa người dùng', $id);
         $this->ok(['id' => (int) $id]);
     }

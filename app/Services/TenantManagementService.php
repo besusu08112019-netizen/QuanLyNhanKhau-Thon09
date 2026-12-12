@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Core\Authorization\ControlCenterAuthorizationInterface;
+use App\Core\TenantDatabaseConnection;
 use App\Repositories\TenantRegistryRepository;
 use InvalidArgumentException;
 use RuntimeException;
@@ -54,6 +55,7 @@ final class TenantManagementService
         $this->assertNoSecrets($input);
         $before = $this->findTenant($id);
         $data = $this->validate($input, false);
+        $data = TenantDatabaseConnection::protectRegistryBinding($actor, $before, $data);
         if ($data === []) {
             return $before;
         }

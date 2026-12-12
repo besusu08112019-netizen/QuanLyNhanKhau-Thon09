@@ -206,7 +206,7 @@ final class Complaint extends BaseModel
     public function attachment(int $complaintId, int $fileId): ?array
     {
         $this->ensureSchema();
-        $row = $this->fetchOne('SELECT * FROM complaint_attachments WHERE complaint_id=:complaint_id AND id=:id AND deleted_at IS NULL', ['complaint_id' => $complaintId, 'id' => $fileId]);
+        $row = $this->fetchOne('SELECT * FROM complaint_attachments WHERE complaint_id=:complaint_id AND id=:id AND deleted_at IS NULL AND ' . $this->activeAttachmentParent('complaints', 'complaint_attachments', 'complaint_id', 'soft_status'), ['complaint_id' => $complaintId, 'id' => $fileId]);
         return $row ? $this->normalizeAttachment($row) : null;
     }
 
@@ -214,7 +214,9 @@ final class Complaint extends BaseModel
     {
         $this->ensureSchema();
         if (!$this->attachment($complaintId, $fileId)) throw new \RuntimeException('Không tìm thấy file đính kèm');
-        $this->execute('UPDATE complaint_attachments SET deleted_at=NOW(), deleted_by=:user WHERE complaint_id=:complaint_id AND id=:id', ['complaint_id' => $complaintId, 'id' => $fileId, 'user' => $userId]);
+        if ($this->execute('UPDATE complaint_attachments SET deleted_at=NOW(), deleted_by=:user WHERE complaint_id=:complaint_id AND id=:id AND deleted_at IS NULL AND ' . $this->activeAttachmentParent('complaints', 'complaint_attachments', 'complaint_id', 'soft_status'), ['complaint_id' => $complaintId, 'id' => $fileId, 'user' => $userId]) !== 1) {
+            throw new \RuntimeException("Tệp đính kèm không còn thuộc bản ghi đang hoạt động.");
+        }
     }
 
     public function dashboard(array $filters = []): array
@@ -410,7 +412,7 @@ final class Complaint extends BaseModel
 
     private function attachments(int $id): array
     {
-        return array_map(fn($row) => $this->normalizeAttachment($row), $this->fetchAll('SELECT * FROM complaint_attachments WHERE complaint_id=:id AND deleted_at IS NULL ORDER BY created_at DESC, id DESC', ['id' => $id]));
+        return array_map(fn($row) => $this->normalizeAttachment($row), $this->fetchAll('SELECT * FROM complaint_attachments WHERE complaint_id=:id AND deleted_at IS NULL AND ' . $this->activeAttachmentParent('complaints', 'complaint_attachments', 'complaint_id', 'soft_status') . ' ORDER BY created_at DESC, id DESC', ['id' => $id]));
     }
 
     private function normalizeAttachment(array $row): array

@@ -3,6 +3,7 @@
 namespace App\Repositories;
 
 use App\Core\Database;
+use App\Core\TenantDatabaseConnection;
 use PDO;
 
 final class ControlCenterUserRepository
@@ -113,6 +114,8 @@ final class ControlCenterUserRepository
         $sets = ['email = :email', 'display_name = :display_name', 'role = :role', 'status = :status', 'updated_by = :updated_by'];
         $params = [
             'id' => $userId,
+            'village_id' => $this->tenantLocalVillageId($pdo, $tenant),
+            'previous_role' => $data['previous_source_role'],
             'email' => $data['email'],
             'display_name' => $data['display_name'],
             'role' => $data['source_role'],
@@ -133,12 +136,13 @@ final class ControlCenterUserRepository
             $params['position'] = $data['position'] ?? null;
         }
 
-        $stmt = $pdo->prepare('UPDATE users SET ' . implode(', ', $sets) . ' WHERE id = :id AND status <> "DELETED"');
-        $stmt->execute($params);
+        $stmt = $pdo->prepare('UPDATE users SET ' . implode(', ', $sets) . ' WHERE id = :id AND village_id = :village_id AND role = :previous_role AND status <> "DELETED"');
+        $this->writeAccount($pdo, $stmt, $params, $userId, $params['village_id'],
+            $data['source_role'] !== $data['previous_source_role'] || $data['status'] === 'INACTIVE');
         return $this->find($id) ?? [];
     }
 
-    public function setStatus(int $id, string $status, int $actorId): array
+    public function setStatus(int $id, string $status, int $actorId, string $previousRole): array
     {
         [$tenantId, $userId] = $this->decodeDirectoryId($id);
         $tenant = $this->tenantById($tenantId);
@@ -146,15 +150,13 @@ final class ControlCenterUserRepository
             throw new \RuntimeException('Không tìm thấy đơn vị');
         }
         $pdo = $this->tenantPdo($tenant);
-        $stmt = $pdo->prepare('UPDATE users SET status = :status, updated_by = :actor WHERE id = :id AND status <> "DELETED"');
-        $stmt->execute(['id' => $userId, 'status' => $status, 'actor' => $this->actorIdForTenant($tenantId, $actorId)]);
-        if ($status === 'INACTIVE') {
-            $this->revokeSessions($id);
-        }
+        $stmt = $pdo->prepare('UPDATE users SET status = :status, updated_by = :actor WHERE id = :id AND village_id = :village AND role = :role AND status <> "DELETED"');
+        $villageId = $this->tenantLocalVillageId($pdo, $tenant);
+        $this->writeAccount($pdo, $stmt, ['id' => $userId, 'status' => $status, 'actor' => $this->actorIdForTenant($tenantId, $actorId), 'village' => $villageId, 'role' => $previousRole], $userId, $villageId, true);
         return $this->find($id) ?? [];
     }
 
-    public function resetPassword(int $id, string $password, int $actorId): array
+    public function resetPassword(int $id, string $password, int $actorId, string $previousRole): array
     {
         [$tenantId, $userId] = $this->decodeDirectoryId($id);
         $tenant = $this->tenantById($tenantId);
@@ -162,22 +164,31 @@ final class ControlCenterUserRepository
             throw new \RuntimeException('Không tìm thấy đơn vị');
         }
         $pdo = $this->tenantPdo($tenant);
-        $stmt = $pdo->prepare('UPDATE users SET password_hash = :hash, updated_by = :actor WHERE id = :id AND status <> "DELETED"');
-        $stmt->execute(['id' => $userId, 'hash' => password_hash($password, PASSWORD_DEFAULT), 'actor' => $this->actorIdForTenant($tenantId, $actorId)]);
-        $this->revokeSessions($id);
+        $stmt = $pdo->prepare('UPDATE users SET password_hash = :hash, updated_by = :actor WHERE id = :id AND village_id = :village AND role = :role AND status <> "DELETED"');
+        $villageId = $this->tenantLocalVillageId($pdo, $tenant);
+        $this->writeAccount($pdo, $stmt, ['id' => $userId, 'hash' => password_hash($password, PASSWORD_DEFAULT), 'actor' => $this->actorIdForTenant($tenantId, $actorId), 'village' => $villageId, 'role' => $previousRole], $userId, $villageId, true);
         return $this->find($id) ?? [];
     }
 
-    public function revokeSessions(int $id): void
+    private function writeAccount(PDO $pdo, \PDOStatement $stmt, array $params, int $userId, int $villageId, bool $revoke): void
     {
-        [$tenantId, $userId] = $this->decodeDirectoryId($id);
-        $tenant = $this->tenantById($tenantId);
-        if (!$tenant) {
-            return;
+        $pdo->beginTransaction();
+        try {
+            $stmt->execute($params);
+            if ($stmt->rowCount() !== 1) {
+                throw new \RuntimeException('Tài khoản đã thay đổi. Vui lòng tải lại.');
+            }
+            if ($revoke) {
+                $pdo->prepare('UPDATE user_sessions SET revoked_at = NOW() WHERE user_id = :id AND village_id = :village AND revoked_at IS NULL')
+                    ->execute(['id' => $userId, 'village' => $villageId]);
+            }
+            $pdo->commit();
+        } catch (\Throwable $error) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $error;
         }
-        $pdo = $this->tenantPdo($tenant);
-        $stmt = $pdo->prepare('UPDATE user_sessions SET revoked_at = NOW() WHERE user_id = :id AND revoked_at IS NULL');
-        $stmt->execute(['id' => $userId]);
     }
 
     public function existsByEmail(string $email, int $unitId, ?int $ignoreId = null): bool
@@ -303,7 +314,7 @@ final class ControlCenterUserRepository
             $phone = in_array('phone', $columns, true) ? 'u.phone AS phone' : 'NULL AS phone';
             $position = in_array('position', $columns, true) ? 'u.position AS position' : 'NULL AS position';
             $createdByJoin = in_array('created_by', $columns, true)
-                ? 'LEFT JOIN users creator ON creator.id = u.created_by'
+                ? 'LEFT JOIN users creator ON creator.id = u.created_by AND creator.village_id = u.village_id'
                 : '';
             $createdBySelect = in_array('created_by', $columns, true) ? 'u.created_by' : 'NULL AS created_by';
             $createdByNameSelect = in_array('created_by', $columns, true) ? 'creator.display_name AS created_by_name' : 'NULL AS created_by_name';
@@ -326,10 +337,12 @@ final class ControlCenterUserRepository
                     $createdByNameSelect
                 FROM users u
                 $createdByJoin
-                WHERE u.status <> 'DELETED'
+                WHERE u.status <> 'DELETED' AND u.village_id = :village
                 ORDER BY u.display_name ASC, u.id ASC
             ";
-            return $pdo->query($sql)->fetchAll() ?: [];
+            $stmt = $pdo->prepare($sql);
+            $stmt->execute(['village' => $this->tenantLocalVillageId($pdo, $tenant)]);
+            return $stmt->fetchAll() ?: [];
         } catch (\Throwable $e) {
             error_log('[CONTROL_CENTER_USER_DIRECTORY_TENANT_ERROR] ' . json_encode([
                 'tenant' => $tenant['code'] ?? null,
@@ -344,135 +357,30 @@ final class ControlCenterUserRepository
 
     private function tenantLocalVillageId(PDO $pdo, array $tenant): int
     {
-        $centralId = (int) ($tenant['id'] ?? 0);
-        $code = trim((string) ($tenant['code'] ?? ''));
-        $domain = trim((string) ($tenant['domain'] ?? ''));
-        $name = trim((string) ($tenant['name'] ?? ''));
-
-        $tableExists = (bool) $pdo->query("SHOW TABLES LIKE 'villages'")->fetchColumn();
-        if (!$tableExists) {
-            throw new \RuntimeException('Tenant database thiếu bảng villages');
-        }
-
-        $columns = $pdo->query('SHOW COLUMNS FROM villages')->fetchAll(PDO::FETCH_COLUMN) ?: [];
         $conditions = [];
         $params = [];
-        if (in_array('code', $columns, true) && $code !== '') {
-            $conditions[] = 'code = :code';
-            $params['code'] = $code;
-        }
-        if (in_array('domain', $columns, true) && $domain !== '') {
-            $conditions[] = 'domain = :domain';
-            $params['domain'] = $domain;
-        }
-        if (in_array('name', $columns, true) && $name !== '') {
-            $conditions[] = 'name = :name';
-            $params['name'] = $name;
-        }
-        if ($conditions !== []) {
-            $stmt = $pdo->prepare('SELECT id FROM villages WHERE ' . implode(' OR ', $conditions) . ' ORDER BY id ASC LIMIT 1');
-            $stmt->execute($params);
-            $id = (int) ($stmt->fetchColumn() ?: 0);
-            if ($id > 0) return $id;
-        }
-
-        $count = (int) $pdo->query('SELECT COUNT(*) FROM villages')->fetchColumn();
-        if ($count === 1) {
-            return (int) $pdo->query('SELECT id FROM villages ORDER BY id ASC LIMIT 1')->fetchColumn();
-        }
-
-        if (in_array('id', $columns, true) && $centralId > 0) {
-            $stmt = $pdo->prepare('SELECT id FROM villages WHERE id = :id LIMIT 1');
-            $stmt->execute(['id' => $centralId]);
-            $id = (int) ($stmt->fetchColumn() ?: 0);
-            if ($id > 0) return $id;
-        }
-
-        $insertColumns = [];
-        $insertParams = [];
-        foreach ([
-            'id' => $centralId > 0 ? $centralId : null,
-            'code' => $code !== '' ? $code : ('tenant-' . ($centralId ?: time())),
-            'name' => $name !== '' ? $name : ($code !== '' ? $code : 'Tenant'),
-            'domain' => $domain !== '' ? $domain : null,
-            'status' => 'ACTIVE',
-            'database_name' => (string) ($tenant['database_name'] ?? ''),
-            'database_host' => (string) ($tenant['database_host'] ?? ''),
-            'database_charset' => (string) ($tenant['database_charset'] ?? ''),
-        ] as $column => $value) {
-            if ($value !== null && in_array($column, $columns, true)) {
-                $insertColumns[] = $column;
-                $insertParams[$column] = $value;
+        foreach (['code', 'domain'] as $field) {
+            $value = trim((string) ($tenant[$field] ?? ''));
+            if ($value !== '') {
+                $conditions[] = $field . ' = :' . $field;
+                $params[$field] = $value;
             }
         }
-        if (!in_array('name', $insertColumns, true) || !in_array('code', $insertColumns, true)) {
-            throw new \RuntimeException('Không xác định được village local của tenant');
+        if ($conditions !== []) {
+            $stmt = $pdo->prepare('SELECT id FROM villages WHERE ' . implode(' OR ', $conditions) . ' LIMIT 2');
+            $stmt->execute($params);
+            $matches = $stmt->fetchAll(PDO::FETCH_COLUMN);
+            if (count($matches) === 1 && (int) $matches[0] > 0) {
+                return (int) $matches[0];
+            }
         }
-
-        $sql = 'INSERT INTO villages (' . implode(',', $insertColumns) . ') VALUES (:' . implode(',:', $insertColumns) . ')';
-        $stmt = $pdo->prepare($sql);
-        $stmt->execute($insertParams);
-        return (int) ($insertParams['id'] ?? $pdo->lastInsertId());
+        throw new \RuntimeException('No unique village matches the registered tenant.');
     }
 
     private function tenantPdo(array $tenant): PDO
     {
-        $config = $this->tenantDatabaseConfig((string) ($tenant['domain'] ?? ''));
-        $database = $config['database'] ?? (string) ($tenant['database_name'] ?? '');
-        $host = $config['host'] ?? (string) ($tenant['database_host'] ?: 'localhost');
-        $port = (int) ($config['port'] ?? 3306);
-        $username = trim((string) ($config['username'] ?? '')) !== ''
-            ? (string) $config['username']
-            : (string) env(['TENANT_REGISTRY_DB_USERNAME', 'DB_USERNAME', 'DB_USER']);
-        $password = array_key_exists('password', $config) && (string) $config['password'] !== ''
-            ? (string) $config['password']
-            : (string) env(['TENANT_REGISTRY_DB_PASSWORD', 'DB_PASSWORD', 'DB_PASS'], '');
-        $charset = (string) ($config['charset'] ?? ($tenant['database_charset'] ?: 'utf8mb4'));
-
-        if ($database === '' || $username === '') {
-            throw new \RuntimeException('Chưa cấu hình cơ sở dữ liệu của đơn vị');
-        }
-
-        $dsn = sprintf('mysql:host=%s;port=%d;dbname=%s;charset=%s', $host, $port, $database, $charset);
-        return new PDO($dsn, $username, $password, [
-            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-            PDO::ATTR_EMULATE_PREPARES => true,
-            PDO::MYSQL_ATTR_INIT_COMMAND => 'SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci',
-        ]);
+        return TenantDatabaseConnection::open((string) ($tenant['domain'] ?? ''), (string) ($tenant['database_name'] ?? ''));
     }
-
-    private function tenantDatabaseConfig(string $domain): array
-    {
-        $domain = strtolower(trim($domain));
-        $domain = preg_replace('/:\d+$/', '', $domain) ?? $domain;
-        $domain = preg_replace('/[^a-z0-9.-]/', '', $domain) ?? '';
-        $path = $domain !== '' ? BASE_PATH . '/.env.' . $domain : '';
-        if ($path === '' || !is_file($path) || !is_readable($path)) {
-            return [];
-        }
-
-        $values = [];
-        foreach (file($path, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [] as $line) {
-            $line = trim($line);
-            if ($line === '' || str_starts_with($line, '#') || !str_contains($line, '=')) {
-                continue;
-            }
-            [$key, $value] = array_map('trim', explode('=', $line, 2));
-            $key = preg_replace('/^\xEF\xBB\xBF/', '', $key) ?? $key;
-            $values[$key] = trim($value, " \t\n\r\0\x0B\"'");
-        }
-
-        return [
-            'host' => $values['DB_HOST'] ?? 'localhost',
-            'port' => (int) ($values['DB_PORT'] ?? 3306),
-            'database' => $values['DB_DATABASE'] ?? $values['DB_NAME'] ?? '',
-            'username' => $values['DB_USERNAME'] ?? $values['DB_USER'] ?? '',
-            'password' => $values['DB_PASSWORD'] ?? $values['DB_PASS'] ?? '',
-            'charset' => $values['DB_CHARSET'] ?? 'utf8mb4',
-        ];
-    }
-
 
     private function ensureTenantUserCompatibility(PDO $pdo): void
     {

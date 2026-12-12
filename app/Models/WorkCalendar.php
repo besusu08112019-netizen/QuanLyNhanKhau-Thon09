@@ -132,7 +132,7 @@ final class WorkCalendar extends BaseModel
     public function attachment(int $eventId, int $fileId): ?array
     {
         $this->ensureSchema();
-        $row = $this->fetchOne('SELECT * FROM calendar_event_attachments WHERE event_id=:event_id AND id=:id AND deleted_at IS NULL', ['event_id' => $eventId, 'id' => $fileId]);
+        $row = $this->fetchOne('SELECT * FROM calendar_event_attachments WHERE event_id=:event_id AND id=:id AND deleted_at IS NULL AND ' . $this->activeAttachmentParent('calendar_events', 'calendar_event_attachments', 'event_id', 'soft_status'), ['event_id' => $eventId, 'id' => $fileId]);
         return $row ? $this->normalizeAttachment($row) : null;
     }
 
@@ -140,7 +140,9 @@ final class WorkCalendar extends BaseModel
     {
         $this->ensureSchema();
         if (!$this->attachment($eventId, $fileId)) throw new \RuntimeException('Không tìm thấy file đính kèm');
-        $this->execute('UPDATE calendar_event_attachments SET deleted_at=NOW(), deleted_by=:user WHERE event_id=:event_id AND id=:id', ['event_id' => $eventId, 'id' => $fileId, 'user' => $userId]);
+        if ($this->execute('UPDATE calendar_event_attachments SET deleted_at=NOW(), deleted_by=:user WHERE event_id=:event_id AND id=:id AND deleted_at IS NULL AND ' . $this->activeAttachmentParent('calendar_events', 'calendar_event_attachments', 'event_id', 'soft_status'), ['event_id' => $eventId, 'id' => $fileId, 'user' => $userId]) !== 1) {
+            throw new \RuntimeException("Tệp đính kèm không còn thuộc bản ghi đang hoạt động.");
+        }
     }
 
     public function dashboard(array $filters = []): array
@@ -250,7 +252,7 @@ final class WorkCalendar extends BaseModel
     private function fromSql(): string { return 'FROM calendar_events e LEFT JOIN calendar_event_categories c ON c.id=e.category_id'; }
     private function selectSql(): string { return 'SELECT e.*, c.name AS category_name, c.code AS category_code, c.color AS category_color'; }
     private function attendees(int $id): array { return $this->fetchAll('SELECT * FROM calendar_event_attendees WHERE event_id=:id ORDER BY id ASC', ['id' => $id]); }
-    private function attachments(int $id): array { return array_map(fn($row) => $this->normalizeAttachment($row), $this->fetchAll('SELECT * FROM calendar_event_attachments WHERE event_id=:id AND deleted_at IS NULL ORDER BY created_at DESC, id DESC', ['id' => $id])); }
+    private function attachments(int $id): array { return array_map(fn($row) => $this->normalizeAttachment($row), $this->fetchAll('SELECT * FROM calendar_event_attachments WHERE event_id=:id AND deleted_at IS NULL AND ' . $this->activeAttachmentParent('calendar_events', 'calendar_event_attachments', 'event_id', 'soft_status') . ' ORDER BY created_at DESC, id DESC', ['id' => $id])); }
     private function validCategory(mixed $value): ?int { $id = $this->nullableInt($value); if (!$id) return null; $row = $this->fetchOne('SELECT id FROM calendar_event_categories WHERE id=:id AND is_active=1', ['id' => $id]); if (!$row) throw new \RuntimeException('Loại lịch công tác không hợp lệ'); return $id; }
     private function normalize(array $row): array { $row['id'] = (int)$row['id']; $row['category_id'] = $row['category_id'] !== null ? (int)$row['category_id'] : null; $row['host_user_id'] = $row['host_user_id'] !== null ? (int)$row['host_user_id'] : null; $row['status_label'] = $this->statusLabel((string)$row['status']); return $row; }
     private function normalizeAttachment(array $row): array { $row['id'] = (int)$row['id']; $row['event_id'] = (int)$row['event_id']; $row['file_size'] = (int)$row['file_size']; $row['preview_url'] = '/api/work-calendar/' . $row['event_id'] . '/attachments/' . $row['id'] . '/preview'; $row['download_url'] = '/api/work-calendar/' . $row['event_id'] . '/attachments/' . $row['id'] . '/download'; return $row; }

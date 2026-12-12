@@ -80,6 +80,62 @@ try {
     }
     check($rejected, 'A delegated editor could change their own role');
     $delegation->invoke($permissions, $actor, 'STAFF', 'tenant.delete', false);
+    $accountBoundary = new ReflectionMethod(\App\Services\ControlCenterUserService::class, 'assertAccountManagement');
+    $accounts = fixture(\App\Services\ControlCenterUserService::class);
+    $editor = ['platformRole' => 'VILLAGE_ADMIN', 'village_id' => 9];
+    $accountBoundary->invoke($accounts, $editor, 9, 'STAFF');
+    foreach ([[10, 'STAFF'], [9, 'VILLAGE_ADMIN'], [9, 'SYSTEM_ADMIN']] as [$unit, $role]) {
+        $forbidden = false;
+        try {
+            $accountBoundary->invoke($accounts, $editor, $unit, $role);
+        } catch (\App\Core\Authorization\ControlCenterAuthorizationException $e) {
+            $forbidden = $e->status() === 403;
+        }
+        check($forbidden, 'Delegated account management exceeded unit or role scope');
+    }
+    $safeMetadata = \App\Core\TenantDatabaseConnection::protectRegistryBinding($editor, ['databaseHost' => 'localhost'], ['database_host' => 'localhost', 'name' => 'Updated name']);
+    check($safeMetadata === ['name' => 'Updated name'], 'Delegated edits retained connection fields for writeback');
+    $rebindRejected = false;
+    try {
+        \App\Core\TenantDatabaseConnection::protectRegistryBinding($editor, ['databaseHost' => 'localhost'], ['database_host' => 'fixture.invalid']);
+    } catch (\App\Core\Authorization\ControlCenterAuthorizationException $e) {
+        $rebindRejected = $e->status() === 403;
+    }
+    check($rebindRejected, 'A delegated editor could change the database host');
+
+    $attachmentDb = new PDO('sqlite::memory:');
+    $attachmentDb->exec("CREATE TABLE work_tasks (id INTEGER, village_id INTEGER, soft_status TEXT);
+        INSERT INTO work_tasks VALUES (1,9,'ACTIVE'),(2,10,'ACTIVE'),(3,9,'DELETED');
+        CREATE TABLE work_task_attachments (id INTEGER, task_id INTEGER);
+        INSERT INTO work_task_attachments VALUES (1,1),(2,2),(3,3);");
+    $parentGuard = new ReflectionMethod(\App\Core\BaseModel::class, 'activeAttachmentParent');
+    $predicate = $parentGuard->invoke(fixture(\App\Models\WorkTask::class), 'work_tasks', 'work_task_attachments', 'task_id', 'soft_status');
+    $localFiles = $attachmentDb->prepare('SELECT id FROM work_task_attachments WHERE ' . $predicate);
+    $localFiles->execute(['village_id' => 9]);
+    check($localFiles->fetchAll(PDO::FETCH_COLUMN) === [1], 'Attachment guard included an unrelated or deleted parent');
+    $directory = fixture(\App\Repositories\ControlCenterUserRepository::class);
+    $localVillage = new ReflectionMethod($directory, 'tenantLocalVillageId');
+    $attachmentDb->exec("CREATE TABLE villages (id INTEGER, code TEXT, domain TEXT);
+        INSERT INTO villages VALUES (2,'thon09','v9.example'),(3,'thon10','v10.example');");
+    check($localVillage->invoke($directory, $attachmentDb, ['id' => 9, 'code' => 'thon09', 'domain' => 'v9.example']) === 2, 'Registry ID was confused with the tenant-local village ID');
+    $ambiguous = false;
+    try {
+        $localVillage->invoke($directory, $attachmentDb, ['id' => 9, 'code' => 'thon09', 'domain' => 'v10.example']);
+    } catch (RuntimeException) {
+        $ambiguous = true;
+    }
+    check($ambiguous, 'Conflicting tenant identities were accepted');
+
+    $roles = new ReflectionMethod(\App\Models\User::class, 'assertRoleAssignmentAllowed');
+    $tenantUsers = fixture(\App\Models\User::class);
+    $guardedAdmin = false;
+    try {
+        $roles->invoke($tenantUsers, 'ADMIN', 'ADMIN', ['id' => 3, 'role' => 'OFFICER']);
+    } catch (RuntimeException) {
+        $guardedAdmin = true;
+    }
+    check($guardedAdmin, 'A delegated tenant officer could manage an administrator');
+    $roles->invoke($tenantUsers, 'ADMIN', 'ADMIN', ['id' => 1, 'role' => 'SUPER_ADMIN']);
 
     $controller = fixture(\App\Controllers\ReportController::class);
     $permissions = new ReflectionMethod($controller, 'sourceModulesForReportType');

@@ -193,7 +193,7 @@ final class WorkTask extends BaseModel
     public function attachment(int $taskId, int $fileId): ?array
     {
         $this->ensureSchema();
-        $row = $this->fetchOne('SELECT * FROM work_task_attachments WHERE task_id=:task_id AND id=:id AND deleted_at IS NULL', ['task_id' => $taskId, 'id' => $fileId]);
+        $row = $this->fetchOne('SELECT * FROM work_task_attachments WHERE task_id=:task_id AND id=:id AND deleted_at IS NULL AND ' . $this->activeAttachmentParent('work_tasks', 'work_task_attachments', 'task_id', 'soft_status'), ['task_id' => $taskId, 'id' => $fileId]);
         return $row ? $this->normalizeAttachment($row) : null;
     }
 
@@ -201,7 +201,9 @@ final class WorkTask extends BaseModel
     {
         $this->ensureSchema();
         if (!$this->attachment($taskId, $fileId)) throw new \RuntimeException('Không tìm thấy file đính kèm');
-        $this->execute('UPDATE work_task_attachments SET deleted_at=NOW(), deleted_by=:user WHERE task_id=:task_id AND id=:id', ['task_id' => $taskId, 'id' => $fileId, 'user' => $userId]);
+        if ($this->execute('UPDATE work_task_attachments SET deleted_at=NOW(), deleted_by=:user WHERE task_id=:task_id AND id=:id AND deleted_at IS NULL AND ' . $this->activeAttachmentParent('work_tasks', 'work_task_attachments', 'task_id', 'soft_status'), ['task_id' => $taskId, 'id' => $fileId, 'user' => $userId]) !== 1) {
+            throw new \RuntimeException("Tệp đính kèm không còn thuộc bản ghi đang hoạt động.");
+        }
     }
 
     public function dashboard(array $filters = []): array
@@ -363,7 +365,7 @@ final class WorkTask extends BaseModel
 
     private function attachments(int $id): array
     {
-        return array_map(fn($row) => $this->normalizeAttachment($row), $this->fetchAll('SELECT * FROM work_task_attachments WHERE task_id=:id AND deleted_at IS NULL ORDER BY created_at DESC, id DESC', ['id' => $id]));
+        return array_map(fn($row) => $this->normalizeAttachment($row), $this->fetchAll('SELECT * FROM work_task_attachments WHERE task_id=:id AND deleted_at IS NULL AND ' . $this->activeAttachmentParent('work_tasks', 'work_task_attachments', 'task_id', 'soft_status') . ' ORDER BY created_at DESC, id DESC', ['id' => $id]));
     }
 
     private function normalize(array $row): array

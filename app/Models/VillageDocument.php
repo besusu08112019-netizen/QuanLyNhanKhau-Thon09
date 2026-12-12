@@ -129,14 +129,14 @@ final class VillageDocument extends BaseModel
     public function attachment(int $documentId, int $fileId): ?array
     {
         $this->ensureSchema();
-        $row = $this->fetchOne('SELECT * FROM village_document_attachments WHERE document_id=:document_id AND id=:id AND deleted_at IS NULL', ['document_id' => $documentId, 'id' => $fileId]);
+        $row = $this->fetchOne('SELECT * FROM village_document_attachments WHERE document_id=:document_id AND id=:id AND deleted_at IS NULL AND ' . $this->activeAttachmentParent('village_documents', 'village_document_attachments', 'document_id', 'status'), ['document_id' => $documentId, 'id' => $fileId]);
         return $row ? $this->normalizeAttachment($row) : null;
     }
 
     public function primaryAttachment(int $documentId): ?array
     {
         $this->ensureSchema();
-        $row = $this->fetchOne('SELECT * FROM village_document_attachments WHERE document_id=:id AND deleted_at IS NULL ORDER BY id DESC LIMIT 1', ['id' => $documentId]);
+        $row = $this->fetchOne('SELECT * FROM village_document_attachments WHERE document_id=:id AND deleted_at IS NULL AND ' . $this->activeAttachmentParent('village_documents', 'village_document_attachments', 'document_id', 'status') . ' ORDER BY id DESC LIMIT 1', ['id' => $documentId]);
         return $row ? $this->normalizeAttachment($row) : null;
     }
 
@@ -144,7 +144,9 @@ final class VillageDocument extends BaseModel
     {
         $file = $this->attachment($documentId, $fileId);
         if (!$file) throw new RuntimeException('Không tìm thấy file đính kèm');
-        $this->execute('DELETE FROM village_document_attachments WHERE document_id=:document_id AND id=:id', ['document_id' => $documentId, 'id' => $fileId]);
+        if ($this->execute('DELETE FROM village_document_attachments WHERE document_id=:document_id AND id=:id AND deleted_at IS NULL AND ' . $this->activeAttachmentParent('village_documents', 'village_document_attachments', 'document_id', 'status'), ['document_id' => $documentId, 'id' => $fileId]) !== 1) {
+            throw new \RuntimeException("Tệp đính kèm không còn thuộc bản ghi đang hoạt động.");
+        }
         return $file;
     }
 
@@ -172,7 +174,7 @@ final class VillageDocument extends BaseModel
 
     private function attachments(int $id): array
     {
-        return array_map(fn($r) => $this->normalizeAttachment($r), $this->fetchAll('SELECT * FROM village_document_attachments WHERE document_id=:id AND deleted_at IS NULL ORDER BY id DESC', ['id' => $id]));
+        return array_map(fn($r) => $this->normalizeAttachment($r), $this->fetchAll('SELECT * FROM village_document_attachments WHERE document_id=:id AND deleted_at IS NULL AND ' . $this->activeAttachmentParent('village_documents', 'village_document_attachments', 'document_id', 'status') . ' ORDER BY id DESC', ['id' => $id]));
     }
 
     private function params(array $data, int $userId): array

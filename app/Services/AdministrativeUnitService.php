@@ -3,11 +3,10 @@
 namespace App\Services;
 
 use App\Core\Authorization\ControlCenterAuthorizationInterface;
-use App\Core\Database;
+use App\Core\TenantDatabaseConnection;
 use App\Repositories\AdministrativeUnitRepository;
 use App\Repositories\PlatformSettingsRepository;
 use InvalidArgumentException;
-use PDO;
 use PDOException;
 use RuntimeException;
 use Throwable;
@@ -59,8 +58,9 @@ final class AdministrativeUnitService
     public function update(int $id, array $input): array
     {
         $actor = $this->authorization->authorize('control_center.units.update');
-        $this->find($id);
+        $current = $this->find($id);
         $data = $this->validate($input, false);
+        $data = TenantDatabaseConnection::protectRegistryBinding($actor, $current, $data);
         $this->assertUnique($data, $id);
         $unit = $this->repository->update($id, $data);
         $this->audit->write($actor, 'unit.updated', $id, 'Cập nhật đơn vị hành chính', ['fields' => array_keys($data)]);
@@ -356,63 +356,8 @@ final class AdministrativeUnitService
 
     private function connectTenantDatabase(array $unit): void
     {
-        $current = Database::diagnostics()['config'] ?? [];
-        $tenantConfig = $this->tenantDatabaseConfig((string) ($unit['domain'] ?? ''));
-        $host = trim((string) ($unit['databaseHost'] ?? '')) ?: (string) ($tenantConfig['host'] ?? $current['host'] ?? 'localhost');
-        $database = trim((string) ($unit['databaseName'] ?? ''));
-        $username = (string) ($tenantConfig['username'] ?? env(['TENANT_REGISTRY_DB_USERNAME', 'DB_USERNAME', 'DB_USER']));
-        $password = (string) ($tenantConfig['password'] ?? env(['TENANT_REGISTRY_DB_PASSWORD', 'DB_PASSWORD', 'DB_PASS'], ''));
-        $charset = trim((string) ($unit['databaseCharset'] ?? '')) ?: (string) ($tenantConfig['charset'] ?? env(['TENANT_REGISTRY_DB_CHARSET', 'DB_CHARSET'], 'utf8mb4'));
-        $port = (int) ($tenantConfig['port'] ?? env(['TENANT_REGISTRY_DB_PORT', 'DB_PORT'], '3306'));
-        $dsn = sprintf('mysql:host=%s;port=%d;dbname=%s;charset=%s', $host, $port, $database, $charset);
-        $pdo = new PDO($dsn, $username, $password, [
-            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-            PDO::ATTR_EMULATE_PREPARES => true,
-            PDO::MYSQL_ATTR_INIT_COMMAND => 'SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci',
-        ]);
+        $pdo = TenantDatabaseConnection::open((string) ($unit['domain'] ?? ''), (string) ($unit['databaseName'] ?? ''));
         $pdo->query('SELECT 1');
-    }
-
-    private function tenantDatabaseConfig(string $domain): array
-    {
-        $domain = strtolower(trim($domain));
-        $domain = preg_replace('/:\d+$/', '', $domain) ?? $domain;
-        $domain = preg_replace('/[^a-z0-9.-]/', '', $domain) ?? '';
-        if ($domain === '') {
-            return [];
-        }
-
-        $path = BASE_PATH . '/.env.' . $domain;
-        if (!is_file($path) || !is_readable($path)) {
-            return [];
-        }
-
-        $values = [];
-        foreach (file($path, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [] as $line) {
-            $line = trim($line);
-            if ($line === '' || str_starts_with($line, '#') || !str_contains($line, '=')) {
-                continue;
-            }
-            [$key, $value] = array_map('trim', explode('=', $line, 2));
-            $key = preg_replace('/^\xEF\xBB\xBF/', '', $key) ?? $key;
-            $values[$key] = trim($value, " \t\n\r\0\x0B\"'");
-        }
-
-        $database = $values['DB_DATABASE'] ?? $values['DB_NAME'] ?? '';
-        $username = $values['DB_USERNAME'] ?? $values['DB_USER'] ?? '';
-        if ($database === '' || $username === '') {
-            return [];
-        }
-
-        return [
-            'host' => $values['DB_HOST'] ?? 'localhost',
-            'port' => (int) ($values['DB_PORT'] ?? 3306),
-            'database' => $database,
-            'username' => $username,
-            'password' => $values['DB_PASSWORD'] ?? $values['DB_PASS'] ?? '',
-            'charset' => $values['DB_CHARSET'] ?? 'utf8mb4',
-        ];
     }
 
     private function probeWebsite(string $domain): array
