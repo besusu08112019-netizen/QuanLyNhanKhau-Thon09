@@ -1,3 +1,4 @@
+const { useDeviceLayout } = require('../helpers/playwright-device-layout');
 const { test, expect } = require('@playwright/test');
 
 const desktopScreens = [
@@ -85,6 +86,7 @@ async function expectPlatformMenus(page) {
   const state = await page.evaluate(() => {
     const platform = window.TenantAppPlatform;
     return {
+      desktop: document.documentElement.classList.contains('app-device-desktop'),
       hasPlatform: Boolean(platform),
       sidebarRendered: document.querySelector('.gov-nav')?.dataset.platformMenu === 'true',
       mobileRendered: document.querySelector('.mobile-bottom-nav')?.dataset.platformMenu === 'true',
@@ -102,9 +104,9 @@ async function expectPlatformMenus(page) {
 
   expect(state.hasPlatform, 'TenantAppPlatform is loaded').toBe(true);
   expect(state.sidebarRendered, 'sidebar is rendered by platform menu renderer').toBe(true);
-  expect(state.mobileRendered, 'mobile nav is rendered by platform menu renderer').toBe(true);
+  expect(state.mobileRendered, 'mobile nav is rendered by platform menu renderer').toBe(!state.desktop);
   expect(state.sidebarItems, 'sidebar item count follows platform menus').toBe(state.platformDesktopItems);
-  expect(state.mobileItems, 'mobile item count follows platform menu renderer').toBe(state.platformMobileItems);
+  expect(state.mobileItems, 'mobile item count follows platform menu renderer').toBe(state.desktop ? 0 : state.platformMobileItems);
   expect(state.registeredStaticModals, 'static Bootstrap modals are registered in platform').toEqual([
     'householdModal',
     'personModal',
@@ -178,6 +180,8 @@ async function revealSidebarButton(page, screen) {
 }
 
 test('desktop sidebar clicks switch both active menu and visible screen content', async ({ page }) => {
+  test.setTimeout(60000);
+  await useDeviceLayout(page, 'desktop');
   await page.setViewportSize({ width: 1366, height: 768 });
   await openAuthenticatedApp(page);
   await expectPlatformMenus(page);
@@ -200,7 +204,7 @@ test('desktop sidebar clicks switch both active menu and visible screen content'
     expect(state.activeNav, `${screen}: sidebar active follows screen`).toContain(screen);
   }
 
-  await page.screenshot({ path: 'test-results/navigation-desktop-final.png', fullPage: true });
+  await page.screenshot({ path: 'test-results/navigation-desktop-final.png', animations: 'disabled', timeout: 5000 });
 });
 
 test('shared sidebar accordion toggles through renderer state', async ({ page }) => {
@@ -260,5 +264,5 @@ test('mobile and tablet module clicks use the same controller and change content
     expect(state.activeNav, `${screen}: mobile active follows screen`).toContain(screen);
   }
 
-  await page.screenshot({ path: `test-results/navigation-${testInfo.project.name}-final.png`, fullPage: true });
+  await page.screenshot({ path: `test-results/navigation-${testInfo.project.name}-final.png`, animations: 'disabled', timeout: 5000 });
 });

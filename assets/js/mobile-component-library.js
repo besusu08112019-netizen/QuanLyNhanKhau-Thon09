@@ -1694,7 +1694,7 @@
   function desktopListTotal(screen, options, fallback) {
     var node = options && options.totalSelector ? screen.querySelector(options.totalSelector) || document.querySelector(options.totalSelector) : null;
     if (!node) node = screen.querySelector('[id$="TotalCount"], [id$="Total"], [id$="Count"]');
-    var parsed = parseCountText(node && node.textContent);
+    var parsed = parseCountText(node && (node.dataset.listTotal ?? node.textContent));
     return parsed == null ? Number(fallback || 0) : parsed;
   }
 

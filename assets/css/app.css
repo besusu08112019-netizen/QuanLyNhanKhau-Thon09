@@ -5124,6 +5124,7 @@ body.theme-dark .platform-confirm-body { color: #cbd5e1; }
   font-weight: 800;
   backdrop-filter: blur(14px);
 }
+body.modal-open .pwa-status-bar,body:has(.modal.show) .pwa-status-bar { z-index: 1040; }
 .pwa-status-dot { width: 9px; height: 9px; border-radius: 50%; background: #16a34a; box-shadow: 0 0 0 4px rgba(22,163,74,.14); }
 .pwa-status-bar.is-offline .pwa-status-dot { background: #dc2626; box-shadow: 0 0 0 4px rgba(220,38,38,.14); }
 .pwa-status-bar.is-syncing .pwa-status-dot { background: #f59e0b; box-shadow: 0 0 0 4px rgba(245,158,11,.16); animation: pwaPulse 1s ease-in-out infinite; }
@@ -6961,3 +6962,7 @@ body.app-authenticated .person-action-popover .dropdown-item {
     font-size: var(--desktop-dialog-title-size);
   }
 }
+html.app-device-desktop body.app-authenticated #businessHouseholdFilterReset { width: auto; min-width: 44px; padding-inline: 8px; justify-self: start; }
+@media (min-width: 1201px) and (max-width: 1360px) { html.app-device-desktop body.app-authenticated .agri-filter-row { grid-template-columns: minmax(200px, 2fr) repeat(4, minmax(115px, 1fr)) auto; } }
+.livestock-kpi-card.tone-purple > span { background: linear-gradient(135deg, #8b5cf6, #6d28d9); }
+.livestock-kpi-card.tone-cyan > span { background: linear-gradient(135deg, #0891b2, #155e75); }

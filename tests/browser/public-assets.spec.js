@@ -1,3 +1,4 @@
+const { useDeviceLayout } = require('../helpers/playwright-device-layout');
 const { test, expect } = require('@playwright/test');
 
 const type = { value: '1', label: 'Nhà văn hóa', category: 'Hành chính', icon: 'fa-building-columns' };
@@ -160,6 +161,7 @@ async function mockApis(page) {
 }
 
 async function openApp(page, viewport = { width: 1366, height: 768 }) {
+  await useDeviceLayout(page, viewport.width <= 600 ? 'mobile' : viewport.width <= 1024 ? 'tablet' : 'desktop');
   await page.setViewportSize(viewport);
   await mockApis(page);
   await page.addInitScript(() => {
@@ -358,7 +360,7 @@ test('required management modules expose report buttons and report types', async
     window.tenantAppViewReport?.();
     return items.map(([screenId, type]) => {
       const screen = document.getElementById(screenId);
-      const button = screen?.querySelector(`[data-platform-action="reports.module.open"][data-report-type="${type}"]`);
+      const button = screen?.querySelector(`[data-platform-action="reports.module.open"][data-report-type="${type}"], [data-module-report-type="${type}"]`);
       return { screenId, type, exists: !!button, text: button?.textContent?.trim() || '' };
     });
   }, required);

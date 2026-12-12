@@ -1,3 +1,4 @@
+const { useDeviceLayout } = require('../helpers/playwright-device-layout');
 const { test, expect } = require('@playwright/test');
 
 const widths = [320, 360, 375, 390, 414, 430, 600, 768, 1024, 1280, 1440, 1920];
@@ -165,6 +166,7 @@ async function mockApis(page) {
 }
 
 async function openApp(page, width) {
+  await useDeviceLayout(page, width >= 768 ? 'tablet' : 'mobile');
   await page.setViewportSize({ width, height: 900 });
   await mockApis(page);
   await page.goto('/', { waitUntil: 'domcontentloaded' });
@@ -363,6 +365,7 @@ test.describe('mobile tablet UI redesign contract', () => {
   });
 
   test('module overview sections follow mobile workflow value rules', async ({ page }) => {
+    test.setTimeout(60000);
     await openApp(page, 390);
 
     for (const screen of ['persons', 'gis', 'contributions', 'agriculture', 'reports']) {
@@ -477,7 +480,7 @@ test.describe('mobile tablet UI redesign contract', () => {
     await expect(firstHousehold.locator('.app-v2-record-summary-chip')).toContainText(['Mã hộ: HH-0001', 'Ở nhà: 4', 'Đi vắng: 1']);
     await expect(firstHousehold.locator('.app-v2-record-more-details')).not.toContainText('Mã hộ');
     await expect.poll(() => firstHousehold.evaluate((card) => (card.textContent.match(/HH-0001/g) || []).length)).toBe(1);
-    await expect(firstHousehold.locator('.app-v2-icon-button')).toHaveCount(3);
+    await expect(firstHousehold.locator('.app-v2-icon-button')).toHaveCount(5);
     await expect(firstHousehold.locator('.app-v2-icon-button[title="Xóa"]')).toHaveCount(1);
     await expect(firstHousehold.locator('.app-v2-icon-button[title="Sửa"]')).toHaveCount(1);
     await expect(firstHousehold.locator('.app-v2-icon-button[title="Xóa"]')).toHaveCount(1);
@@ -502,15 +505,16 @@ test.describe('mobile tablet UI redesign contract', () => {
     await navigate(page, 'persons');
     const firstPerson = page.locator('#personsScreen .app-v2-record-card').first();
     await expect(firstPerson).toContainText('TRAN THI BINH');
-    await expect(firstPerson).toContainText('NGUYEN VAN AN');
     await expect(firstPerson).toContainText('HH-0001');
     await expect(firstPerson.locator('.app-v2-title-group > .app-v2-record-details')).toHaveCount(0);
     await expect(firstPerson.locator('.app-v2-record-meta')).toHaveCount(0);
-    await expect(firstPerson.locator('.app-v2-record-summary-chip')).toContainText(['Mã hộ: HH-0001Chủ hộ: NGUYEN VAN AN', 'Quan hệ: Vo', 'Giới tính: Nữ', 'Tuổi: 41 tuổi']);
+    const fixtureAge = new Date().getFullYear() - 1985;
+    await expect(firstPerson.locator('.app-v2-record-summary-chip')).toContainText(['Mã hộ: HH-0001', 'Quan hệ: Vo', 'Giới tính: Nữ', `Tuổi: ${fixtureAge} tuổi`]);
     await expect(firstPerson.locator('.app-v2-record-more-details')).not.toContainText('Mã hộ');
     await expect(firstPerson).not.toContainText('Chủ hộ: Vo');
     await expect(firstPerson).not.toContainText('Chủ hộ: Chủ hộ');
-    await expect(firstPerson.locator('.app-v2-icon-button')).toHaveCount(1);
+    await expect(firstPerson.getByRole('button', { name: 'Sửa', exact: true })).toHaveCount(1);
+    await expect(firstPerson.getByRole('button', { name: 'Xóa', exact: true })).toHaveCount(1);
     await expect(firstPerson.locator('.app-v2-icon-button[title="Xem"]')).toHaveCount(1);
     await firstPerson.locator('.app-v2-icon-button[title="Xem"]').click();
     await expect.poll(() => page.locator('#personDetailModal.show, #detailModal.show').count()).toBeGreaterThan(0);

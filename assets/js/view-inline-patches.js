@@ -82,7 +82,10 @@ window.loadPersons = async function loadPersonsAdvanced() {
   const rows = qs('#personRows');
   const pager = qs('#personPager');
   const checkAll = qs('#personCheckAll');
-  if (totalEl) totalEl.textContent = 'Đang tải…';
+  if (totalEl) {
+    delete totalEl.dataset.listTotal;
+    totalEl.textContent = 'Đang tải…';
+  }
   if (rows) rows.replaceChildren();
   if (pager) pager.replaceChildren();
   if (checkAll) checkAll.checked = false;
@@ -115,6 +118,7 @@ window.loadPersons = async function loadPersonsAdvanced() {
     if (request !== personRequest) return;
     const total = data.total || 0;
     if (totalEl) {
+      totalEl.dataset.listTotal = String(total);
       if (breakdown) {
         const [permanent, temporary, wounded, sick, chemical, disabled] = breakdown.map(result => Number(result.total || 0));
         totalEl.textContent = 'Tổng nhân khẩu: ' + number(permanent + temporary) +

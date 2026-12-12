@@ -1,3 +1,4 @@
+const { useDeviceLayout } = require('../helpers/playwright-device-layout');
 const { test, expect } = require('@playwright/test');
 
 function payload(data) {
@@ -38,7 +39,7 @@ async function mockApis(page) {
     if (path === '/api/persons') {
       const search = url.searchParams.get('search') || '';
       const rows = [
-        { id: 101, household_code: 'HH-001', person_code: 'NK001', citizen_code: 'NK001', full_name: 'Nguyễn Văn C', head_citizen_name: 'Nguyễn Văn A', area_code: '01', relationship: 'Con', date_of_birth: '2000-01-01', identity_number: '012345678901', gender: 'male', residency_status: 'permanent', presence_status: 'at_home' },
+        { id: 101, household_code: 'H09-001', person_code: 'NK001', citizen_code: 'NK001', full_name: 'Nguyễn Văn C', head_citizen_name: 'Nguyễn Văn A', area_code: '01', relationship: 'Con', date_of_birth: '2000-01-01', identity_number: '012345678901', gender: 'male', residency_status: 'permanent', presence_status: 'at_home' },
         { id: 102, household_code: 'HH-002', person_code: 'NK002', citizen_code: 'NK002', full_name: 'Trần Thị D', head_citizen_name: 'Trần Văn B', relationship: 'Chủ hộ', date_of_birth: '1985-01-01', identity_number: '987654321098', gender: 'female', residency_status: 'permanent', presence_status: 'at_home' }
       ];
       const items = rows.filter((row) => matchesSearch(row, ['full_name', 'head_citizen_name', 'household_code', 'person_code', 'citizen_code', 'identity_number'], search));
@@ -107,6 +108,7 @@ async function mockApis(page) {
 }
 
 async function openAuthenticatedApp(page) {
+  await useDeviceLayout(page, 'mobile');
   await page.setViewportSize({ width: 390, height: 844 });
   await mockApis(page);
   await page.goto('/', { waitUntil: 'domcontentloaded' });

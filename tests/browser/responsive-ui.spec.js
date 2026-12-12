@@ -1,3 +1,4 @@
+const { useDeviceLayout } = require('../helpers/playwright-device-layout');
 const { test, expect } = require('@playwright/test');
 
 const widths = [320, 360, 375, 390, 412, 414, 430, 768, 820, 853, 912, 1024, 1280, 1440, 1920];
@@ -158,7 +159,8 @@ async function mockApis(page) {
   });
 }
 
-async function openAuthenticatedApp(page, width) {
+async function openAuthenticatedApp(page, width, mode) {
+  if (mode) await useDeviceLayout(page, mode);
   await page.setViewportSize({ width, height: 900 });
   await mockApis(page);
   await page.goto('/', { waitUntil: 'domcontentloaded' });
@@ -194,14 +196,20 @@ async function clickSidebarModule(page, screen) {
 test.describe('party member detail modal', () => {
   for (const width of [1366, 768, 390]) {
     test(`opens read-only detail view at ${width}px`, async ({ page }) => {
-      await openAuthenticatedApp(page, width);
+      await openAuthenticatedApp(page, width, width <= 820 ? 'mobile' : 'desktop');
       await page.evaluate(() => window.TenantAppNavigationController?.navigate('partyMembers'));
       const detailAction = width <= 1024
         ? page.locator('.app-v2-record-actions button[aria-label="Xem"]').first()
         : page.locator('#partyMemberRows [data-platform-action="partyMembers.detail"]').first();
       await expect(detailAction).toBeVisible();
-      await detailAction.click();
       const modal = page.locator('#partyMemberDetailModal');
+      await modal.evaluate(element => {
+        element.addEventListener('shown.bs.modal', () => {
+          element.dataset.testModalShown = 'true';
+        }, { once: true });
+      });
+      await detailAction.click();
+      await expect(modal).toHaveAttribute('data-test-modal-shown', 'true');
       await expect(modal).toBeVisible();
       await expect(modal.locator('#partyMemberDetailTitle')).toHaveText('Nguyen Van A');
       await expect(modal.locator('.modal-footer .btn-primary')).toHaveCount(0);
@@ -302,7 +310,10 @@ test.describe('policy alert center', () => {
     await expect(page.locator('#policyAlertModal')).toBeVisible();
     await expect(page.locator('#policyAlertRows')).toContainText('Nguyen Van B');
 
-    await page.locator('#policyAlertRows [data-platform-action="policyAlerts.mark"][data-status="reviewed"]').first().click();
+    await page.locator('#policyAlertRows [data-platform-action="policyAlerts.openBhytReview"]').first().click();
+    await page.locator('#policyAlertReviewStatus').selectOption('NOT_RECEIVING_HEALTH_INSURANCE');
+    await page.locator('#policyAlertReviewSubmit').click();
+    await expect(page.locator('#policyAlertReviewModal')).toBeHidden();
     await expect(page.locator('#policyAlertRows')).toContainText('Nguyen Van B');
 
     await page.locator('#policyAlertModal [data-bs-dismiss="modal"]').first().click();
@@ -345,7 +356,7 @@ test.describe('responsive system navigation audit', () => {
   });
 
   for (const width of widths) {
-    test(`main modules do not overflow at ${width}px`, async ({ page }) => {
+    test(`main modules do not overflow at ${width}px`, async ({ page }, testInfo) => {
       test.setTimeout(60000);
       await openAuthenticatedApp(page, width);
 
@@ -401,7 +412,9 @@ test.describe('responsive system navigation audit', () => {
         }
         expect(metrics.navItems).not.toContain('operationCenter');
         if (width <= 820) {
-          expect(metrics.navVisible).toBe(true);
+          const expectsBottomNav = testInfo.project.use.hasTouch === true;
+          expect(metrics.navVisible).toBe(expectsBottomNav);
+          if (!expectsBottomNav) continue;
           expect(metrics.navDisplay).toBe('flex');
           expect(metrics.navItems.length).toBeLessThanOrEqual(5);
           expect(['auto', 'scroll']).toContain(metrics.navOverflowX);
@@ -416,7 +429,7 @@ test.describe('responsive system navigation audit', () => {
   }
 
   test('mobile sidebar masks GIS controls and keeps navigation layers below it', async ({ page }) => {
-    await openAuthenticatedApp(page, 390);
+    await openAuthenticatedApp(page, 390, 'mobile');
     await page.evaluate(() => window.TenantAppNavigationController?.navigate('gis'));
     await page.waitForTimeout(200);
 
@@ -538,7 +551,7 @@ test.describe('responsive system navigation audit', () => {
 
   test('module navigation clicks activate the requested screens', async ({ page }) => {
     test.setTimeout(60000);
-    await openAuthenticatedApp(page, 390);
+    await openAuthenticatedApp(page, 390, 'mobile');
     const isMobile = await page.evaluate(() => window.innerWidth <= 820);
 
     if (isMobile) {
@@ -644,7 +657,7 @@ test.describe('responsive system navigation audit', () => {
     test.setTimeout(420000);
 
     for (const width of widths) {
-      await openAuthenticatedApp(page, width);
+      await openAuthenticatedApp(page, width, width <= 600 ? 'mobile' : width <= 1024 ? 'tablet' : 'desktop');
       await page.setViewportSize({ width, height: width >= 1280 ? 900 : 844 });
 
       for (const screen of qaScreens) {
@@ -667,6 +680,8 @@ test.describe('responsive system navigation audit', () => {
             return style.display !== 'none' && style.visibility !== 'hidden' && rect.width > 1 && rect.height > 1;
           };
           const ignoreHorizontalSpill = (node) => {
+            const map = node.closest('.leaflet-pane')?.closest('.leaflet-container');
+            if (map && ['hidden', 'clip'].includes(getComputedStyle(map).overflowX)) return true;
             return Boolean(node.closest('.app-v2-toolbar, .table-responsive, .person-table-wrap, .report-preview, .import-result-card, .dropdown-menu, .tooltip, .popover'));
           };
           const nodes = Array.from((auditRoot || document).querySelectorAll('*')).filter(isVisible);
@@ -748,9 +763,15 @@ test.describe('responsive system navigation audit', () => {
             const parentRect = parent ? parent.getBoundingClientRect() : null;
             const color = parseRgb(style.color);
             const background = bgColorOf(parent || icon.parentElement || icon);
-            const clippedByParent = parentRect && (rect.left < parentRect.left - 1 || rect.right > parentRect.right + 1 || rect.top < parentRect.top - 1 || rect.bottom > parentRect.bottom + 1);
-            const missingGlyph = style.fontFamily.toLowerCase().indexOf('font awesome') === -1 && !icon.className.includes('fa-');
-            const tooSmall = Math.ceil(rect.width) < 12 || Math.ceil(rect.height) < 12;
+            const parentStyle = parent && getComputedStyle(parent);
+            const clippedByParent = parentRect && (
+              (parentStyle.overflowX !== 'visible' && (rect.left < parentRect.left - 1 || rect.right > parentRect.right + 1)) ||
+              (parentStyle.overflowY !== 'visible' && (rect.top < parentRect.top - 1 || rect.bottom > parentRect.bottom + 1))
+            );
+            const glyph = getComputedStyle(icon, '::before').content;
+            const missingGlyph = !glyph || ['none', 'normal', '""'].includes(glyph);
+            const hasAdjacentText = Boolean(parent?.textContent.trim() || icon.closest('.livestock-kpi-card')?.querySelector('p')?.textContent.trim());
+            const tooSmall = !hasAdjacentText && (Math.ceil(rect.width) < 12 || Math.ceil(rect.height) < 12);
             const v2IconSurface = Boolean(parent?.closest('.app-v2-card-icon,.app-v2-chip,.app-v2-badge,.app-v2-meta,.app-v2-record-card'));
             const sameAsBackground = colorDistance(color, background) < 18 && !v2IconSurface && !(parent && parent.classList.contains('active'));
             return missingGlyph || tooSmall || clippedByParent || sameAsBackground;

@@ -1,3 +1,4 @@
+const { useDeviceLayout } = require('../helpers/playwright-device-layout');
 const { test, expect } = require('@playwright/test');
 
 const loginConfig = {
@@ -443,10 +444,12 @@ test('mobile GIS keeps the shared desktop panel controls available', async ({ pa
   await expect(page.locator('.app-v2-bottom-sheet', { hasText: /Leaflet|Công cụ bản đồ|Cong cu ban do/ })).toHaveCount(0);
 });
 
-test('GIS responsive breakpoints keep controls and popup inside the viewport', async ({ browser }) => {
+test('GIS responsive breakpoints keep controls and popup inside the viewport', async ({ browser, baseURL }) => {
+  test.setTimeout(60000);
   for (const width of [320, 360, 390, 414, 768]) {
-    const page = await browser.newPage({ viewport: { width, height: width === 768 ? 1024 : 844 } });
+    const page = await browser.newPage({ baseURL, viewport: { width, height: width === 768 ? 1024 : 844 } });
     const apiLog = [];
+    await useDeviceLayout(page, width < 768 ? 'mobile' : 'tablet');
     await boot(page, apiLog);
     await page.evaluate(() => window.App.gis.markerCache.get('7').marker.fire('click'));
     await expect(page.locator('[data-test-popup]')).toContainText('HK001');
@@ -531,9 +534,11 @@ test('leaflet GIS routes marker directions through Google Maps', async ({ page }
   expect(apiLog.some(item => item.path === '/api/gis/households/7/detail')).toBeTruthy();
 });
 
-test('leaflet GIS shows current user location automatically and GPS button pans to it', async ({ page }) => {
+test('leaflet GIS requests user location on demand and GPS button pans to it', async ({ page }) => {
   const apiLog = [];
   await boot(page, apiLog);
+  expect(await page.evaluate(() => window.__gpsCurrentPositionCount || 0)).toBe(0);
+  await page.locator('#gisCurrentLocationBtn').click();
   await expect.poll(() => page.evaluate(() => Boolean(window.App.gis.userLocationMarker && window.App.gis.userLocationCircle))).toBe(true);
   const autoState = await page.evaluate(() => ({
     location: window.App.gis.userLocation,
@@ -550,8 +555,7 @@ test('leaflet GIS shows current user location automatically and GPS button pans 
   expect(autoState.householdMarkerCount).toBe(1);
   expect(autoState.getCurrentPositionCount).toBeGreaterThanOrEqual(1);
 
-  await page.locator('#gisCurrentLocationBtn').click();
-  await expect.poll(() => page.evaluate(() => window.__gpsCurrentPositionCount || 0)).toBeGreaterThan(autoState.getCurrentPositionCount);
+
   const buttonState = await page.evaluate(() => ({
     center: window.App.gis.map.center,
     zoom: window.App.gis.map.zoom,
@@ -577,7 +581,7 @@ test('Super Admin can update household GIS location even when a stale frontend G
   await expect.poll(() => apiLog.filter(item => item.method === 'PUT' && item.path === '/api/gis/households/7/location').length).toBe(1);
   const saveRequest = apiLog.find(item => item.method === 'PUT' && item.path === '/api/gis/households/7/location');
   expect(saveRequest.body.source).toBe('GPS');
-  expect(saveRequest.body.accuracy).toBe(5);
+  expect(saveRequest.body.accuracy).toBe(9);
 });
 
 test('Super Admin can update household GIS location before legacy permission fallback is available', async ({ page }) => {

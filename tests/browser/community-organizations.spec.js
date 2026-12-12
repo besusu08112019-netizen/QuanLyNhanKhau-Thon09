@@ -9,23 +9,24 @@ async function boot(page) {
     const request = route.request();
     const url = new URL(request.url());
     const fulfill = data => route.fulfill({ contentType: 'application/json', body: JSON.stringify(ok(data)) });
-    if (url.pathname === '/api/organizations/catalogs') return fulfill({
+    if (url.pathname === '/api/associations/catalogs') return fulfill({
       organizations: [{ value: 'WOMEN', code: 'WOMEN', label: 'Chi hội Phụ nữ', name: 'Chi hội Phụ nữ' }],
       positions: [{ value: 11, id: 11, label: 'Hội viên', organization_code: 'WOMEN' }],
       statuses: [{ value: 'ACTIVE', label: 'Đang tham gia' }, { value: 'ENDED', label: 'Đã thôi tham gia' }],
       areas: [{ value: 'Xóm 1', label: 'Xóm 1' }]
     });
-    if (url.pathname === '/api/organizations/dashboard') return fulfill({ metrics: { total_active_members: 1 }, organizations: [{ code: 'WOMEN', name: 'Chi hội Phụ nữ', active_count: 1 }], warnings: [] });
-    if (url.pathname === '/api/organizations/citizen-search') return fulfill({ items: [{ id: 7, citizen_id: 7, citizen_code: 'NK-0007', full_name: 'Nguyễn Thị Thắm', household_code: 'H09-0125', address: 'Xóm 1', has_current_membership: false }] });
-    if (url.pathname === '/api/organizations' && request.method() === 'GET') return fulfill({ items: [], total: 0, page: 1, pageSize: 20, totalPages: 1 });
-    if (url.pathname === '/api/organizations' && request.method() === 'POST') {
+    if (url.pathname === '/api/associations/dashboard') return fulfill({ metrics: { total_active_members: 1 }, organizations: [{ code: 'WOMEN', name: 'Chi hội Phụ nữ', active_count: 1 }], warnings: [] });
+    if (url.pathname === '/api/associations/citizen-search') return fulfill({ items: [{ id: 7, citizen_id: 7, citizen_code: 'NK-0007', full_name: 'Nguyễn Thị Thắm', household_code: 'H09-0125', address: 'Xóm 1', has_current_membership: false }] });
+    if (url.pathname === '/api/associations' && request.method() === 'GET') return fulfill({ items: [], total: 0, page: 1, pageSize: 20, totalPages: 1 });
+    if (url.pathname === '/api/associations' && request.method() === 'POST') {
       const body = request.postDataJSON();
       requests.push({ method: 'POST', path: url.pathname, body });
       return fulfill({ id: 99, ...body, citizen_id: Number(body.citizen_id), full_name: 'Nguyễn Thị Thắm', organization_name: 'Chi hội Phụ nữ', status_label: 'Đang tham gia' });
     }
     return fulfill({ items: [], total: 0, page: 1, pageSize: 20, totalPages: 1 });
   });
-  await page.setContent('<!doctype html><html><head><base href="http://app.test/"></head><body><main id="mainContent"></main><div id="detailBody"></div></body></html>');
+  await page.route('**/community-test', route => route.fulfill({ contentType: 'text/html; charset=utf-8', body: '<!doctype html><html><head></head><body><main id="mainContent"></main><div id="detailBody"></div></body></html>' }));
+  await page.goto('/community-test');
   await page.evaluate(() => {
     window.bootstrap = { Modal: { getOrCreateInstance: () => ({ show() {}, hide() {} }) } };
     const actions = new Map();
@@ -76,7 +77,7 @@ test('community organizations requires selected citizen and saves citizen_id', a
   await page.getByRole('button', { name: /Nguyễn Thị Thắm/i }).click();
   await page.locator('#communityOrgPositionSelect').selectOption('11');
   await page.locator('[name="joined_date"]').fill('11/08/2026');
-  await page.locator('#communityOrgForm button[type="submit"]').click();
+  await page.locator('#communityOrgForm [data-platform-action="communityOrganizations.save"]').click();
   await expect.poll(() => requests.length).toBe(1);
   expect(requests[0].body.citizen_id).toBe('7');
   expect(requests[0].body.organization_code).toBe('WOMEN');
@@ -87,6 +88,6 @@ test('community organizations blocks free-text citizen value', async ({ page }) 
   await page.getByRole('button', { name: /Thêm thành viên/i }).click();
   await page.locator('#communityOrgOrgSelect').selectOption('WOMEN');
   await page.locator('#communityOrgCitizenSearch').fill('Nguyễn Thị Thắm');
-  await page.locator('#communityOrgForm button[type="submit"]').click();
+  await page.locator('#communityOrgForm [data-platform-action="communityOrganizations.save"]').click();
   await expect.poll(() => requests.length).toBe(0);
 });

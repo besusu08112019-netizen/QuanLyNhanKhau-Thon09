@@ -77,6 +77,7 @@ test('defense security NVQS uses citizen autocomplete and saves citizen_id', asy
   await expect(page.locator('#defenseSecurityDashboard')).toContainText('Đến tuổi đăng ký NVQS');
   await expect(page.locator('#defenseRows')).toContainText('NK09-0501');
 
+  await page.locator('button[data-module="defenseSecurityNvqs"]').first().evaluate(button => button.click());
   await page.locator('[data-platform-action="defenseSecurity.create"]').click();
   await expect(page.locator('#defenseRecordModal')).toBeVisible();
   await page.locator('#defenseCitizenSearch').fill('Nguyen Van Nam');

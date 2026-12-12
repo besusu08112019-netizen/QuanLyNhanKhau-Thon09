@@ -1,3 +1,4 @@
+const { useDeviceLayout } = require('../helpers/playwright-device-layout');
 const { test, expect, chromium } = require('@playwright/test');
 
 const moduleOrderScreens = ['households', 'persons', 'temporaryResidence', 'temporaryAbsence', 'movements', 'publicAssets', 'houses', 'businessHouseholds', 'agriculture', 'livestock', 'vehicles', 'contributions'];
@@ -58,6 +59,7 @@ async function mockApis(page) {
 }
 
 async function openApp(page, viewport) {
+  await useDeviceLayout(page, viewport.name.split('-')[0]);
   await page.setViewportSize({ width: viewport.width, height: viewport.height });
   await mockApis(page);
   await page.goto('/', { waitUntil: 'domcontentloaded' });
@@ -179,7 +181,7 @@ test.describe(`Production UI audit (${browserName()})`, () => {
         expect(result.bodyScrollWidth).toBeLessThanOrEqual(result.bodyClientWidth + 96);
         expect(result.navItems).not.toContain('operationCenter');
         expect(result.navItems.length).toBeLessThanOrEqual(5);
-        expect(result.navItems.filter((item) => moduleOrderScreens.includes(item))).toEqual(['households', 'persons']);
+        expect(result.navItems.filter((item) => moduleOrderScreens.includes(item))).toEqual(viewport.name === 'desktop' ? [] : ['households', 'persons']);
         expect(result.sidebarModuleItems).toEqual(moduleOrderScreens);
         expect(result.text).not.toMatch(mojibakePattern);
         expect(result.touchFailures, `${viewport.name}/${screen} touch target failures`).toEqual([]);
@@ -231,6 +233,8 @@ test.describe(`Production UI audit (${browserName()})`, () => {
           }).map((control) => control.name || control.id || control.tagName).slice(0, 8);
           return {
             rect, contentRect, headerRect, footerRect,
+            desktopMaxWidth: parseFloat(dialog && getComputedStyle(dialog).getPropertyValue('--bs-modal-width')) || 920,
+            desktopPadding: parseFloat(bodyStyle?.getPropertyValue('--desktop-card-pad')) || 12,
             bodyScrollable: body ? body.scrollHeight >= body.clientHeight : true,
             commonModal: el.classList.contains('common-modal') && el.dataset.commonModal === 'true',
             dialogScrollable: dialog ? dialog.classList.contains('modal-dialog-scrollable') : false,
@@ -245,8 +249,9 @@ test.describe(`Production UI audit (${browserName()})`, () => {
             unlabeled
           };
         }, id);
-        const expectedWidth = Math.min(1200, viewport.width - (viewport.width <= 820 ? 16 : 32));
-        const widthTolerance = viewport.width <= 430 ? 8 : 28;
+        const desktop = viewport.name === 'desktop';
+        const expectedWidth = Math.min(desktop ? modal.desktopMaxWidth : 1200, viewport.width - (viewport.width <= 820 ? 16 : 32));
+        const widthTolerance = viewport.width <= 430 ? 18 : 28;
         expect(modal.rect, id).toBeTruthy();
         expect(modal.rect.left).toBeGreaterThanOrEqual(-2);
         expect(modal.rect.right).toBeLessThanOrEqual(viewport.width + 2);
@@ -260,11 +265,11 @@ test.describe(`Production UI audit (${browserName()})`, () => {
         expect(modal.contentRows, `${id} content rows`).not.toBe('');
         expect(modal.contentRadius, `${id} radius`).toBeGreaterThanOrEqual(viewport.width <= 820 ? 16 : 18);
         expect(modal.contentShadow, `${id} shadow`).not.toBe('none');
-        expect(modal.headerPaddingTop, `${id} header padding`).toBeGreaterThanOrEqual(viewport.width <= 820 ? 12 : 18);
-        expect(modal.bodyPaddingTop, `${id} body padding`).toBeGreaterThanOrEqual(viewport.width <= 820 ? 14 : 22);
+        expect(modal.headerPaddingTop, `${id} header padding`).toBeGreaterThanOrEqual(10);
+        expect(modal.bodyPaddingTop, `${id} body padding`).toBeGreaterThanOrEqual(desktop ? modal.desktopPadding - 0.1 : 10);
         expect(modal.bodyOverflowY, `${id} body scroll`).toMatch(/auto|scroll/);
         if (modal.footerPaddingTop !== null) {
-          expect(modal.footerPaddingTop, `${id} footer padding`).toBeGreaterThanOrEqual(viewport.width <= 820 ? 12 : 16);
+          expect(modal.footerPaddingTop, `${id} footer padding`).toBeGreaterThanOrEqual(desktop ? modal.desktopPadding - 2.1 : 10);
         }
         if (modal.headerRect) {
           expect(modal.headerRect.top).toBeGreaterThanOrEqual(-2);

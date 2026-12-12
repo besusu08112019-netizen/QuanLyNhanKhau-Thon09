@@ -48,7 +48,7 @@ test('household photo is uploaded, read back and replaced from library/camera in
     if (url.pathname === '/api/dashboard/summary') return payload({ metrics: {}, charts: {} });
     if (url.pathname === '/api/persons') return payload({ items: [], total: 0, page: 1, pageSize: 100 });
     if (url.pathname === '/api/profiles/household/123') {
-      return payload({ type: 'household', profile: savedHousehold, members: [], files: uploadedFiles.slice().reverse(), logs: [], timeline: [], sections: {} });
+      return payload({ type: 'household', profile: { ...savedHousehold, photo_file_id: 2, photo_url: '/api/files/2/preview', household_photo_url: '/api/files/2/preview', thumbnail_url: '/api/files/2/preview' }, members: [], files: uploadedFiles.slice().reverse(), logs: [], timeline: [], sections: {} });
     }
 
     if (url.pathname === '/api/households' && request.method() === 'GET') {
@@ -104,7 +104,7 @@ test('household photo is uploaded, read back and replaced from library/camera in
       const id = 900 + uploadCount;
       const file = { id, file_type: 'PHOTO', mime_type: 'image/jpeg', preview_url: `/api/files/${id}/preview` };
       uploadedFiles.push(file);
-      savedHousehold = { ...savedHousehold, photo_file_id: 2, photo_url: '/api/files/2/preview', household_photo_url: '/api/files/2/preview', thumbnail_url: '/api/files/2/preview', gallery_count: uploadedFiles.length };
+      savedHousehold = { ...savedHousehold, photo_file_id: id, photo_url: file.preview_url, household_photo_url: file.preview_url, thumbnail_url: file.preview_url, gallery_count: uploadedFiles.length };
       return payload(file);
     }
     if (/^\/api\/files\/\d+$/.test(url.pathname) && request.method() === 'DELETE') {
