@@ -37,6 +37,7 @@ final class HouseController extends BaseController
     public function householdSearch(): void
     {
         $this->requirePermission('houses', 'read');
+        $this->requirePermission('household', 'read');
         $this->ok(['items' => $this->houses->searchHouseholds((string)$this->query('q', $this->query('search', '')))]);
     }
 

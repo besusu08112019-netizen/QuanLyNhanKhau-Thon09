@@ -18,8 +18,8 @@ final class DefenseSecurityController extends BaseController
 
     public function catalogs(): void { $this->requirePermission('defense_security', 'read'); $this->ok($this->defense->catalogs()); }
     public function dashboard(): void { $this->requirePermission('defense_security', 'read'); $this->ok($this->defense->dashboard($this->filters())); }
-    public function citizenSearch(): void { $this->requirePermission('defense_security', 'read'); $this->ok(['items' => $this->defense->searchCitizens((string) $this->query('q', $this->query('search', '')))]); }
-    public function citizenSummary(string $citizenId): void { $this->requirePermission('defense_security', 'read'); $this->ok($this->defense->citizenSummary((int) $citizenId)); }
+    public function citizenSearch(): void { $this->requirePermission('defense_security', 'read'); $this->requirePermission('citizen', 'read'); $this->ok(['items' => $this->defense->searchCitizens((string) $this->query('q', $this->query('search', '')))]); }
+    public function citizenSummary(string $citizenId): void { $this->requirePermission('defense_security', 'read'); $this->requirePermission('citizen', 'read'); $this->ok($this->defense->citizenSummary((int) $citizenId)); }
 
     public function nvqsIndex(): void { $this->requirePermission('defense_security', 'read'); $this->ok($this->defense->paginateNvqs($this->filters())); }
     public function nvqsShow(string $id): void { $this->showRecord($this->defense->findNvqs((int) $id), 'Không tìm thấy hồ sơ NVQS'); }

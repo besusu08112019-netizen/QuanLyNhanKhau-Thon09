@@ -43,12 +43,14 @@ final class VehicleController extends BaseController
     public function householdSearch(): void
     {
         $this->requirePermission('vehicles', 'read');
+        $this->requirePermission('household', 'read');
         $this->ok(['items' => $this->vehicles->searchHouseholds((string) $this->query('q', $this->query('search', '')))]);
     }
 
     public function citizenSearch(string $householdId): void
     {
         $this->requirePermission('vehicles', 'read');
+        $this->requirePermission('citizen', 'read');
         $this->ok(['items' => $this->vehicles->searchCitizens((int) $householdId, (string) $this->query('q', $this->query('search', '')))]);
     }
 

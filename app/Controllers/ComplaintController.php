@@ -22,9 +22,28 @@ final class ComplaintController extends BaseController
     public function catalogs(): void { $this->requirePermission('complaints', 'read'); $this->okOrFallback(fn() => $this->complaints->catalogs(), ['categories' => [], 'priorities' => [], 'statuses' => [], 'ratings' => [], 'linkTypes' => []], 'complaints.catalogs'); }
     public function dashboard(): void { $this->requirePermission('complaints', 'read'); $this->okOrFallback(fn() => $this->complaints->dashboard($this->filters()), ['metrics' => [], 'charts' => []], 'complaints.dashboard'); }
     public function gis(): void { $this->requirePermission('complaints', 'read'); $this->ok(['items' => $this->complaints->gisFeatures($this->filters())]); }
-    public function householdSearch(): void { $this->requirePermission('complaints', 'read'); $this->ok(['items' => $this->complaints->householdSearch((string)$this->query('q', $this->query('search', '')))]); }
-    public function citizenSearch(): void { $this->requirePermission('complaints', 'read'); $this->ok(['items' => $this->complaints->citizenSearch((string)$this->query('q', $this->query('search', '')), (int)$this->query('household_id', $this->query('householdId', 0)) ?: null)]); }
-    public function relatedSearch(): void { $this->requirePermission('complaints', 'read'); $this->ok(['items' => $this->complaints->relatedSearch((string)$this->query('target_type', $this->query('targetType', '')), (string)$this->query('q', $this->query('search', '')))]); }
+    public function householdSearch(): void { $this->requirePermission('complaints', 'read'); $this->requirePermission('household', 'read'); $this->ok(['items' => $this->complaints->householdSearch((string)$this->query('q', $this->query('search', '')))]); }
+    public function citizenSearch(): void { $this->requirePermission('complaints', 'read'); $this->requirePermission('citizen', 'read'); $this->requirePermission('household', 'read'); $this->ok(['items' => $this->complaints->citizenSearch((string)$this->query('q', $this->query('search', '')), (int)$this->query('household_id', $this->query('householdId', 0)) ?: null)]); }
+    public function relatedSearch(): void
+    {
+        $this->requirePermission('complaints', 'read');
+        $type = $this->complaints->targetType((string) $this->query('target_type', $this->query('targetType', '')));
+        $modules = match ($type) {
+            'household' => ['household'],
+            'citizen' => ['citizen', 'household'],
+            'house' => ['houses', 'household'],
+            'business' => ['household_business', 'household'],
+            'livestock' => ['livestock', 'household'],
+            'public_asset' => ['public_assets'],
+            'agriculture' => ['agriculture'],
+            'gis' => ['gis'],
+            default => [],
+        };
+        foreach ($modules as $module) {
+            $this->requirePermission($module, 'read');
+        }
+        $this->ok(['items' => $this->complaints->relatedSearch($type, (string) $this->query('q', $this->query('search', '')))]);
+    }
 
     public function show(string $id): void
     {

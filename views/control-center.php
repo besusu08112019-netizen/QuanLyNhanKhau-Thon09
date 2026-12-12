@@ -3279,6 +3279,7 @@
           setTenantWizardStep(6);
           renderTenantInstallProgress({ workflowStatus: 'Running', status: 'CREATING', progressPercent: 0, currentStep: 'preflight_check', steps: [] });
           const result = await api('/api/control-center/tenant-installer', { method: 'POST', body: payload });
+          showIssuedTenantPassword(result);
           unitState.createdJob = result;
           document.getElementById('tenantCreatePanel').classList.add('active');
           renderTenantInstallProgress(result);
@@ -3414,6 +3415,13 @@
       return labels[step] || step || '';
     }
 
+    function showIssuedTenantPassword(job) {
+      const password = job.result?.generatedAdminPassword;
+      if (!password) return;
+      delete job.result.generatedAdminPassword;
+      window.prompt('M\u1eadt kh\u1ea9u kh\u1edfi t\u1ea1o (ch\u1ec9 hi\u1ec7n m\u1ed9t l\u1ea7n). H\u00e3y l\u01b0u v\u00e0 chuy\u1ec3n qua k\u00eanh an to\u00e0n.', password);
+    }
+
     function tenantInstallMessage(job) {
       const step = installerStepLabel(job.currentStep || '');
       const workflowStatus = job.workflowStatus || statusLabel(job.status || '') || 'Pending';
@@ -3442,6 +3450,7 @@
       setUnitsAlert('Đang thử lại khởi tạo đơn vị...');
       try {
         const result = await api('/api/control-center/tenant-installer/' + encodeURIComponent(unitState.installerJobId) + '/retry', { method: 'POST' });
+        showIssuedTenantPassword(result);
         renderTenantInstallProgress(result);
         setUnitsAlert(tenantInstallMessage(result));
         setTenantInstallerActions(result);

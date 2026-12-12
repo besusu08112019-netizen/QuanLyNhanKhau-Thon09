@@ -95,6 +95,7 @@ final class ContributionController extends BaseController
     public function householdSearch(): void
     {
         $this->requirePermission('contributions', 'read');
+        $this->requirePermission('household', 'read');
         $this->ok(['items' => $this->contributions->searchHouseholds((string) $this->query('q', $this->query('search', '')))]);
     }
 

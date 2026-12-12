@@ -94,7 +94,15 @@ const allowedClickListeners = new Map([
     "document.addEventListener('click', function (event) {",
     "sheet.addEventListener('click', function (event) {",
     "paginationHost.addEventListener('click', function (event) {",
-    "button.addEventListener('click', fallback.handler);"
+    "button.addEventListener('click', fallback.handler);",
+    // Inline forms stop their clicks from opening the surrounding record card.
+    "form.addEventListener('click', function (event) { event.stopPropagation(); });",
+    "field.addEventListener('click', function (event) { event.stopPropagation(); });"
+  ]],
+  ['assets/js/notifications.js', [
+    // These controls page within the open notifications dialog.
+    "previous.onclick = () => loadPage(page - 1);",
+    "next.onclick = () => loadPage(page + 1);"
   ]],
   ['assets/js/module-dashboards.js', [
     // These handlers update the open KPI modal or provide its scoped fallback.

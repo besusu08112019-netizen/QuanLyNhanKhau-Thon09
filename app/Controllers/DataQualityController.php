@@ -34,6 +34,14 @@ final class DataQualityController extends BaseController
         if ($code === '') {
             $this->fail('Thieu ma loi du lieu', 422);
         }
+        $this->requirePermission('household', 'read');
+        $householdOnly = ['household.missing_code', 'household.missing_address', 'identity.duplicate_household_code'];
+        if (!in_array($code, $householdOnly, true)) {
+            $this->requirePermission('citizen', 'read');
+        }
+        if ($code === 'policy.eligible_health_insurance_missing') {
+            $this->requirePermission('policy_subjects', 'read');
+        }
         $this->ok($this->service->issueDetail($code, $this->query()));
     }
 }

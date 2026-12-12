@@ -51,11 +51,23 @@ class GisController extends BaseController
     {
         try {
             $this->requirePermission('gis', 'read');
-            $this->requirePermission('household', 'read');
+            $user = $this->requirePermission('household', 'read');
             $filters = $this->householdFiltersFromQuery();
+            $filters['search_citizens'] = $this->users()->can($user, 'citizen', 'read');
+            $filters['search_businesses'] = $this->users()->can($user, 'household_business', 'read');
+            if (!$filters['search_citizens']) {
+                unset($filters['children'], $filters['elderly'], $filters['labor'], $filters['permanent'], $filters['temporary']);
+            }
+            if (!$this->users()->can($user, 'party_members', 'read')) {
+                unset($filters['party']);
+            }
+            if (!$this->users()->can($user, 'poverty', 'read')) {
+                unset($filters['poor'], $filters['near_poor']);
+            }
             $items = (string) $this->query('light', '') === '1'
                 ? $this->locationModel()->lightMarkers($filters)
                 : $this->locationModel()->markers($filters);
+            $items['items'] = array_map(fn(array $item) => $this->visibleMarker($item, $user), $items['items']);
             $this->ok($items);
         } catch (Throwable $e) {
             $this->logException('GET /api/gis/households', $e);
@@ -84,7 +96,7 @@ class GisController extends BaseController
 
         try {
             $this->requirePermission('gis', 'read');
-            $this->requirePermission('household', 'read');
+            $user = $this->requirePermission('household', 'read');
             if (mb_strlen($query) < 2) {
                 $this->ok(['items' => []]);
                 return;
@@ -94,7 +106,8 @@ class GisController extends BaseController
                 require_once APP_ROOT . '/app/Models/GisSearch.php';
             }
 
-            $items = (new GisSearch())->households($query, 10);
+            $items = (new GisSearch())->households($query, 10, $this->users()->can($user, 'citizen', 'read'));
+            $items = array_map(fn(array $item) => $this->visibleMarker($item, $user), $items);
             $this->ok(['items' => $items]);
         } catch (Throwable $e) {
             $this->logException('GET /api/gis/search', $e);
@@ -154,8 +167,12 @@ class GisController extends BaseController
         $payload = $this->jsonPayload(false);
         try {
             $this->requirePermission('gis', 'update');
+            $user = $this->requirePermission('household', 'read');
             $item = $this->locationModel()->saveLocation($id, $payload, $this->currentUserId());
-            $this->writeLog('UPDATE', 'household_location', (string) $id, $item);
+            $item = $this->visibleMarker($item, $user);
+            $this->writeLog('UPDATE', 'household_location', (string) $id, array_intersect_key($item, array_flip([
+                'id', 'area_code', 'latitude', 'longitude', 'location_accuracy', 'location_source',
+            ])));
             $this->ok($item);
         } catch (Throwable $e) {
             $this->logException('PUT /api/gis/households/' . $id . '/location', $e, $payload);
@@ -167,6 +184,7 @@ class GisController extends BaseController
     {
         try {
             $this->requirePermission('gis', 'update');
+            $this->requirePermission('household', 'read');
             $item = $this->locationModel()->clearLocation($id, $this->currentUserId());
             $this->writeLog('DELETE', 'household_location', (string) $id, $item ?? []);
             $this->ok($item ?? ['id' => $id, 'removed' => true]);
@@ -212,6 +230,23 @@ class GisController extends BaseController
             'north' => (float) $north,
             'east' => (float) $east,
         ];
+    }
+
+    private function visibleMarker(array $item, array $user): array
+    {
+        $fields = [
+            'citizen' => ['total_members', 'at_home_count', 'away_count', 'residency_status', 'children_count', 'elderly_count', 'working_age_count', 'permanent_count', 'temporary_count', 'labor_count'],
+            'party_members' => ['party_members'],
+            'poverty' => ['poor_household', 'near_poor_household', 'household_type'],
+            'policy_subjects' => ['meritorious_policy', 'disabled_policy', 'household_type'],
+            'household_business' => ['business_name', 'business_type_code', 'business_type_label', 'business_sector', 'business_owner_name', 'business_phone', 'business_marker'],
+        ];
+        foreach ($fields as $module => $restricted) {
+            if (!$this->users()->can($user, $module, 'read')) {
+                $item = array_diff_key($item, array_flip($restricted));
+            }
+        }
+        return $item;
     }
 
     private function householdFiltersFromQuery(): array

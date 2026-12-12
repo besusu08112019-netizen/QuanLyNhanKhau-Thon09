@@ -216,7 +216,12 @@ final class User extends BaseModel
         }
 
         try {
-            $this->execute('UPDATE users SET ' . implode(', ', $sets) . ' WHERE id=:id AND ' . $this->tenantWhere('users'), $this->withTenant($params));
+            $sql = 'UPDATE users SET ' . implode(', ', $sets) . ' WHERE id=:id AND ' . $this->tenantWhere('users');
+            if (isset($params['password_hash'])) {
+                $this->writePasswordAndRevokeSessions($sql, $params);
+            } else {
+                $this->execute($sql, $this->withTenant($params));
+            }
         } catch (PDOException $e) {
             $this->throwUserDataException($e);
         }
@@ -258,7 +263,28 @@ final class User extends BaseModel
         }
 
         $this->assertPasswordPolicy($password);
-        $this->execute('UPDATE users SET password_hash=:hash, updated_by=:actor WHERE id=:id AND ' . $this->tenantWhere('users'), $this->withTenant(['id' => $id, 'hash' => password_hash($password, PASSWORD_DEFAULT), 'actor' => $actorId]));
+        $this->writePasswordAndRevokeSessions(
+            'UPDATE users SET password_hash=:hash, updated_by=:actor WHERE id=:id AND ' . $this->tenantWhere('users'),
+            ['id' => $id, 'hash' => password_hash($password, PASSWORD_DEFAULT), 'actor' => $actorId]
+        );
+    }
+
+    private function writePasswordAndRevokeSessions(string $sql, array $params): void
+    {
+        $this->db->beginTransaction();
+        try {
+            $this->execute($sql, $this->withTenant($params));
+            $this->execute(
+                'UPDATE user_sessions SET revoked_at=NOW() WHERE user_id=:id AND revoked_at IS NULL AND ' . $this->tenantWhere('user_sessions'),
+                $this->withTenant(['id' => $params['id']])
+            );
+            $this->db->commit();
+        } catch (\Throwable $e) {
+            if ($this->db->inTransaction()) {
+                $this->db->rollBack();
+            }
+            throw $e;
+        }
     }
 
     public function findById(int $id): ?array
@@ -294,10 +320,28 @@ final class User extends BaseModel
         if ((string) $user['role'] === 'SUPER_ADMIN') {
             throw new RuntimeException('Invalid account or password');
         }
-        if (password_needs_rehash((string) $user['password_hash'], PASSWORD_DEFAULT)) {
-            $this->execute('UPDATE users SET password_hash=:hash WHERE id=:id AND ' . $this->tenantWhere('users'), $this->withTenant(['id' => $user['id'], 'hash' => password_hash($password, PASSWORD_DEFAULT)]));
+        $this->db->beginTransaction();
+        try {
+            $current = $this->fetchOne(
+                'SELECT password_hash, status, role FROM users WHERE id=:id AND ' . $this->tenantWhere('users') . ' FOR UPDATE',
+                $this->withTenant(['id' => $user['id']])
+            );
+            if (!$current || $current['status'] !== 'ACTIVE' || $current['role'] === 'SUPER_ADMIN'
+                || !hash_equals($current['password_hash'], $user['password_hash'])) {
+                throw new RuntimeException('Invalid account or password');
+            }
+            if (password_needs_rehash($user['password_hash'], PASSWORD_DEFAULT)) {
+                $this->execute('UPDATE users SET password_hash=:hash WHERE id=:id AND ' . $this->tenantWhere('users'), $this->withTenant(['id' => $user['id'], 'hash' => password_hash($password, PASSWORD_DEFAULT)]));
+            }
+            $result = $this->createLoginSession($user);
+            $this->db->commit();
+            return $result;
+        } catch (\Throwable $e) {
+            if ($this->db->inTransaction()) {
+                $this->db->rollBack();
+            }
+            throw $e;
         }
-        return $this->createLoginSession($user);
     }
 
     private function createCentralSuperAdminSession(array $centralUser): array
@@ -474,8 +518,8 @@ final class User extends BaseModel
     private function assertPasswordPolicy(string $password): void
     {
         $length = strlen($password);
-        if ($length < 8 || $length > 1024) {
-            throw new RuntimeException('Mật khẩu tối thiểu 8 ký tự');
+        if ($length < 8 || $length > 72 || str_contains($password, "\0")) {
+            throw new RuntimeException('Mật khẩu phải dài từ 8 đến 72 byte và không chứa ký tự NUL.');
         }
     }
 

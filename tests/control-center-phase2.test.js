@@ -7,6 +7,7 @@ function runIndex(host, uri, extraEnv = {}) {
     `$_SERVER['HTTP_HOST']=${JSON.stringify(host)};`,
     `$_SERVER['REQUEST_URI']=${JSON.stringify(uri)};`,
     "$_SERVER['REQUEST_METHOD']='GET';",
+    "if (getenv('TEST_HTTP_STATUS')) register_shutdown_function(static function () { echo PHP_EOL . http_response_code(); });",
     "include 'index.php';",
   ].join(' ');
   return runIndexPhp(code, extraEnv);
@@ -23,32 +24,12 @@ assert.strictEqual(status.ok, true);
 assert.strictEqual(status.data.portal, 'CONTROL_CENTER');
 assert.strictEqual(status.data.phase, 'phase2');
 
-const dashboard = jsonResponse(runIndex('hongphongnb.com', '/api/control-center/dashboard'));
-assert.strictEqual(dashboard.ok, true);
-assert.strictEqual(typeof dashboard.data.totalUnits, 'number');
-assert.strictEqual(typeof dashboard.data.healthInsuranceRate, 'number');
-
-const units = jsonResponse(runIndex('hongphongnb.com', '/api/control-center/units'));
-assert.strictEqual(units.ok, true);
-assert.ok(Array.isArray(units.data.items));
-
-const accounts = jsonResponse(runIndex('hongphongnb.com', '/api/control-center/accounts'));
-assert.strictEqual(accounts.ok, true);
-assert.deepStrictEqual(accounts.data.roles.map((role) => role.code), [
-  'SYSTEM_ADMIN',
-  'COMMUNE_ADMIN',
-  'VILLAGE_ADMIN',
-  'STAFF',
-  'VIEWER',
-]);
-
-const monitoring = jsonResponse(runIndex('hongphongnb.com', '/api/control-center/monitoring'));
-assert.strictEqual(monitoring.ok, true);
-assert.ok(monitoring.data.version);
-assert.ok(monitoring.data.runtime.phpVersion);
-assert.ok(monitoring.data.database);
-assert.ok(monitoring.data.storage);
-assert.ok(monitoring.data.healthCheck);
+for (const area of ['dashboard', 'units', 'accounts', 'monitoring', 'audit']) {
+  const [body, statusCode] = runIndex('hongphongnb.com', '/api/control-center/' + area, { TEST_HTTP_STATUS: '1' }).trim().split(/\r?\n/);
+  const response = jsonResponse(body);
+  assert.strictEqual(response.ok, false, area + ' must require a session');
+  assert.strictEqual(statusCode, '401', area);
+}
 
 const controlCenterHtml = runIndex('hongphongnb.com', '/');
 assert.match(controlCenterHtml, /Community Control Center/);

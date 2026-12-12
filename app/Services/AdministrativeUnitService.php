@@ -25,6 +25,7 @@ final class AdministrativeUnitService
 
     public function list(array $filters = []): array
     {
+        $this->authorization->authorize('control_center.units.read');
         try {
             return $this->repository->paginate($filters);
         } catch (Throwable $e) {

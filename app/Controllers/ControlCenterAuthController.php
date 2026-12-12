@@ -3,6 +3,7 @@
 namespace App\Controllers;
 
 use App\Core\BaseController;
+use App\Core\LoginRateLimiter;
 use App\Core\Response;
 use App\Services\ControlCenterAuthService;
 use App\Services\ControlCenterAuditService;
@@ -22,11 +23,28 @@ final class ControlCenterAuthController extends BaseController
 
     public function login(): void
     {
+        $login = (string) $this->input('username', $this->input('email', ''));
+        $key = hash('sha256', (string) ($_SERVER['REMOTE_ADDR'] ?? ''));
+        try {
+            $allowed = LoginRateLimiter::record('control-center-login-rate-limit', $key, false);
+        } catch (\Throwable) {
+            Response::error('Login service unavailable', 503);
+            return;
+        }
+        if (!$allowed) {
+            Response::error('Too many sign-in attempts', 429);
+            return;
+        }
         try {
             $result = $this->service->login(
-                (string) $this->input('username', $this->input('email', '')),
+                $login,
                 (string) $this->input('password', '')
             );
+            try {
+                LoginRateLimiter::record('control-center-login-rate-limit', $key, true);
+            } catch (\Throwable) {
+                error_log('[CONTROL_CENTER_AUTH] Unable to clear successful login bucket');
+            }
             $this->audit->write($this->actor($result['user']), 'auth.login', (int) ($result['user']['unitId'] ?? 0), 'Đăng nhập Community Control Center');
             $this->ok($result);
         } catch (RuntimeException $e) {

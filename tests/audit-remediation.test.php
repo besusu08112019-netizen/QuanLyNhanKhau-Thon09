@@ -69,6 +69,25 @@ try {
     check(!$reserve->invoke($auth, 'fixture', false), 'Excess attempt accepted');
     check($reserve->invoke($auth, 'fixture', true) && $reserve->invoke($auth, 'fixture', false), 'Success did not reset the counter');
 
+    $installer = fixture(\App\Services\TenantInstallerService::class);
+    $storedInput = new ReflectionMethod($installer, 'storedInput');
+    $input = ['code' => 'fixture', 'database_password' => 'DatabaseFixture!2026', 'admin_password' => 'AdminFixture!2026'];
+    $resumable = $storedInput->invoke($installer, $input);
+    check(!isset($resumable['admin_password']) && !isset($resumable['database_password']), 'Installer persisted plaintext credentials');
+    check(password_verify($input['admin_password'], $resumable['admin_password_hash']), 'Installer did not retain a valid admin hash');
+    $resume = new ReflectionMethod($installer, 'input');
+    $restored = $resume->invoke($installer, ['input_json' => json_encode($resumable, JSON_THROW_ON_ERROR)]);
+    check($restored['database_password'] === $input['database_password'], 'Installer could not resume with its encrypted database password');
+    check($storedInput->invoke($installer, $input, false) === ['code' => 'fixture'], 'Dry run retained a credential');
+    check(\App\Core\StoredSecret::decrypt(\App\Core\StoredSecret::encrypt('', 'fixture'), 'fixture') === '', 'Empty database credentials could not round-trip');
+    $wrongScopeRejected = false;
+    try {
+        \App\Core\StoredSecret::decrypt($resumable['database_password_encrypted'], 'tenant-install-db:other');
+    } catch (RuntimeException) {
+        $wrongScopeRejected = true;
+    }
+    check($wrongScopeRejected, 'Encrypted installer secret was readable in a different scope');
+
     $db = new BackupFixtureDatabase('sqlite::memory:', options: [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);
     $db->sqliteCreateFunction('DATABASE', static fn() => 'fixture');
     $db->exec("ATTACH DATABASE ':memory:' AS INFORMATION_SCHEMA;
@@ -82,6 +101,29 @@ try {
         INSERT INTO shared_settings VALUES (1,'shared');
         INSERT INTO note VALUES (1,1,'before');");
     (new ReflectionProperty(\App\Core\TenantContext::class, 'current'))->setValue(null, ['id'=>1]);
+    $db->sqliteCreateFunction('NOW', static fn() => '2026-01-01 00:00:00');
+    $db->exec("INSERT INTO INFORMATION_SCHEMA.COLUMNS VALUES ('fixture','user_sessions','village_id');
+        CREATE TABLE users (id INTEGER, village_id INTEGER, password_hash TEXT);
+        CREATE TABLE user_sessions (id INTEGER, user_id INTEGER, village_id INTEGER, revoked_at TEXT);
+        INSERT INTO users VALUES (7,1,'old'), (7,2,'neighbor');
+        INSERT INTO user_sessions VALUES (1,7,1,NULL), (2,7,2,NULL), (3,8,1,NULL);");
+    $users = fixture(\App\Models\User::class);
+    (new ReflectionProperty(\App\Core\BaseModel::class, 'db'))->setValue($users, $db);
+    $change = new ReflectionMethod($users, 'writePasswordAndRevokeSessions');
+    $passwordUpdate = 'UPDATE users SET password_hash=:hash WHERE id=:id AND village_id=:village_id';
+    $change->invoke($users, $passwordUpdate, ['id' => 7, 'hash' => 'new']);
+    check($db->query('SELECT password_hash FROM users ORDER BY village_id')->fetchAll(PDO::FETCH_COLUMN) === ['new', 'neighbor'], 'Password update touched another tenant');
+    check($db->query('SELECT id FROM user_sessions WHERE revoked_at IS NOT NULL')->fetchAll(PDO::FETCH_COLUMN) === [1], 'Password reset did not revoke exactly the target tenant session');
+    $db->exec("UPDATE user_sessions SET revoked_at=NULL WHERE id=1;
+        CREATE TRIGGER fixture_revoke_error BEFORE UPDATE ON user_sessions BEGIN SELECT RAISE(ABORT, 'fixture revoke error'); END;");
+    $revocationFailed = false;
+    try {
+        $change->invoke($users, $passwordUpdate, ['id' => 7, 'hash' => 'next']);
+    } catch (PDOException) {
+        $revocationFailed = true;
+    }
+    check($revocationFailed && $db->query('SELECT password_hash FROM users WHERE village_id=1')->fetchColumn() === 'new', 'Password was changed even though session revocation failed');
+
     $backup = fixture(\App\Models\Backup::class);
     (new ReflectionProperty(\App\Core\BaseModel::class, 'db'))->setValue($backup, $db);
     $message = "example; with a newline\nand 'quoted text'";

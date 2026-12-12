@@ -41,6 +41,7 @@ final class RuralCleanWaterController extends BaseController
     public function householdSearch(): void
     {
         $this->requirePermission('rural_clean_water', 'read');
+        $this->requirePermission('household', 'read');
         $this->ok(['items' => $this->water->searchHouseholds((string) $this->query('q', $this->query('search', '')))]);
     }
 

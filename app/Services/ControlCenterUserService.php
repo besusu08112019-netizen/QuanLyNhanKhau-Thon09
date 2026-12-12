@@ -183,7 +183,7 @@ final class ControlCenterUserService
 
     private function assertPassword(string $password): void
     {
-        if (strlen($password) < 8 || strlen($password) > 1024) {
+        if (strlen($password) < 8 || strlen($password) > 72 || str_contains($password, "\0")) {
             throw new InvalidArgumentException('Mật khẩu tối thiểu 8 ký tự');
         }
     }

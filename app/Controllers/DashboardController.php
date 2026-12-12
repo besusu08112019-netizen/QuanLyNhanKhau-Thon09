@@ -24,14 +24,17 @@ final class DashboardController extends BaseController
 
     public function executive(): void
     {
-        $this->requirePermission('dashboard', 'read');
-        $this->ok((new ExecutiveDashboardService())->summary($this->query()));
+        $user = $this->requirePermission('dashboard', 'read');
+        $canReadRecords = $this->users()->can($user, 'household', 'read') && $this->users()->can($user, 'citizen', 'read');
+        $this->ok((new ExecutiveDashboardService())->summary($this->query(), $canReadRecords));
     }
 
     public function search(): void
     {
-        $this->requirePermission('dashboard', 'read');
-        $this->ok($this->dashboard->quickSearch($this->query()));
+        $user = $this->requirePermission('dashboard', 'read');
+        $households = $this->users()->can($user, 'household', 'read');
+        $citizens = $this->users()->can($user, 'citizen', 'read');
+        $this->ok($this->dashboard->quickSearch($this->query(), $households, $households && $citizens));
     }
     public function populationChart(): void
     {

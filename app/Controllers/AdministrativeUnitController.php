@@ -28,12 +28,15 @@ final class AdministrativeUnitController extends BaseController
 
     public function index(): void
     {
-        $this->ok($this->service->list($this->query()));
+        $this->respond(fn(): array => $this->service->list($this->query()));
     }
 
     public function show(string $id): void
     {
-        $this->respond(fn(): array => $this->service->find((int) $id));
+        $this->respond(function () use ($id): array {
+            ControlCenterAuthorizationFactory::make($this->request)->authorize('control_center.units.read');
+            return $this->service->find((int) $id);
+        });
     }
 
     public function store(): void

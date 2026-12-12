@@ -35,6 +35,7 @@ final class LivestockController extends BaseController
     public function householdSearch(): void
     {
         $this->requirePermission('livestock', 'read');
+        $this->requirePermission('household', 'read');
         $this->ok(['items' => $this->livestock->searchHouseholds((string) $this->query('q', $this->query('search', '')))]);
     }
 

@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Core\Database;
 use App\Repositories\PlatformSettingsRepository;
+use App\Core\StoredSecret;
 use PDO;
 use RuntimeException;
 use Throwable;
@@ -63,6 +64,7 @@ final class TenantInstallerService
             return $this->run((int) $existing['id'], $actor);
         }
 
+        $storedInput = $this->storedInput($data);
         $registryId = $this->upsertRegistryVillage($data, 'CREATING');
         $stmt = $this->db()->prepare(
             'INSERT INTO tenant_install_jobs (village_id, code, status, current_step, input_json, created_by)
@@ -71,7 +73,7 @@ final class TenantInstallerService
         $stmt->execute([
             'village_id' => $registryId,
             'code' => $data['code'],
-            'input_json' => json_encode($this->storedInput($data), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+            'input_json' => json_encode($storedInput, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
             'created_by' => $actor['id'] ?? null,
         ]);
         $jobId = (int) $this->db()->lastInsertId();
@@ -92,7 +94,7 @@ final class TenantInstallerService
         );
         $stmt->execute([
             'code' => $data['code'],
-            'input_json' => json_encode($this->storedInput($data), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+            'input_json' => json_encode($this->storedInput($data, false), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
             'created_by' => $actor['id'] ?? null,
         ]);
         $jobId = (int) $this->db()->lastInsertId();
@@ -142,7 +144,7 @@ final class TenantInstallerService
         if ($data !== null) {
             $this->addPreflightItem($items, 'tenant_code_available', 'Mã đơn vị chưa tồn tại', fn () => $this->preflightTenantCodeAvailable($data));
             $this->addPreflightItem($items, 'registry_valid', 'Registry hợp lệ', fn () => $this->preflightRegistry());
-            $this->addPreflightItem($items, 'source_writable', 'Mã nguồn có quyền ghi', fn () => $this->preflightWritable(BASE_PATH, 'Thư mục mã nguồn không có quyền ghi'));
+            $this->addPreflightItem($items, 'source_writable', 'Thư mục cấu hình có quyền ghi', fn () => $this->preflightWritable(dirname($this->envFilePath($data['domain'])), 'Thư mục cấu hình không có quyền ghi'));
             $this->addPreflightItem($items, 'storage_writable', 'Lưu trữ có quyền ghi', fn () => $this->preflightWritableTarget((string) $data['storage_path']));
             $this->addPreflightItem($items, 'upload_writable', 'Tải lên có quyền ghi', fn () => $this->preflightWritableTarget((string) $data['upload_path']));
             $this->addPreflightItem($items, 'backup_writable', 'Sao lưu có quyền ghi', fn () => $this->preflightWritableTarget((string) $data['backup_path']));
@@ -194,7 +196,7 @@ final class TenantInstallerService
         if (!$job) {
             throw new RuntimeException('Không tìm thấy tiến trình cài đặt đơn vị');
         }
-        if (!in_array((string) $job['status'], ['FAILED', 'WAITING_MANUAL', 'CREATING'], true)) {
+        if ((int) $job['village_id'] <= 0 || !in_array((string) $job['status'], ['FAILED', 'WAITING_MANUAL', 'CREATING'], true)) {
             throw new RuntimeException('Trạng thái tiến trình không thể thử lại');
         }
         $this->db()->prepare('UPDATE tenant_install_jobs SET status="CREATING", error_code=NULL, error_message=NULL, manual_action_json=NULL WHERE id=:id')->execute(['id' => $jobId]);
@@ -210,6 +212,7 @@ final class TenantInstallerService
         }
         $input = $this->input($job);
         $villageId = (int) ($job['village_id'] ?? 0);
+        $envPath = $this->envFilePath((string) ($input['domain'] ?? ''));
 
         $rollbackDetails = [];
         if ($this->stepWasStarted($jobId, 'import_schema')) {
@@ -222,8 +225,10 @@ final class TenantInstallerService
             $rollbackDetails[] = 'registry_deleted';
         }
 
-        $envPath = $this->envFilePath((string) ($input['domain'] ?? ''));
-        if (is_file($envPath)) {
+        $configStep = $this->db()->prepare('SELECT details_json FROM tenant_install_job_steps WHERE job_id=:id AND step_key="write_config" AND status="DONE"');
+        $configStep->execute(['id' => $jobId]);
+        $configDetails = json_decode((string) $configStep->fetchColumn(), true);
+        if (($configDetails['configCreated'] ?? false) && is_file($envPath) && !is_link($envPath)) {
             @unlink($envPath);
             $rollbackDetails[] = 'config_deleted';
         }
@@ -260,6 +265,7 @@ final class TenantInstallerService
         }
         $input = $this->input($job);
 
+        $issued = [];
         foreach (self::STEPS as $index => $step) {
             if ($this->stepStatus($jobId, $step) === 'DONE') {
                 continue;
@@ -267,12 +273,19 @@ final class TenantInstallerService
 
             $this->startStep($jobId, $step, $index, count(self::STEPS), $actor);
             try {
-                $details = $this->executeStep($step, $jobId, $input, $actor);
+                $details = $this->executeStep($step, $jobId, $input);
+                if (isset($details['generatedAdminPassword'])) {
+                    $issued = [
+                        'generatedAdminEmail' => $details['adminEmail'],
+                        'generatedAdminPassword' => $details['generatedAdminPassword'],
+                    ];
+                    unset($details['generatedAdminPassword']);
+                }
                 $this->finishStep($jobId, $step, 'DONE', $details['message'] ?? 'OK', $details, $actor);
             } catch (TenantInstallerManualActionException $e) {
                 $this->finishStep($jobId, $step, 'WAITING_MANUAL', $e->getMessage(), $e->details(), $actor);
                 $this->waitingManual($jobId, $step, $e);
-                return $this->status($jobId);
+                return $this->statusWithIssuedPassword($jobId, $issued);
             } catch (Throwable $e) {
                 $message = (string) $this->verifier->redactForDiagnostics($e->getMessage());
                 $details = $e instanceof TenantProvisioningVerificationException || $e instanceof CpanelMysqlProvisioningException ? $e->details() : ['type' => get_class($e)];
@@ -280,16 +293,25 @@ final class TenantInstallerService
                 $this->finishStep($jobId, $step, 'FAILED', $message, $details, $actor);
                 $this->failJob($jobId, $step, $code, $message);
                 $this->audit->write($actor, 'tenant_install.failed', $this->jobVillageId($jobId), 'Khởi tạo đơn vị lỗi', ['job_id' => $jobId, 'step' => $step, 'error' => $message], 'ERROR');
-                return $this->status($jobId);
+                return $this->statusWithIssuedPassword($jobId, $issued);
             }
         }
 
         $this->db()->prepare('UPDATE tenant_install_jobs SET status="READY", current_step="READY", progress_percent=100, finished_at=NOW() WHERE id=:id')->execute(['id' => $jobId]);
         $this->audit->write($actor, 'tenant_install.ready', $this->jobVillageId($jobId), 'Khởi tạo đơn vị hoàn tất', ['job_id' => $jobId]);
-        return $this->status($jobId);
+        return $this->statusWithIssuedPassword($jobId, $issued);
     }
 
-    private function executeStep(string $step, int $jobId, array $input, array $actor): array
+    private function statusWithIssuedPassword(int $jobId, array $issued): array
+    {
+        $status = $this->status($jobId);
+        if ($issued !== []) {
+            $status['result'] = $issued + ($status['result'] ?? []);
+        }
+        return $status;
+    }
+
+    private function executeStep(string $step, int $jobId, array $input): array
     {
         return match ($step) {
             'validate_input' => ['message' => 'Dữ liệu hợp lệ'],
@@ -304,7 +326,7 @@ final class TenantInstallerService
             'import_schema' => $this->executeSqlFile($this->tenantPdo($input), BASE_PATH . '/database/schema.sql', 'schema.sql'),
             'import_seed' => $this->executeSqlFile($this->tenantPdo($input), BASE_PATH . '/database/seed.sql', 'seed.sql'),
             'create_tenant_record' => $this->createTenantRecord($jobId, $input),
-            'create_admin' => $this->createAdmin($jobId, $input, $actor),
+            'create_admin' => $this->createAdmin($input),
             'write_config' => $this->writeConfig($input),
             'create_storage' => $this->createStorage($input),
             'health_check' => $this->healthCheck($input),
@@ -358,10 +380,6 @@ final class TenantInstallerService
             'database_charset' => $charset,
             'cpanel_auto_provision' => $this->truthy($input['cpanel_auto_provision'] ?? $input['cpanelAutoProvision'] ?? false),
             'cpanel_account_prefix' => trim((string) ($input['cpanel_account_prefix'] ?? $input['cpanelAccountPrefix'] ?? getenv('CPANEL_ACCOUNT_PREFIX') ?: getenv('CPANEL_USER') ?: '')),
-            'cpanel_host' => trim((string) ($input['cpanel_host'] ?? $input['cpanelHost'] ?? getenv('CPANEL_HOST') ?: '')),
-            'cpanel_port' => (int) ($input['cpanel_port'] ?? $input['cpanelPort'] ?? getenv('CPANEL_PORT') ?: 2083),
-            'cpanel_username' => trim((string) ($input['cpanel_username'] ?? $input['cpanelUsername'] ?? getenv('CPANEL_USERNAME') ?: getenv('CPANEL_USER') ?: '')),
-            'cpanel_token' => (string) (getenv('CPANEL_API_TOKEN') ?: ''),
             'admin_email' => strtolower(trim((string) ($input['admin_email'] ?? ('admin@' . $domain)))),
             'admin_username' => $this->adminUsername((string) ($input['admin_username'] ?? $input['admin_email'] ?? ('admin@' . $domain))),
             'admin_name' => trim((string) ($input['admin_name'] ?? 'Quản trị ' . $name)),
@@ -457,7 +475,7 @@ final class TenantInstallerService
         return ['message' => 'Đã ghi bản ghi đơn vị và registry', 'tenantVillageId' => $tenantVillageId, 'registryVillageId' => $registryId];
     }
 
-    private function createAdmin(int $jobId, array $input, array $actor): array
+    private function createAdmin(array $input): array
     {
         $pdo = $this->tenantPdo($input);
         $email = (string) $input['admin_email'];
@@ -473,21 +491,17 @@ final class TenantInstallerService
             return ['message' => 'Đơn vị đã có tài khoản quản trị, bỏ qua'];
         }
 
-        $password = (string) $input['admin_password'];
-        $generated = false;
-        if ($password === '') {
-            $password = bin2hex(random_bytes(6)) . 'Aa1!';
-            $generated = true;
-        }
-        if (strlen($password) < 8) {
-            throw new RuntimeException('Mật khẩu quản trị đơn vị tối thiểu 8 ký tự');
+        $hash = (string) ($input['admin_password_hash'] ?? '');
+        $generated = $hash === '' ? bin2hex(random_bytes(16)) . 'Aa1!' : null;
+        if ($generated !== null) {
+            $hash = password_hash($generated, PASSWORD_DEFAULT);
         }
         $columns = ['village_id', 'email', 'display_name', 'password_hash', 'role', 'status', 'created_by'];
         $params = [
             'village_id' => $villageId,
             'email' => $email,
             'display_name' => $input['admin_name'] ?: $email,
-            'password_hash' => password_hash($password, PASSWORD_DEFAULT),
+            'password_hash' => $hash,
             'role' => 'ADMIN',
             'status' => 'ACTIVE',
             'created_by' => null,
@@ -499,16 +513,13 @@ final class TenantInstallerService
         }
         $stmt = $pdo->prepare('INSERT INTO users (' . implode(',', $columns) . ') VALUES (:' . implode(',:', $columns) . ')');
         $stmt->execute($params);
-        if ($generated) {
-            $this->mergeJobResult($jobId, ['generatedAdminEmail' => $email, 'generatedAdminPassword' => $password]);
-        }
-        return ['message' => 'Đã tạo tài khoản quản trị đơn vị', 'adminEmail' => $email, 'generatedPassword' => $generated];
+        return ['message' => 'Đã tạo tài khoản quản trị đơn vị', 'adminEmail' => $email, 'generatedAdminPassword' => $generated];
     }
 
     private function writeConfig(array $input): array
     {
         $path = $this->envFilePath((string) $input['domain']);
-        if (is_file($path)) {
+        if (is_file($path) || is_file(BASE_PATH . '/' . basename($path))) {
             return ['message' => 'File cấu hình đã tồn tại', 'file' => basename($path)];
         }
         $lines = [
@@ -542,10 +553,23 @@ final class TenantInstallerService
             'CONTROL_CENTER_DB_PASSWORD=' . $this->envQuote((string) (getenv('DB_PASSWORD') ?: '')),
             'CONTROL_CENTER_DB_CHARSET=utf8mb4',
         ];
-        if (!@file_put_contents($path, implode(PHP_EOL, $lines) . PHP_EOL, LOCK_EX)) {
+        $config = implode(PHP_EOL, $lines) . PHP_EOL;
+        $previousMask = umask(0077);
+        try {
+            $handle = @fopen($path, 'xb');
+        } finally {
+            umask($previousMask);
+        }
+        if ($handle === false) {
+            throw new RuntimeException('Không tạo được file cấu hình đơn vị: ' . basename($path));
+        }
+        $written = fwrite($handle, $config);
+        fclose($handle);
+        if ($written !== strlen($config)) {
+            @unlink($path);
             throw new RuntimeException('Không ghi được file cấu hình đơn vị: ' . basename($path));
         }
-        return ['message' => 'Đã sinh cấu hình đơn vị', 'file' => basename($path)];
+        return ['message' => 'Đã sinh cấu hình đơn vị', 'file' => basename($path), 'configCreated' => true];
     }
 
     private function createStorage(array $input): array
@@ -913,12 +937,37 @@ final class TenantInstallerService
         $stmt = $this->db()->prepare('SELECT * FROM tenant_install_jobs WHERE id=:id LIMIT 1');
         $stmt->execute(['id' => $id]);
         $row = $stmt->fetch();
-        return $row ?: null;
+        if (!$row) {
+            return null;
+        }
+
+        $input = json_decode((string) $row['input_json'], true, 512, JSON_THROW_ON_ERROR);
+        if (array_intersect_key($input, array_flip(['admin_password', 'database_password', 'cpanel_token']))) {
+            $resumable = (int) $row['village_id'] > 0 && array_key_exists('database_password', $input);
+            if ($resumable && !in_array($row['status'], ['CREATING', 'FAILED', 'WAITING_MANUAL'], true)) {
+                unset($input['admin_password']);
+            }
+            $protected = json_encode($this->storedInput($input, $resumable), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            $update = $this->db()->prepare('UPDATE tenant_install_jobs SET input_json=:protected WHERE id=:id AND BINARY input_json=:previous');
+            $update->execute(['protected' => $protected, 'id' => $id, 'previous' => $row['input_json']]);
+            $row['input_json'] = $protected;
+        }
+
+        $result = json_decode((string) ($row['result_json'] ?? ''), true);
+        if (is_array($result) && array_key_exists('generatedAdminPassword', $result)) {
+            unset($result['generatedAdminPassword']);
+            $protected = json_encode($result, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            $update = $this->db()->prepare('UPDATE tenant_install_jobs SET result_json=:protected WHERE id=:id AND BINARY result_json=:previous');
+            $update->execute(['protected' => $protected, 'id' => $id, 'previous' => $row['result_json']]);
+            $row['result_json'] = $protected;
+        }
+
+        return $row;
     }
 
     private function findActiveJobByCode(string $code): ?array
     {
-        $stmt = $this->db()->prepare('SELECT * FROM tenant_install_jobs WHERE code=:code AND status IN ("CREATING","WAITING_MANUAL","FAILED") ORDER BY id DESC LIMIT 1');
+        $stmt = $this->db()->prepare('SELECT * FROM tenant_install_jobs WHERE code=:code AND village_id IS NOT NULL AND status IN ("CREATING","WAITING_MANUAL","FAILED") ORDER BY id DESC LIMIT 1');
         $stmt->execute(['code' => $code]);
         $row = $stmt->fetch();
         return $row ?: null;
@@ -926,11 +975,33 @@ final class TenantInstallerService
 
     private function input(array $job): array
     {
-        return json_decode((string) $job['input_json'], true) ?: [];
+        $input = json_decode((string) $job['input_json'], true, 512, JSON_THROW_ON_ERROR);
+        if (isset($input['database_password_encrypted'])) {
+            $input['database_password'] = StoredSecret::decrypt($input['database_password_encrypted'], 'tenant-install-db:' . $input['code']);
+        }
+        return $this->withAdminPasswordHash($input);
     }
 
-    private function storedInput(array $input): array
+    private function storedInput(array $input, bool $resumable = true): array
     {
+        if ($resumable) {
+            $input = $this->withAdminPasswordHash($input);
+            $input['database_password_encrypted'] = StoredSecret::encrypt($input['database_password'], 'tenant-install-db:' . $input['code']);
+        }
+        unset($input['database_password'], $input['admin_password'], $input['cpanel_token'], $input['cpanel_host'], $input['cpanel_port'], $input['cpanel_username']);
+        return $input;
+    }
+
+    private function withAdminPasswordHash(array $input): array
+    {
+        $password = (string) ($input['admin_password'] ?? '');
+        if ($password !== '') {
+            if (strlen($password) < 8 || strlen($password) > 72 || str_contains($password, "\0")) {
+                throw new RuntimeException('Mật khẩu quản trị phải dài từ 8 đến 72 byte và không chứa ký tự NUL.');
+            }
+            $input['admin_password_hash'] = password_hash($password, PASSWORD_DEFAULT);
+        }
+        unset($input['admin_password']);
         return $input;
     }
 
@@ -1003,16 +1074,6 @@ final class TenantInstallerService
         return $id > 0 ? $id : null;
     }
 
-    private function mergeJobResult(int $jobId, array $result): void
-    {
-        $job = $this->job($jobId);
-        $current = $job ? (json_decode((string) ($job['result_json'] ?? ''), true) ?: []) : [];
-        $this->db()->prepare('UPDATE tenant_install_jobs SET result_json=:result WHERE id=:id')->execute([
-            'id' => $jobId,
-            'result' => json_encode($current + $result, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
-        ]);
-    }
-
     private function normalizeJob(array $job): array
     {
         $stmt = $this->db()->prepare('SELECT * FROM tenant_install_job_steps WHERE job_id=:job_id ORDER BY id ASC');
@@ -1040,6 +1101,8 @@ final class TenantInstallerService
                 'createdAt' => $row['created_at'] ?? null,
             ];
         }, $auditStmt->fetchAll() ?: []);
+        $result = json_decode((string) ($job['result_json'] ?? ''), true) ?: [];
+        unset($result['generatedAdminPassword']);
         return [
             'id' => (int) $job['id'],
             'villageId' => $job['village_id'] !== null ? (int) $job['village_id'] : null,
@@ -1050,7 +1113,7 @@ final class TenantInstallerService
             'manualAction' => json_decode((string) ($job['manual_action_json'] ?? ''), true) ?: null,
             'errorCode' => (string) ($job['error_code'] ?? ''),
             'errorMessage' => (string) ($job['error_message'] ?? ''),
-            'result' => json_decode((string) ($job['result_json'] ?? ''), true) ?: null,
+            'result' => $result ?: null,
             'steps' => $steps,
             'auditLogs' => $logs,
             'createdAt' => $job['created_at'] ?? null,
@@ -1062,11 +1125,28 @@ final class TenantInstallerService
     private function envFilePath(string $domain): string
     {
         $host = preg_replace('/[^a-z0-9.-]/', '', strtolower(trim($domain))) ?: 'tenant';
-        return BASE_PATH . '/.env.' . $host;
+        $directory = dirname(BASE_PATH);
+        $documentRoot = realpath((string) (($_SERVER['DOCUMENT_ROOT'] ?? '') ?: BASE_PATH));
+        $configRoot = realpath($directory);
+        if ($documentRoot !== false && $configRoot !== false) {
+            $root = rtrim(str_replace('\\', '/', $documentRoot), '/') . '/';
+            $target = rtrim(str_replace('\\', '/', $configRoot), '/') . '/';
+            if (PHP_OS_FAMILY === 'Windows') {
+                $root = strtolower($root);
+                $target = strtolower($target);
+            }
+            if (str_starts_with($target, $root)) {
+                throw new RuntimeException('Thư mục cấu hình đơn vị phải nằm ngoài thư mục phục vụ web.');
+            }
+        }
+        return $directory . '/.env.' . $host;
     }
 
     private function envQuote(string $value): string
     {
+        if (strpbrk($value, "\r\n") !== false || str_contains($value, "\0")) {
+            throw new RuntimeException('Giá trị cấu hình chứa ký tự không hợp lệ.');
+        }
         if ($value === '' || preg_match('/\s|#|"|=/', $value)) {
             return '"' . str_replace(['\\', '"'], ['\\\\', '\\"'], $value) . '"';
         }

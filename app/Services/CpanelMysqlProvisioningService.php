@@ -205,7 +205,7 @@ final class CpanelMysqlProvisioningService
     private function api(string $module, string $function, array $params, array $context): array
     {
         try {
-            $result = $this->client ? ($this->client)($module, $function, $params, $context) : $this->httpApi($module, $function, $params, $context);
+            $result = $this->client ? ($this->client)($module, $function, $params, $context) : $this->httpApi($module, $function, $params);
         } catch (CpanelMysqlProvisioningException $e) {
             throw $e;
         } catch (Throwable $e) {
@@ -218,13 +218,13 @@ final class CpanelMysqlProvisioningService
         return is_array($result) ? $result : [];
     }
 
-    private function httpApi(string $module, string $function, array $params, array $context): array
+    private function httpApi(string $module, string $function, array $params): array
     {
-        $host = (string) ($context['cpanel_host'] ?? getenv('CPANEL_HOST') ?: '');
-        $port = (int) ($context['cpanel_port'] ?? getenv('CPANEL_PORT') ?: 2083);
-        $user = (string) ($context['cpanel_username'] ?? getenv('CPANEL_API_USER') ?: getenv('CPANEL_USERNAME') ?: getenv('CPANEL_USER') ?: '');
-        $token = (string) ($context['cpanel_token'] ?? getenv('CPANEL_API_TOKEN') ?: '');
-        if ($host === '' || $user === '') {
+        $host = trim((string) getenv('CPANEL_HOST'));
+        $port = (int) (getenv('CPANEL_PORT') ?: 2083);
+        $user = (string) (getenv('CPANEL_API_USER') ?: getenv('CPANEL_USERNAME') ?: getenv('CPANEL_USER') ?: '');
+        $token = (string) getenv('CPANEL_API_TOKEN');
+        if (!filter_var($host, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME) || $port < 1 || $port > 65535 || $user === '') {
             $this->fail('CPANEL_CONFIG_MISSING', 'cPanel API host or username is missing', ['host' => $host, 'username' => $user]);
         }
         if ($token === '') {
@@ -286,6 +286,8 @@ final class CpanelMysqlProvisioningService
             'http' => [
                 'method' => 'GET',
                 'timeout' => 30,
+                'follow_location' => 0,
+                'max_redirects' => 0,
                 'ignore_errors' => true,
                 'header' => "Authorization: cpanel " . $user . ':' . $token . "\r\nAccept: application/json\r\n",
             ],

@@ -3,6 +3,7 @@
 namespace App\Repositories;
 
 use App\Core\Database;
+use App\Core\StoredSecret;
 use PDO;
 use RuntimeException;
 use Throwable;
@@ -16,7 +17,7 @@ final class PlatformSettingsRepository
     {
         $this->ensureSchema();
         $stmt = $this->db()->query('SELECT setting_key, setting_value, setting_type, setting_group, is_secret, updated_by, updated_at FROM platform_settings ORDER BY setting_group, setting_key');
-        return $stmt->fetchAll() ?: [];
+        return array_map($this->protectStoredSecret(...), $stmt->fetchAll() ?: []);
     }
 
     public function find(string $key): ?array
@@ -25,7 +26,7 @@ final class PlatformSettingsRepository
         $stmt = $this->db()->prepare('SELECT setting_key, setting_value, setting_type, setting_group, is_secret, updated_by, updated_at FROM platform_settings WHERE setting_key = :key LIMIT 1');
         $stmt->execute(['key' => $key]);
         $row = $stmt->fetch();
-        return $row ?: null;
+        return $row ? $this->protectStoredSecret($row) : null;
     }
 
     public function value(string $key, mixed $default = null): mixed
@@ -39,6 +40,8 @@ final class PlatformSettingsRepository
     public function upsert(string $key, mixed $value, string $type, string $group, bool $secret, ?int $actorId): void
     {
         $this->ensureSchema();
+        $serialized = $this->serializeValue($value, $type);
+        $encrypt = $secret && $serialized !== '';
         $stmt = $this->db()->prepare(
             'INSERT INTO platform_settings (setting_key, setting_value, setting_type, setting_group, is_secret, updated_by, created_at, updated_at)
              VALUES (:setting_key, :setting_value, :setting_type, :setting_group, :is_secret, :updated_by, NOW(), NOW())
@@ -46,12 +49,39 @@ final class PlatformSettingsRepository
         );
         $stmt->execute([
             'setting_key' => $key,
-            'setting_value' => $this->serializeValue($value, $type),
-            'setting_type' => $type,
+            'setting_value' => $encrypt ? StoredSecret::encrypt($serialized, 'platform-setting:' . $key) : $serialized,
+            'setting_type' => $encrypt ? 'encrypted:' . $type : $type,
             'setting_group' => $group,
             'is_secret' => $secret ? 1 : 0,
             'updated_by' => $actorId,
         ]);
+    }
+
+    private function protectStoredSecret(array $row): array
+    {
+        $value = (string) $row['setting_value'];
+        if (!(bool) $row['is_secret'] || $value === '') {
+            return $row;
+        }
+        $purpose = 'platform-setting:' . $row['setting_key'];
+        if (str_starts_with($row['setting_type'], 'encrypted:')) {
+            $row['setting_value'] = StoredSecret::decrypt($value, $purpose);
+            $row['setting_type'] = substr($row['setting_type'], strlen('encrypted:'));
+            return $row;
+        }
+
+        $stmt = $this->db()->prepare(
+            'UPDATE platform_settings SET setting_value = :encrypted, setting_type = :encrypted_type, updated_at = updated_at
+             WHERE setting_key = :key AND is_secret = 1 AND setting_type = :previous_type AND BINARY setting_value = :previous'
+        );
+        $stmt->execute([
+            'encrypted' => StoredSecret::encrypt($value, $purpose),
+            'encrypted_type' => 'encrypted:' . $row['setting_type'],
+            'key' => $row['setting_key'],
+            'previous_type' => $row['setting_type'],
+            'previous' => $value,
+        ]);
+        return $row;
     }
 
     public function health(): array

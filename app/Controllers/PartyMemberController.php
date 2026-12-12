@@ -31,6 +31,7 @@ final class PartyMemberController extends BaseController
     public function citizenSearch(): void
     {
         $this->requirePermission('party_members', 'read');
+        $this->requirePermission('citizen', 'read');
         $this->ok(['items' => $this->members->searchCitizens((string) $this->query('q', $this->query('search', '')))]);
     }
 

@@ -13,7 +13,7 @@ final class AssociationController extends BaseController
     public function __construct($request) { parent::__construct($request); $this->members = new AssociationMembership(); }
     public function index(): void { $this->requirePermission('associations', 'read'); $this->ok($this->members->paginate($this->filters())); }
     public function catalogs(): void { $this->requirePermission('associations', 'read'); $this->ok($this->members->catalogs()); }
-    public function citizenSearch(): void { $this->requirePermission('associations', 'read'); $org = (int) $this->query('organization_id', 0); $this->ok(['items' => $this->members->searchCitizens((string) $this->query('q', ''), $org ?: null)]); }
+    public function citizenSearch(): void { $this->requirePermission('associations', 'read'); $this->requirePermission('citizen', 'read'); $org = (int) $this->query('organization_id', 0); $this->ok(['items' => $this->members->searchCitizens((string) $this->query('q', ''), $org ?: null)]); }
     public function citizenMemberships(string $citizenId): void
     {
         $this->requirePermission('associations', 'read');

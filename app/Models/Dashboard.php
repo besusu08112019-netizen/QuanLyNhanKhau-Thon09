@@ -357,7 +357,7 @@ final class Dashboard extends BaseModel
         return $this->fetchAll("SELECT $labelSql AS label, COUNT(*) AS value FROM citizens c INNER JOIN households h ON h.id = c.household_id $where GROUP BY label ORDER BY value DESC, label LIMIT 10", $params);
     }
 
-    public function quickSearch(array $filters = []): array
+    public function quickSearch(array $filters, bool $canReadHouseholds, bool $canReadCitizens): array
     {
         $query = trim((string) ($filters['q'] ?? $filters['search'] ?? ''));
         if ($query === '') return ['items' => [], 'total' => 0];
@@ -365,13 +365,13 @@ final class Dashboard extends BaseModel
         $like = '%' . $query . '%';
         $items = [];
 
-        $households = $this->fetchAll(
+        $households = $canReadHouseholds ? $this->fetchAll(
             'SELECT h.id, h.household_code, h.head_citizen_name, h.address, h.phone
              FROM households h
              WHERE ' . $this->activeHouseholdCondition('h') . ' AND (h.household_code LIKE :q OR h.head_citizen_name LIKE :q OR h.address LIKE :q OR h.phone LIKE :q)
              ORDER BY h.household_code ASC LIMIT ' . $limit,
             ['q' => $like]
-        );
+        ) : [];
         foreach ($households as $row) {
             $items[] = [
                 'type' => 'household',
@@ -383,13 +383,13 @@ final class Dashboard extends BaseModel
             ];
         }
 
-        $citizens = $this->fetchAll(
+        $citizens = $canReadCitizens ? $this->fetchAll(
             'SELECT c.id, c.citizen_code, c.full_name, c.identity_number, c.phone, c.current_address, h.household_code, h.head_citizen_name
              FROM citizens c INNER JOIN households h ON h.id = c.household_id
              WHERE ' . $this->activeCitizenCondition('c') . ' AND ' . $this->activeHouseholdCondition('h') . ' AND (c.full_name LIKE :q OR c.identity_number LIKE :q OR c.citizen_code LIKE :q OR c.phone LIKE :q OR c.current_address LIKE :q OR h.household_code LIKE :q OR h.head_citizen_name LIKE :q OR h.address LIKE :q)
              ORDER BY c.full_name ASC LIMIT ' . $limit,
             ['q' => $like]
-        );
+        ) : [];
         foreach ($citizens as $row) {
             $items[] = [
                 'type' => 'citizen',

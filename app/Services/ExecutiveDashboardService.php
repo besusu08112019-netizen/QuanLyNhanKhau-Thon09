@@ -22,10 +22,10 @@ final class ExecutiveDashboardService
         $this->businessRuleCenter = $businessRuleCenter ?? new BusinessRuleCenter();
     }
 
-    public function summary(array $filters = []): array
+    public function summary(array $filters = [], bool $canReadRecords = false): array
     {
         $insight = $this->citizenInsightEngine->summary($filters);
-        $warnings = $this->riskWarningEngine->warnings($filters + ['limitPerRule' => 8]);
+        $warnings = $canReadRecords ? $this->riskWarningEngine->warnings($filters + ['limitPerRule' => 8]) : [];
 
         return [
             'engine' => [

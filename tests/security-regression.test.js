@@ -7,10 +7,13 @@ const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');
 
 {
   const auth = read('app/Controllers/AuthController.php');
-  assert.match(auth, /LOGIN_MAX_FAILURES/);
+  const centralAuth = read('app/Controllers/ControlCenterAuthController.php');
+  const limiter = read('app/Core/LoginRateLimiter.php');
   assert.match(auth, /updateLoginBucket\(\$login, false\)/);
-  assert.match(auth, /flock\(\$handle, LOCK_EX\)[\s\S]*stream_get_contents\(\$handle\)[\s\S]*fwrite\(\$handle/);
-  assert.match(auth, /LOGIN_MAX_FAILURES\) return false/);
+  assert.match(auth, /LoginRateLimiter::record\('login-rate-limit'/);
+  assert.match(centralAuth, /LoginRateLimiter::record\('control-center-login-rate-limit'/);
+  assert.match(limiter, /flock\(\$handle, LOCK_EX\)[\s\S]*stream_get_contents\(\$handle\)[\s\S]*fwrite\(\$handle/);
+  assert.match(limiter, /LOGIN_MAX_FAILURES\) return false/);
   assert.match(auth, /\$this->fail\([^;]+,\s*429\)/);
   assert.match(auth, /destroyPhpSession/);
   assert.match(auth, /session_destroy/);

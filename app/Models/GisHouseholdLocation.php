@@ -471,8 +471,14 @@ final class GisHouseholdLocation extends BaseModel
         }
         $search = trim((string) ($filters['search'] ?? ''));
         if ($search !== '') {
-            $businessSearch = $this->tableExists('household_business') ? ' OR EXISTS (SELECT 1 FROM household_business hbq WHERE hbq.household_id = h.id AND hbq.status <> "DELETED" AND ' . $this->tenantLiteral('household_business', 'hbq') . ' AND (hbq.business_name LIKE :search OR hbq.economic_type LIKE :search OR hbq.production_sector LIKE :search OR hbq.business_sector LIKE :search OR hbq.owner_name LIKE :search OR hbq.phone LIKE :search))' : '';
-            $where .= ' AND (h.household_code LIKE :search OR h.head_citizen_name LIKE :search OR h.address LIKE :search OR h.phone LIKE :search OR EXISTS (SELECT 1 FROM citizens cs WHERE cs.household_id = h.id AND cs.status <> "DELETED" AND ' . $this->tenantLiteral('citizens', 'cs') . ' AND (cs.full_name LIKE :search OR cs.identity_number LIKE :search))' . $businessSearch . ')';
+            $businessSearch = !empty($filters['search_businesses']) && $this->tableExists('household_business')
+                ? ' OR EXISTS (SELECT 1 FROM household_business hbq WHERE hbq.household_id = h.id AND hbq.status <> "DELETED" AND ' . $this->tenantLiteral('household_business', 'hbq') . ' AND (hbq.business_name LIKE :search OR hbq.economic_type LIKE :search OR hbq.production_sector LIKE :search OR hbq.business_sector LIKE :search OR hbq.owner_name LIKE :search OR hbq.phone LIKE :search))'
+                : '';
+            $citizenSearch = !empty($filters['search_citizens'])
+                ? ' OR EXISTS (SELECT 1 FROM citizens cs WHERE cs.household_id = h.id AND cs.status <> "DELETED" AND ' . $this->tenantLiteral('citizens', 'cs') . ' AND (cs.full_name LIKE :search OR cs.identity_number LIKE :search))'
+                : '';
+            $where .= ' AND (h.household_code LIKE :search OR h.head_citizen_name LIKE :search OR h.address LIKE :search OR h.phone LIKE :search'
+                . $citizenSearch . $businessSearch . ')';
             $params['search'] = '%' . $search . '%';
         }
         $areaCode = trim((string) ($filters['area_code'] ?? ''));

@@ -185,6 +185,7 @@ final class HouseholdPovertyController extends BaseController
     public function householdSearch(): void
     {
         $this->requirePermission('poverty', 'read');
+        $this->requirePermission('household', 'read');
         $this->ok(['items' => $this->poverty->searchHouseholds((string) $this->query('q', $this->query('search', '')))]);
     }
 

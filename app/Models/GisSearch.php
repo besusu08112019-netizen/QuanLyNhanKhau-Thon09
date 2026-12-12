@@ -8,7 +8,7 @@ class GisSearch extends BaseModel
 {
     private ?PopulationStatistics $statistics = null;
 
-    public function households(string $query, int $limit = 10): array
+    public function households(string $query, int $limit, bool $canReadCitizens): array
     {
         $this->assertSearchIndexesReady();
 
@@ -57,14 +57,14 @@ class GisSearch extends BaseModel
                     h.household_code LIKE :household_code
                     OR h.head_citizen_name LIKE :head_name
                     OR h.address LIKE :address
-                    OR EXISTS (
+                    OR (:read_citizens = 1 AND EXISTS (
                         SELECT 1
                         FROM citizens c
                         WHERE c.household_id = h.id
                           AND " . $this->tenantLiteral('citizens', 'c') . "
                           AND (c.status IS NULL OR c.status <> 'DELETED')
                           AND (c.full_name LIKE :citizen_name OR c.identity_number LIKE :identity_number)
-                    )
+                    ))
                   )
                 ORDER BY match_rank ASC, h.household_code ASC, h.head_citizen_name ASC
                 LIMIT " . (int) $limit;
@@ -76,6 +76,7 @@ class GisSearch extends BaseModel
             'household_code' => $like,
             'head_name' => $like,
             'address' => $like,
+            'read_citizens' => (int) $canReadCitizens,
             'citizen_name' => $like,
             'identity_number' => $like,
         ]);

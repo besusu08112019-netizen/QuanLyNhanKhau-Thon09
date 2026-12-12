@@ -46,6 +46,7 @@ final class ImportController extends BaseController
     {
         $user = $this->requirePermission('import', 'import');
         $type = $this->type();
+        $this->requireImportRead($type);
         $rows = $this->readRows($type);
         $result = $this->validateRows($type, $rows);
         $this->audit($user, 'import', 'read', 'Kiểm tra file import', null, ['type' => $type, 'total' => count($rows), 'errors' => count($result['errors']), 'warnings' => count($result['warnings'] ?? [])]);
@@ -56,6 +57,7 @@ final class ImportController extends BaseController
     {
         $user = $this->requirePermission('import', 'import');
         $type = $this->type();
+        $this->requireImportRead($type);
         $mode = (string) ($_POST['mode'] ?? $this->input('mode', 'skip'));
         $rows = $this->readRows($type);
         $result = $this->validateRows($type, $rows);
@@ -79,6 +81,9 @@ final class ImportController extends BaseController
         }
 
         $db = Database::pdo();
+        $module = $type === 'household' ? 'household' : 'citizen';
+        $canCreate = $this->users()->can($user, $module, 'create');
+        $canUpdate = $this->users()->can($user, $module, 'update');
         $db->beginTransaction();
         try {
             foreach ($result['validRows'] as $item) {
@@ -86,11 +91,13 @@ final class ImportController extends BaseController
                     if ($type === 'household') {
                         $existing = $this->households->findByCode((string) $item['data']['householdCode']);
                         if ($existing && $mode === 'update') {
+                            $this->assertImportWrite($canUpdate);
                             $this->households->update((int) $existing['id'], $item['data'], (int) $user['id']);
                         } elseif ($existing) {
                             $skipped++;
                             continue;
                         } else {
+                            $this->assertImportWrite($canCreate);
                             $this->households->create($item['data'], (int) $user['id']);
                         }
                     } else {
@@ -98,9 +105,11 @@ final class ImportController extends BaseController
                         $relationshipNeedsInference = !empty($data['relationshipNeedsInference']);
                         $existing = !empty($data['identityNumber']) ? $this->citizens->findByIdentity((string) $data['identityNumber']) : null;
                         if ($existing) {
+                            $this->assertImportWrite($canUpdate);
                             if ($relationshipNeedsInference) unset($data['relationship']);
                             $saved = $this->citizens->update((int) $existing['id'], $data, (int) $user['id']);
                         } else {
+                            $this->assertImportWrite($canCreate);
                             $saved = $this->citizens->create($data, (int) $user['id']);
                         }
                         $householdId = (int) ($saved['household_id'] ?? 0);
@@ -123,6 +132,7 @@ final class ImportController extends BaseController
                 $success = 0;
             } else {
                 if ($type === 'person' && $relationshipInferenceHouseholds) {
+                    $this->assertImportWrite($canUpdate);
                     $inference = new HouseholdRelationshipInferenceService();
                     foreach ($relationshipInferenceHouseholds as $householdId => $headName) {
                         $relationshipInferenceUpdated += $inference->inferForHousehold((int) $householdId, $headName !== '' ? $headName : null);
@@ -141,6 +151,21 @@ final class ImportController extends BaseController
         if ($type === 'person') $payload['relationshipInferred'] = $relationshipInferenceUpdated;
         $this->audit($user, 'import', 'import', 'Import dữ liệu', null, $payload, count($errors) ? 'WARN' : 'INFO');
         $this->ok($payload);
+    }
+
+    private function requireImportRead(string $type): void
+    {
+        $this->requirePermission('household', 'read');
+        if ($type === 'person') {
+            $this->requirePermission('citizen', 'read');
+        }
+    }
+
+    private function assertImportWrite(bool $allowed): void
+    {
+        if (!$allowed) {
+            throw new \RuntimeException('Không có quyền ghi dữ liệu nguồn của dòng nhập.');
+        }
     }
 
     private function type(): string
