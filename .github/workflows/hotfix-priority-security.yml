@@ -35,6 +35,7 @@ jobs:
           import hashlib
           import io
           import os
+          import socket
           import ssl
           import time
           from pathlib import Path
@@ -47,7 +48,14 @@ jobs:
           def connect():
               global ftp, root
               ftp = ftplib.FTP_TLS(timeout=25, context=ssl.create_default_context())
-              ftp.connect(os.environ['FTP_SERVER'], 21)
+              configured = os.environ['FTP_SERVER']
+              tls_name = 'share-dedi04.nhanhoa.com'
+              ftp.connect(configured, 21)
+              peer = ftp.sock.getpeername()[0]
+              certified_endpoints = {item[4][0] for item in socket.getaddrinfo(tls_name, 21, type=socket.SOCK_STREAM)}
+              if peer not in certified_endpoints:
+                  raise RuntimeError('Configured production endpoint did not match the hosting TLS name')
+              ftp.host = tls_name
               ftp.login(os.environ['FTP_USERNAME'], os.environ['FTP_PASSWORD'])
               ftp.prot_p()
               ftp.voidcmd('TYPE I')
@@ -73,6 +81,8 @@ jobs:
                       if parent:
                           ftp.cwd(parent)
                       return operation(name)
+                  except ssl.SSLCertVerificationError:
+                      raise
                   except (OSError, EOFError, ftplib.error_temp) as error:
                       nonlocal_error = error
                       reload_connection()
