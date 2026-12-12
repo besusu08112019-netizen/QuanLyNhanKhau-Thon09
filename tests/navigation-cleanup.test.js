@@ -73,6 +73,10 @@ const allowedClickListeners = new Map([
     "panel.querySelector('[data-pwa-debug-copy]').addEventListener('click', copyPwaDebugReport);",
     "panel.querySelector('[data-pwa-debug-reset]').addEventListener('click', resetPwaDebugState);"
   ]],
+  ['assets/js/control-center-install.js', [
+    // The install prompt must be triggered directly by the user's click.
+    "buttons.forEach(button => button.addEventListener('click', install));"
+  ]],
   ['assets/js/session.js', [
     "warningModalEl.querySelector('[data-idle-continue]').addEventListener('click', () => recordActivity(true));",
     "warningModalEl.querySelector('[data-idle-logout]').addEventListener('click', () => performLogout('manual'));",
@@ -112,6 +116,8 @@ const allowedClickListeners = new Map([
     "host.addEventListener('click',e=>{if(handleKpiFallback(e.target))"
   ]],
   ['views/control-center.php', [
+    // The mobile sidebar toggle updates the menu's expanded state.
+    "menuToggle.addEventListener('click', () => {",
     // Dialog dismissal and password reveal do not navigate between screens.
     "button.addEventListener('click',()=>modal.remove())",
     "document.getElementById('loginPasswordToggle').addEventListener('click'",

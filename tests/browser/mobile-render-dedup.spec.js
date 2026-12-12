@@ -524,7 +524,18 @@ test('mobile household cards save the head phone without opening the household f
   const card = page.locator('#householdsScreen .app-v2-record-card').filter({ hasText: 'Trần Văn B' });
   const input = card.getByRole('textbox', { name: 'Số điện thoại chủ hộ' });
   await expect(input).toHaveValue('0987654321');
-  await input.fill('0912345678');
+  await input.tap();
+  await input.fill('09123');
+  const viewport = page.viewportSize();
+  await page.setViewportSize({ width: viewport.width, height: viewport.height - 280 });
+  await page.evaluate(async () => {
+    document.dispatchEvent(new CustomEvent('tenant:module-state-change'));
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue('09123');
+  await input.press('End');
+  await input.pressSequentially('45678');
   const request = page.waitForRequest(request => request.url().endsWith('/api/households/2') && request.method() === 'PUT');
   await card.getByRole('button', { name: 'Lưu số điện thoại chủ hộ' }).click();
   expect((await request).postDataJSON()).toEqual({ phone: '0912345678' });

@@ -602,7 +602,9 @@ const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');
   assert.match(repo, /'village_id' => \$this->tenantLocalVillageId\(\$pdo, \$tenant\)/);
   assert.match(repo, /'unit_id' => \$this->tenantLocalVillageId\(\$pdo, \$tenant\)/);
   assert.doesNotMatch(repo, /'village_id' => \$data\['unit_id'\]/);
-  const tenantScope = repo.match(/private function tenantLocalVillageId[\s\S]+?\n    \}/)?.[0] || '';
+  assert.match(repo, /return TenantDatabaseConnection::localVillageId\(\$pdo, \$tenant\)/);
+  const tenantScope = read('app/Core/TenantDatabaseConnection.php')
+    .match(/public static function localVillageId[\s\S]+?\n    \}/)?.[0] || '';
   assert.match(tenantScope, /\['code', 'domain'\]/);
   assert.match(tenantScope, /count\(\$matches\) === 1/);
   assert.doesNotMatch(tenantScope, /INSERT INTO villages|SELECT COUNT\(\*\) FROM villages/);

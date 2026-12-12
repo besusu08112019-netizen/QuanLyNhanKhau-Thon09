@@ -1,4 +1,4 @@
-const PWA_VERSION = 'tenant-pwa-v20261212-defense-overview-41';
+const PWA_VERSION = 'tenant-pwa-v20261212-household-phone-42';
 const APP_BASE_PATH = new URL('./', self.location.href).pathname;
 const TENANT_NAMESPACE = `${self.location.host}${APP_BASE_PATH}`.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'tenant';
 const CACHE_PREFIX = `${TENANT_NAMESPACE}-${PWA_VERSION}`;
@@ -46,7 +46,7 @@ const STATIC_ASSETS = [
   withBase('assets/js/i18n.min.js'),
   withBase('assets/js/print-framework.min.js'),
   withBase('assets/js/app-platform.min.js?v=20261211-poverty-outside-23'),
-  withBase('assets/js/mobile-component-library.min.js?v=20261211-person-presence-32'),
+  withBase('assets/js/mobile-component-library.min.js?v=household-phone-focus-1'),
   withBase('assets/js/gis-household-location.min.js?v=20261211-house-action-row-29'),
   withBase('assets/js/household-photo-capture.min.js?v=20261211-house-actions-28'),
   withBase('assets/js/app.utf8.min.js?v=20261211-web-push-34'),

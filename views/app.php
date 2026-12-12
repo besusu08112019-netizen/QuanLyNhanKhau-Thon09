@@ -950,7 +950,7 @@
     <div id="dataQualityRecordsBody" aria-live="polite"></div>
   </dialog>
   <script charset="utf-8" src="/assets/js/data-quality.min.js?v=20261211-invalid-relationship-14"></script>
-  <script charset="utf-8" src="/assets/js/mobile-component-library.min.js?v=20261211-person-presence-32"></script>
+  <script charset="utf-8" src="/assets/js/mobile-component-library.min.js?v=household-phone-focus-1"></script>
   <script charset="utf-8" src="/assets/js/community-organizations.min.js?v=20261211-regression-1"></script>
   <script charset="utf-8" src="/assets/js/notifications.min.js"></script>
   <script charset="utf-8" src="/assets/js/pwa.min.js"></script>

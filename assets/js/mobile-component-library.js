@@ -664,7 +664,8 @@
       field.appendChild(value);
       return field;
     }
-    var input = el('input', 'form-control form-control-sm w-auto flex-grow-1', {
+    field.setAttribute('data-household-phone-editor', '');
+    var input = el('input', 'form-control w-auto flex-grow-1', {
       type: 'tel', id: 'household-phone-' + target.id, maxlength: '25', placeholder: 'Nhập số điện thoại'
     });
     input.style.minWidth = '0';
@@ -672,6 +673,9 @@
     var save = el('button', 'btn btn-sm btn-outline-primary', { type: 'submit', 'aria-label': 'Lưu số điện thoại chủ hộ' });
     save.textContent = 'Lưu';
     field.addEventListener('click', function (event) { event.stopPropagation(); });
+    field.addEventListener('focusout', function (event) {
+      if (event.relatedTarget && !field.contains(event.relatedTarget)) schedule();
+    });
     field.addEventListener('submit', async function (event) {
       event.preventDefault();
       if (save.disabled) return;
@@ -682,11 +686,13 @@
           method: 'PUT', body: { phone: input.value.trim() }
         });
         if (!updated) return;
+        field.removeAttribute('data-household-phone-editor');
         window.showToast('Đã lưu số điện thoại chủ hộ.', 'success');
         await window.loadHouseholds({ force: true });
       } catch (error) {
         window.showToast(error.message || 'Không lưu được số điện thoại chủ hộ.', 'danger');
       } finally {
+        field.setAttribute('data-household-phone-editor', '');
         input.readOnly = false;
         save.disabled = false;
       }
@@ -2503,6 +2509,8 @@
     if (!meta) return;
     var hostId = 'appV2' + screen.id.charAt(0).toUpperCase() + screen.id.slice(1);
     var host = document.getElementById(hostId);
+    var phoneEditor = document.activeElement?.closest('[data-household-phone-editor]');
+    if (host && phoneEditor && host.contains(phoneEditor)) return;
     if (!host) {
       host = el('section', 'app-v2-page app-v2-module-screen', { id: hostId, 'aria-label': meta.title });
       screen.insertBefore(host, screen.firstChild);
