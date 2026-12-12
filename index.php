@@ -548,6 +548,24 @@ if ($request->method() === 'GET' && $request->path() === '/api/maintenance-notic
 
 $pwaPath = $request->path();
 $pwaMethod = strtoupper($request->method());
+$controlCenterPwa = [
+    '/control-center/manifest.webmanifest' => ['assets/control-center.webmanifest', 'application/manifest+json'],
+    '/control-center/service-worker.js' => ['assets/js/control-center-worker.js', 'application/javascript'],
+];
+if (isset($controlCenterPwa[$pwaPath]) && in_array($pwaMethod, ['GET', 'HEAD'], true)) {
+    [$file, $type] = $controlCenterPwa[$pwaPath];
+    $path = BASE_PATH . '/' . $file;
+    header('Cache-Control: no-store');
+    if (!PortalContext::isControlCenter() || !is_file($path)) {
+        http_response_code(404);
+        exit;
+    }
+    header('Content-Type: ' . $type . '; charset=utf-8');
+    if ($pwaMethod === 'GET') {
+        readfile($path);
+    }
+    exit;
+}
 if (in_array($pwaMethod, ['GET', 'HEAD'], true) && ($pwaPath === '/manifest.json' || $pwaPath === '/manifest.webmanifest')) {
     pwa_send_manifest($pwaMethod !== 'HEAD');
 }
@@ -1449,6 +1467,7 @@ if (!str_starts_with($request->path(), '/api')) {
             '{{LOGIN_FOOTER_SECONDARY}}' => $loginText('footer_secondary'),
             'assets/vendor/bootstrap/bootstrap.min.css' => versioned_asset('assets/vendor/bootstrap/bootstrap.min.css'),
             'assets/vendor/fontawesome-local.css' => versioned_asset('assets/vendor/fontawesome-local.css'),
+            'assets/js/control-center-install.js' => versioned_asset('assets/js/control-center-install.js'),
             'assets/css/app.min.css' => versioned_asset('assets/css/app.min.css'),
         ]);
         echo $html;

@@ -6,6 +6,10 @@
   <meta name="robots" content="noindex,nofollow">
   <title>{{APP_NAME}}</title>
   <link rel="icon" href="{{PLATFORM_FAVICON_URL}}">
+  <link rel="manifest" href="/control-center/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/assets/icons/apple-touch-icon.png">
+  <meta name="theme-color" content="#0f766e">
+  <script src="/assets/js/control-center-install.js" defer></script>
   <link href="/assets/vendor/bootstrap/bootstrap.min.css" rel="stylesheet">
   <link href="/assets/vendor/fontawesome-local.css" rel="stylesheet">
   <link rel="stylesheet" href="/assets/css/app.min.css">
@@ -975,6 +979,8 @@
     @media (max-width: 768px) { .cc-login-screen { display: block; padding: 0; background-position: center; } .cc-login-hero { display: none; } .cc-login-panel { min-height: 100vh; min-height: 100dvh; padding: 22px 12px; align-content: center; background: transparent; } .cc-login-panel::before { width: 280px; height: 280px; right: -160px; top: -130px; } .cc-login-panel::after { width: 240px; height: 240px; left: -150px; bottom: -120px; } .cc-login-panel-inner { width: 100%; gap: 14px; } .cc-login-mobile-brand { display: flex; align-items: center; justify-content: center; gap: 10px; color: #123f76; font-size: 13px; font-weight: 850; letter-spacing: .045em; text-align: left; } .cc-login-mobile-brand img { width: 40px; height: 40px; padding: 6px; border-radius: 12px; background: #fff; box-shadow: 0 8px 22px rgba(18,63,118,.12); } .cc-login-mobile-brand span span { display: block; margin-top: 1px; color: #0f766e; font-size: 9px; letter-spacing: .14em; } .cc-login-card { width: 100%; max-width: none; padding: 18px 10px; border-radius: 0; gap: 18px; } .cc-login-admin-mark { width: 50px; height: 50px; } .cc-login-card h1 { font-size: 20px; } }
     @media (max-width: 380px) { .cc-login-panel { padding: 14px 12px; } .cc-login-card { padding: 14px 5px; } }
     @media (prefers-reduced-motion: reduce) { .cc-login-card .cc-input, .cc-password-toggle, .cc-login-submit { transition: none; } .cc-login-submit:hover:not(:disabled) { transform: none; } }
+    [data-cc-install][hidden], [data-cc-install-help][hidden] { display: none; }
+    .cc-install-help { flex-basis: 100%; font-size: 13px; }
 </style>
   <script>
     window.AppSettings={{APP_SETTINGS_JSON}};
@@ -1000,6 +1006,8 @@
         <div class="cc-field"><label for="loginPassword">Mật khẩu</label><div class="cc-login-input-wrap"><i class="fa-solid fa-lock" aria-hidden="true"></i><input class="cc-input" id="loginPassword" name="password" type="password" autocomplete="current-password" placeholder="Nhập mật khẩu của bạn" required><button class="cc-password-toggle" id="loginPasswordToggle" type="button" aria-label="Hiện mật khẩu" aria-pressed="false"><i class="fa-regular fa-eye" aria-hidden="true"></i></button></div></div>
         <div class="cc-form-error" id="loginError" role="alert" aria-live="polite"></div>
         <button class="cc-btn cc-login-submit" type="submit" id="loginButton"><i class="fa-solid fa-right-to-bracket" aria-hidden="true"></i><span>ĐĂNG NHẬP</span></button>
+        <button class="cc-btn" type="button" data-cc-install hidden>Cài Control Center</button>
+        <p class="cc-install-help" data-cc-install-help role="status" hidden></p>
         <footer class="cc-login-footer"><strong>{{LOGIN_FOOTER_PRIMARY}}</strong><span>{{LOGIN_FOOTER_SECONDARY}}</span></footer>
       </form>
     </div></section>
@@ -1039,6 +1047,8 @@
           <span class="cc-meta" id="currentUserLabel">Chưa đăng nhập</span>
           <span class="cc-badge" id="healthBadge">Đang kiểm tra</span>
           <button class="cc-btn" type="button" id="logoutButton"><i class="fa-solid fa-right-from-bracket"></i>Đăng xuất</button>
+          <button class="cc-btn" type="button" data-cc-install hidden>Cài ứng dụng</button>
+          <span class="cc-install-help" data-cc-install-help role="status" hidden></span>
         </div>
       </header>
 

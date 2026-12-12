@@ -1,0 +1,16 @@
+{
+  "id": "/control-center/",
+  "name": "Community Control Center",
+  "short_name": "Control Center",
+  "start_url": "/control-center/",
+  "scope": "/control-center/",
+  "display": "standalone",
+  "theme_color": "#0f766e",
+  "background_color": "#f4f6f9",
+  "lang": "vi",
+  "icons": [
+    { "src": "/assets/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/assets/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/assets/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
