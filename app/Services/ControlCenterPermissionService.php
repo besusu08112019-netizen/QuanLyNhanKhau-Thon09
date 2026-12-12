@@ -108,11 +108,16 @@ final class ControlCenterPermissionService
     {
         $actor = $this->requireActor('control_center.permissions.update');
         $items = (array) ($input['items'] ?? []);
+        $changes = [];
         foreach ($items as $item) {
             $role = $this->validateRole((string) ($item['role'] ?? ''));
             $permission = $this->validatePermission((string) ($item['permission'] ?? ''));
             $allowed = (bool) ($item['allowed'] ?? false);
             $this->assertMutable($role, $permission, $allowed);
+            $this->assertDelegatedChange($actor, $role, $permission, $allowed);
+            $changes[] = [$role, $permission, $allowed];
+        }
+        foreach ($changes as [$role, $permission, $allowed]) {
             $this->repository->set($role, $permission, $allowed, (int) $actor['id']);
             $this->audit?->write($actor, 'permission.updated', null, 'Cập nhật phân quyền', [
                 'role' => $role,
@@ -128,7 +133,9 @@ final class ControlCenterPermissionService
         $actor = $this->requireActor('control_center.permissions.update');
         $role = $this->validateRole((string) ($input['role'] ?? ''));
         $permission = $this->validatePermission((string) ($input['permission'] ?? ''));
-        $this->assertMutable($role, $permission, $this->defaultAllowed($role, $permission));
+        $allowed = $this->defaultAllowed($role, $permission);
+        $this->assertMutable($role, $permission, $allowed);
+        $this->assertDelegatedChange($actor, $role, $permission, $allowed);
         $this->repository->reset($role, $permission);
         $this->audit?->write($actor, 'permission.reset', null, 'Khôi phục phân quyền mặc định', [
             'role' => $role,
@@ -218,6 +225,21 @@ final class ControlCenterPermissionService
     {
         if ($role === 'SYSTEM_ADMIN' && in_array($permission, self::CORE_SYSTEM_ADMIN_PERMISSIONS, true) && !$allowed) {
             throw new InvalidArgumentException('Không được tắt quyền quản trị cốt lõi');
+        }
+    }
+
+    private function assertDelegatedChange(array $actor, string $role, string $permission, bool $allowed): void
+    {
+        $source = (string) ($actor['platformRole'] ?? '');
+        if ($source === 'SYSTEM_ADMIN') {
+            return;
+        }
+        $roles = array_keys(self::ROLES);
+        $sourceRank = array_search($source, $roles, true);
+        $targetRank = array_search($role, $roles, true);
+        if ($sourceRank === false || $targetRank === false || $targetRank <= $sourceRank
+            || ($allowed && !$this->isAllowed($source, $permission))) {
+            throw new \App\Core\Authorization\ControlCenterAuthorizationException('Không có quyền thay đổi phân quyền này.', 403);
         }
     }
 

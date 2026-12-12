@@ -4,12 +4,20 @@ namespace App\Controllers;
 
 use App\Core\BaseController;
 use App\Core\LoginRateLimiter;
+use App\Core\RuntimePaths;
 use App\Models\User;
 
 final class AuthController extends BaseController
 {
     public function setup(): void
     {
+        $expected = (string) getenv('TENANT_SETUP_TOKEN');
+        $configuredHost = strtolower(trim((string) getenv('TENANT_SETUP_HOST')));
+        $provided = (string) $this->request->header('x-setup-token', '');
+        if ($configuredHost !== RuntimePaths::host() || strlen($expected) < 32 || $provided === '' || !hash_equals($expected, $provided)) {
+            $this->fail('Thiết lập ban đầu chưa được cấp quyền.', 403);
+            return;
+        }
         $email = trim((string) $this->input('email', $this->input('username', '')));
         $name = trim((string) $this->input('displayName', $email));
         $password = (string) $this->input('password', '');

@@ -71,6 +71,9 @@ final class TenantConfig
         }
 
         $merged = self::normalizeDisplaySettings($merged);
+        foreach (['hamletHistory', 'introduction'] as $key) {
+            $merged[$key] = self::sanitizeRichText((string) ($merged[$key] ?? ''));
+        }
         $merged['copyright'] = self::globalCopyright();
         $merged['unitName'] = self::unitName($merged);
         $merged['appName'] = $merged['systemName'];
@@ -87,6 +90,46 @@ final class TenantConfig
     {
         $value = trim((string) (self::publicSettings()[$key] ?? ''));
         return $value !== '' ? $value : $default;
+    }
+
+    public static function sanitizeRichText(string $html): string
+    {
+        if ($html === '') {
+            return '';
+        }
+        if (!class_exists(\DOMDocument::class)) {
+            $text = html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            return htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        }
+        $document = new \DOMDocument();
+        $document->loadHTML('<!doctype html><meta charset="utf-8"><body>' . $html, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING);
+        $body = $document->getElementsByTagName('body')->item(0);
+        return $body ? self::renderRichNode($body) : '';
+    }
+
+    private static function renderRichNode(\DOMNode $node): string
+    {
+        if ($node instanceof \DOMText) {
+            return htmlspecialchars($node->nodeValue, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        }
+        if (!$node instanceof \DOMElement) {
+            return '';
+        }
+        $tag = strtolower($node->tagName);
+        if (in_array($tag, ['script', 'style', 'iframe', 'template', 'svg', 'math', 'object', 'noscript'], true)) {
+            return '';
+        }
+        if ($tag === 'br') {
+            return '<br>';
+        }
+        $content = '';
+        foreach ($node->childNodes as $child) {
+            $content .= self::renderRichNode($child);
+        }
+        if (in_array($tag, ['p', 'div', 'b', 'strong', 'i', 'em', 'u', 's', 'ul', 'ol', 'li', 'blockquote', 'h2', 'h3', 'h4'], true)) {
+            return '<' . $tag . '>' . $content . '</' . $tag . '>';
+        }
+        return $content;
     }
 
     public static function unitName(?array $settings = null): string

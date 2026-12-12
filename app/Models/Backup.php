@@ -61,7 +61,7 @@ final class Backup extends BaseModel
             $this->db->beginTransaction();
             $count = 0;
             foreach ($tables as $table => $inserts) {
-                if (in_array(strtolower($table), self::AUTH_TABLES, true)) continue;
+                if (in_array(strtolower($table), self::AUTH_TABLES, true) || strtolower($table) === 'audit_logs') continue;
                 if ($this->tenantColumnExists($table)) {
                     $this->execute("DELETE FROM `$table` WHERE village_id = :village_id", $this->withTenant());
                 } else {

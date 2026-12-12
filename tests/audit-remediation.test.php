@@ -64,6 +64,23 @@ class InstallerRollbackFixtureDatabase extends PDO
 }
 
 try {
+    $richText = \App\Core\TenantConfig::sanitizeRichText('<p class="format">Giới thiệu <strong>Thôn 09</strong></p><ul><li data-note="fixture">Lịch sử</li></ul>');
+    $expected = class_exists(DOMDocument::class)
+        ? '<p>Giới thiệu <strong>Thôn 09</strong></p><ul><li>Lịch sử</li></ul>'
+        : 'Giới thiệu Thôn 09Lịch sử';
+    check($richText === $expected, 'Appearance output did not retain only approved formatting');
+    $permissions = fixture(\App\Services\ControlCenterPermissionService::class);
+    $delegation = new ReflectionMethod($permissions, 'assertDelegatedChange');
+    $actor = ['platformRole' => 'VILLAGE_ADMIN'];
+    $rejected = false;
+    try {
+        $delegation->invoke($permissions, $actor, 'VILLAGE_ADMIN', 'tenant.delete', true);
+    } catch (\App\Core\Authorization\ControlCenterAuthorizationException $e) {
+        $rejected = $e->status() === 403;
+    }
+    check($rejected, 'A delegated editor could change their own role');
+    $delegation->invoke($permissions, $actor, 'STAFF', 'tenant.delete', false);
+
     $controller = fixture(\App\Controllers\ReportController::class);
     $permissions = new ReflectionMethod($controller, 'sourceModulesForReportType');
     check($permissions->invoke($controller, 'party_member') === ['party_members'], 'Party report aliases must share permissions');
@@ -168,8 +185,11 @@ try {
     }
     check($revocationFailed && $db->query('SELECT password_hash FROM users WHERE village_id=1')->fetchColumn() === 'new', 'Password was changed even though session revocation failed');
     $db->exec("DROP TRIGGER fixture_revoke_error;
+        CREATE TABLE audit_logs (id INTEGER PRIMARY KEY, village_id INTEGER, message TEXT);
+        INSERT INTO audit_logs VALUES (1,1,'new activity');
         INSERT INTO INFORMATION_SCHEMA.COLUMNS VALUES ('fixture','users','village_id');
-        INSERT INTO INFORMATION_SCHEMA.TABLES VALUES ('fixture','users','InnoDB','BASE TABLE'),('fixture','user_sessions','InnoDB','BASE TABLE');");
+        INSERT INTO INFORMATION_SCHEMA.COLUMNS VALUES ('fixture','audit_logs','village_id');
+        INSERT INTO INFORMATION_SCHEMA.TABLES VALUES ('fixture','users','InnoDB','BASE TABLE'),('fixture','user_sessions','InnoDB','BASE TABLE'),('fixture','audit_logs','InnoDB','BASE TABLE');");
 
     $backup = fixture(\App\Models\Backup::class);
     (new ReflectionProperty(\App\Core\BaseModel::class, 'db'))->setValue($backup, $db);
@@ -178,10 +198,13 @@ try {
     $body .= "\nDROP TABLE IF EXISTS `users`;\nCREATE TABLE `users` (id integer);\n"
         . "INSERT INTO `users` (`id`,`village_id`,`password_hash`) VALUES ('7','1','superseded');\n"
         . "DROP TABLE IF EXISTS `user_sessions`;\nCREATE TABLE `user_sessions` (id integer);\n"
-        . "INSERT INTO `user_sessions` (`id`,`user_id`,`village_id`,`revoked_at`) VALUES ('9','7','1',NULL);\n";
+        . "INSERT INTO `user_sessions` (`id`,`user_id`,`village_id`,`revoked_at`) VALUES ('9','7','1',NULL);\n"
+        . "DROP TABLE IF EXISTS `audit_logs`;\nCREATE TABLE `audit_logs` (id integer);\n"
+        . "INSERT INTO `audit_logs` (`id`,`village_id`,`message`) VALUES ('1','1','old activity');\n";
     $backup->restoreSql(signBackup($body), 7);
     check($db->query('SELECT password_hash FROM users WHERE village_id=1')->fetchColumn() === 'new', 'Backup restored a superseded password');
     check((int) $db->query('SELECT COUNT(*) FROM user_sessions WHERE id=9')->fetchColumn() === 0, 'Backup restored a superseded session');
+    check($db->query('SELECT message FROM audit_logs WHERE id=1')->fetchColumn() === 'new activity', 'Backup overwrote newer audit activity');
     $db->exec('DELETE FROM backups');
     $message = "example; with a newline\nand 'quoted text'";
     $result = $backup->restoreSql(backupContents($db->quote($message)), 7);

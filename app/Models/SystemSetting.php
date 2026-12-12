@@ -35,6 +35,9 @@ final class SystemSetting extends BaseModel
             $value = $key === 'backgroundImages'
                 ? $this->singleBackgroundImageValue($data[$key])
                 : trim((string) $data[$key]);
+            if (in_array($key, ['hamletHistory', 'introduction'], true)) {
+                $value = TenantConfig::sanitizeRichText($value);
+            }
             if ($this->columnExists('settings', 'village_id')) {
                 $this->execute('INSERT INTO settings (village_id, setting_key, setting_value, updated_by) VALUES (:village_id,:key,:value,:user) ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value), updated_by=VALUES(updated_by)', ['village_id' => TenantContext::id(), 'key' => $key, 'value' => $value, 'user' => $userId]);
             } else {

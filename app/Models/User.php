@@ -78,10 +78,24 @@ final class User extends BaseModel
 
     public function createFirstAdmin(string $email, string $displayName, string $password): array
     {
-        if ($this->count() > 0) {
-            throw new RuntimeException('Hệ thống đã có tài khoản quản trị');
+        $name = 'tenant-setup:' . substr(hash('sha256', $this->databaseName() . ':' . $this->tenantId()), 0, 48);
+        $lock = $this->fetchOne('SELECT GET_LOCK(:name, 0) AS acquired', ['name' => $name]);
+        if ((int) ($lock['acquired'] ?? 0) !== 1) {
+            throw new RuntimeException('Thiết lập đơn vị đang được xử lý.');
         }
+        try {
+            $existing = $this->fetchOne('SELECT id FROM users WHERE ' . $this->tenantWhere('users') . ' LIMIT 1', $this->withTenant());
+            if ($existing) {
+                throw new RuntimeException('Đơn vị đã được thiết lập.');
+            }
+            return $this->insertFirstAdmin($email, $displayName, $password);
+        } finally {
+            $this->fetchOne('SELECT RELEASE_LOCK(:name) AS released', ['name' => $name]);
+        }
+    }
 
+    private function insertFirstAdmin(string $email, string $displayName, string $password): array
+    {
         $email = $this->normalizeEmail($email);
         $this->validateEmail($email);
         $this->assertPasswordPolicy($password);
@@ -91,7 +105,7 @@ final class User extends BaseModel
             'email' => $email,
             'display_name' => trim($displayName),
             'password_hash' => password_hash($password, PASSWORD_DEFAULT),
-            'role' => 'SUPER_ADMIN',
+            'role' => 'ADMIN',
             'status' => 'ACTIVE',
         ];
 

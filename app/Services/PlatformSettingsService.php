@@ -129,6 +129,12 @@ final class PlatformSettingsService
     {
         $actor = $this->authorization->authorize('control_center.configuration.update');
         $items = (array) ($input['settings'] ?? $input);
+        foreach (array_keys($items) as $key) {
+            if ((self::SETTING_DEFINITIONS[$key]['group'] ?? '') === 'maintenance') {
+                $this->authorization->authorize('control_center.configuration.security');
+                break;
+            }
+        }
         $before = $this->settings(true);
         $changed = [];
         foreach ($items as $key => $value) {
