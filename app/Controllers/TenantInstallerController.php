@@ -24,7 +24,7 @@ final class TenantInstallerController extends BaseController
     public function start(): void
     {
         $this->respond(function (): array {
-            $actor = ControlCenterAuthorizationFactory::make($this->request)->authorize('control_center.units.create');
+            $actor = $this->authorizeInstallation('tenant.create');
             return $this->service->start($this->input(), $actor);
         });
     }
@@ -32,7 +32,7 @@ final class TenantInstallerController extends BaseController
     public function preflight(): void
     {
         $this->respond(function (): array {
-            $actor = ControlCenterAuthorizationFactory::make($this->request)->authorize('control_center.units.create');
+            $actor = $this->authorizeInstallation('tenant.create');
             return $this->service->preflight($this->input(), $actor);
         });
     }
@@ -40,7 +40,7 @@ final class TenantInstallerController extends BaseController
     public function databaseCheck(): void
     {
         $this->respond(function (): array {
-            $actor = ControlCenterAuthorizationFactory::make($this->request)->authorize('control_center.units.create');
+            $actor = $this->authorizeInstallation('tenant.create');
             return $this->service->databaseCheck($this->input(), $actor);
         });
     }
@@ -48,7 +48,7 @@ final class TenantInstallerController extends BaseController
     public function dryRun(): void
     {
         $this->respond(function (): array {
-            $actor = ControlCenterAuthorizationFactory::make($this->request)->authorize('control_center.units.create');
+            $actor = $this->authorizeInstallation('tenant.create');
             return $this->service->dryRun($this->input(), $actor);
         });
     }
@@ -64,7 +64,7 @@ final class TenantInstallerController extends BaseController
     public function retry(string $id): void
     {
         $this->respond(function () use ($id): array {
-            $actor = ControlCenterAuthorizationFactory::make($this->request)->authorize('control_center.units.create');
+            $actor = $this->authorizeInstallation('tenant.create');
             return $this->service->retry((int) $id, $actor);
         });
     }
@@ -72,9 +72,16 @@ final class TenantInstallerController extends BaseController
     public function rollback(string $id): void
     {
         $this->respond(function () use ($id): array {
-            $actor = ControlCenterAuthorizationFactory::make($this->request)->authorize('control_center.units.create');
+            $actor = $this->authorizeInstallation('tenant.delete');
             return $this->service->rollback((int) $id, $actor);
         });
+    }
+
+    private function authorizeInstallation(string $permission): array
+    {
+        $authorization = ControlCenterAuthorizationFactory::make($this->request);
+        $authorization->authorize('control_center.units.create');
+        return $authorization->authorize($permission);
     }
 
     private function respond(callable $callback): void

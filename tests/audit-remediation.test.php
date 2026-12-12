@@ -55,6 +55,14 @@ class BackupFixtureDatabase extends PDO
     }
 }
 
+class InstallerRollbackFixtureDatabase extends PDO
+{
+    public function prepare(string $query, array $options = []): PDOStatement|false
+    {
+        return parent::prepare(str_replace(' FOR UPDATE', '', $query), $options);
+    }
+}
+
 try {
     $controller = fixture(\App\Controllers\ReportController::class);
     $permissions = new ReflectionMethod($controller, 'sourceModulesForReportType');
@@ -87,6 +95,42 @@ try {
         $wrongScopeRejected = true;
     }
     check($wrongScopeRejected, 'Encrypted installer secret was readable in a different scope');
+
+    $registry = new InstallerRollbackFixtureDatabase('sqlite::memory:', options: [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);
+    $registry->sqliteCreateFunction('NOW', static fn() => '2026-01-01 00:00:00');
+    $locked = false;
+    $registry->sqliteCreateFunction('GET_LOCK', static function () use (&$locked) { return $locked ? 0 : 1; });
+    $registry->sqliteCreateFunction('RELEASE_LOCK', static fn() => 1);
+    $registry->exec("CREATE TABLE villages (id INTEGER PRIMARY KEY, code TEXT, status TEXT);
+        INSERT INTO villages VALUES (1,'unfinished','FAILED'),(2,'ready','READY'),(3,'unrelated','ACTIVE');
+        CREATE TABLE tenant_install_jobs (id INTEGER PRIMARY KEY, village_id INTEGER, code TEXT, status TEXT, input_json TEXT, current_step TEXT, progress_percent INTEGER, finished_at TEXT, error_message TEXT);
+        INSERT INTO tenant_install_jobs VALUES (1,1,'unfinished','FAILED','{}','import_schema',65,NULL,NULL),
+            (2,2,'ready','READY','{}','READY',100,NULL,NULL),(3,3,'other','FAILED','{}','pending',10,NULL,NULL);
+        CREATE TABLE tenant_install_job_steps (id INTEGER PRIMARY KEY, job_id INTEGER, step_key TEXT, status TEXT, attempts INTEGER);
+        INSERT INTO tenant_install_job_steps VALUES (1,1,'import_schema','FAILED',1);
+        CREATE TABLE tenant_install_audit_logs (id INTEGER PRIMARY KEY, job_id INTEGER, actor_user_id INTEGER, actor_email TEXT, step_key TEXT, event TEXT, level TEXT, message TEXT, details_json TEXT, created_at TEXT);
+        CREATE TABLE audit_logs (village_id INTEGER, actor_user_id INTEGER, actor_email TEXT, module TEXT, action TEXT, entity_id TEXT, level TEXT, message TEXT, metadata TEXT);
+        CREATE TABLE resident_data (name TEXT); INSERT INTO resident_data VALUES ('kept');");
+    $installer = new \App\Services\TenantInstallerService(new \App\Services\ControlCenterAuditService());
+    (new ReflectionProperty($installer, 'db'))->setValue($installer, $registry);
+    $globalDb = new ReflectionProperty(\App\Core\Database::class, 'pdo');
+    $globalDb->setValue(null, $registry);
+    $locked = true;
+    foreach ([1, 2, 3] as $id) {
+        $rejected = false;
+        try {
+            $installer->rollback($id, ['id' => 1]);
+        } catch (RuntimeException) {
+            $rejected = true;
+        }
+        check($rejected, 'Rollback accepted a locked, active, or unrelated tenant');
+        $locked = false;
+    }
+    $cancelled = $installer->rollback(1, ['id' => 1]);
+    check($cancelled['status'] === 'ROLLED_BACK', 'Failed installation was not cancelled');
+    check($registry->query('SELECT status FROM villages ORDER BY id')->fetchAll(PDO::FETCH_COLUMN) === ['DISABLED', 'READY', 'ACTIVE'], 'Rollback disabled an incorrect tenant');
+    check($registry->query('SELECT name FROM resident_data')->fetchColumn() === 'kept', 'Rollback erased data');
+    $globalDb->setValue(null, null);
 
     $db = new BackupFixtureDatabase('sqlite::memory:', options: [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);
     $db->sqliteCreateFunction('DATABASE', static fn() => 'fixture');

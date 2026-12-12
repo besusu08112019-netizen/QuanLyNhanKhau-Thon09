@@ -22,37 +22,53 @@ final class ControlCenterAuthService
             throw new RuntimeException('Tài khoản hoặc mật khẩu không đúng');
         }
 
-        if (password_needs_rehash((string) $user['password_hash'], PASSWORD_DEFAULT)) {
-            $stmt = $this->db()->prepare('UPDATE users SET password_hash = :hash WHERE id = :id');
-            $stmt->execute(['id' => $user['id'], 'hash' => password_hash($password, PASSWORD_DEFAULT)]);
+        $db = $this->db();
+        $db->beginTransaction();
+        try {
+            $current = $this->fetchOne('SELECT password_hash, status FROM users WHERE id = :id FOR UPDATE', ['id' => $user['id']]);
+            if (!$current || $current['status'] !== 'ACTIVE' || !hash_equals($current['password_hash'], $user['password_hash'])) {
+                throw new RuntimeException('Invalid account or password');
+            }
+
+            if (password_needs_rehash((string) $user['password_hash'], PASSWORD_DEFAULT)) {
+                $stmt = $db->prepare('UPDATE users SET password_hash = :hash WHERE id = :id');
+                $stmt->execute(['id' => $user['id'], 'hash' => password_hash($password, PASSWORD_DEFAULT)]);
+            }
+
+            $stmt = $db->prepare('UPDATE users SET last_login_at = NOW() WHERE id = :id');
+            $stmt->execute(['id' => $user['id']]);
+
+            $token = bin2hex(random_bytes(32));
+            $config = require BASE_PATH . '/config/app.php';
+            $ttl = min((int) $config['session_ttl_seconds'], max(2, (int) $config['idle_timeout_seconds']));
+            $session = $db->prepare(
+                'INSERT INTO user_sessions (village_id, user_id, token_hash, ip_address, user_agent, expires_at)
+                 VALUES (:village_id, :user_id, :token_hash, :ip, :agent, DATE_ADD(NOW(), INTERVAL :ttl SECOND))'
+            );
+            $session->execute([
+                'village_id' => (int) $user['village_id'],
+                'user_id' => (int) $user['id'],
+                'token_hash' => hash('sha256', $token),
+                'ip' => $_SERVER['REMOTE_ADDR'] ?? null,
+                'agent' => substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 255),
+                'ttl' => $ttl,
+            ]);
+
+            $fresh = $this->findById((int) $user['id']) ?? $user;
+            $result = [
+                'token' => $token,
+                'csrfToken' => $this->csrfToken($token),
+                'expiresIn' => $ttl,
+                'user' => $this->publicUser($fresh),
+            ];
+            $db->commit();
+            return $result;
+        } catch (\Throwable $e) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            throw $e;
         }
-
-        $stmt = $this->db()->prepare('UPDATE users SET last_login_at = NOW() WHERE id = :id');
-        $stmt->execute(['id' => $user['id']]);
-
-        $token = bin2hex(random_bytes(32));
-        $config = require BASE_PATH . '/config/app.php';
-        $ttl = min((int) $config['session_ttl_seconds'], max(2, (int) $config['idle_timeout_seconds']));
-        $session = $this->db()->prepare(
-            'INSERT INTO user_sessions (village_id, user_id, token_hash, ip_address, user_agent, expires_at)
-             VALUES (:village_id, :user_id, :token_hash, :ip, :agent, DATE_ADD(NOW(), INTERVAL :ttl SECOND))'
-        );
-        $session->execute([
-            'village_id' => (int) $user['village_id'],
-            'user_id' => (int) $user['id'],
-            'token_hash' => hash('sha256', $token),
-            'ip' => $_SERVER['REMOTE_ADDR'] ?? null,
-            'agent' => substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 255),
-            'ttl' => $ttl,
-        ]);
-
-        $fresh = $this->findById((int) $user['id']) ?? $user;
-        return [
-            'token' => $token,
-            'csrfToken' => $this->csrfToken($token),
-            'expiresIn' => $ttl,
-            'user' => $this->publicUser($fresh),
-        ];
     }
 
     public function me(string $token): array

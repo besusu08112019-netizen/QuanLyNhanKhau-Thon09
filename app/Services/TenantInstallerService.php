@@ -192,6 +192,11 @@ final class TenantInstallerService
 
     public function retry(int $jobId, array $actor): array
     {
+        return $this->withJobLock($jobId, fn () => $this->retryInstallation($jobId, $actor));
+    }
+
+    private function retryInstallation(int $jobId, array $actor): array
+    {
         $job = $this->job($jobId);
         if (!$job) {
             throw new RuntimeException('Không tìm thấy tiến trình cài đặt đơn vị');
@@ -199,50 +204,47 @@ final class TenantInstallerService
         if ((int) $job['village_id'] <= 0 || !in_array((string) $job['status'], ['FAILED', 'WAITING_MANUAL', 'CREATING'], true)) {
             throw new RuntimeException('Trạng thái tiến trình không thể thử lại');
         }
-        $this->db()->prepare('UPDATE tenant_install_jobs SET status="CREATING", error_code=NULL, error_message=NULL, manual_action_json=NULL WHERE id=:id')->execute(['id' => $jobId]);
+        $this->db()->prepare('UPDATE tenant_install_jobs SET status="CREATING", error_code=NULL, error_message=NULL, manual_action_json=NULL WHERE id=:id AND status IN ("CREATING","FAILED","WAITING_MANUAL")')->execute(['id' => $jobId]);
         $this->audit->write($actor, 'tenant_install.retry', (int) ($job['village_id'] ?? 0) ?: null, 'Thử lại khởi tạo đơn vị', ['job_id' => $jobId, 'code' => $job['code'] ?? null]);
-        return $this->run($jobId, $actor);
+        return $this->runInstallation($jobId, $actor);
     }
 
     public function rollback(int $jobId, array $actor): array
     {
-        $job = $this->job($jobId);
-        if (!$job) {
-            throw new RuntimeException('Không tìm thấy tiến trình cài đặt đơn vị');
-        }
-        $input = $this->input($job);
-        $villageId = (int) ($job['village_id'] ?? 0);
-        $envPath = $this->envFilePath((string) ($input['domain'] ?? ''));
+        return $this->withJobLock($jobId, fn () => $this->cancelInstallation($jobId, $actor));
+    }
 
-        $rollbackDetails = [];
-        if ($this->stepWasStarted($jobId, 'import_schema')) {
-            $this->clearTenantDatabase($input);
-            $rollbackDetails[] = 'tenant_schema_cleared';
-        }
-
-        if ($villageId > 0) {
-            $this->db()->prepare('DELETE FROM villages WHERE id=:id')->execute(['id' => $villageId, 'status' => $this->defaultTenantStatus()]);
-            $rollbackDetails[] = 'registry_deleted';
-        }
-
-        $configStep = $this->db()->prepare('SELECT details_json FROM tenant_install_job_steps WHERE job_id=:id AND step_key="write_config" AND status="DONE"');
-        $configStep->execute(['id' => $jobId]);
-        $configDetails = json_decode((string) $configStep->fetchColumn(), true);
-        if (($configDetails['configCreated'] ?? false) && is_file($envPath) && !is_link($envPath)) {
-            @unlink($envPath);
-            $rollbackDetails[] = 'config_deleted';
-        }
-
-        foreach (['storage_path', 'upload_path', 'backup_path'] as $key) {
-            $path = (string) ($input[$key] ?? '');
-            if ($path !== '' && is_dir($path)) {
-                $this->removeDirectory($path);
-                $rollbackDetails[] = $key . '_deleted';
+    private function cancelInstallation(int $jobId, array $actor): array
+    {
+        $db = $this->db();
+        $db->beginTransaction();
+        try {
+            $stmt = $db->prepare('SELECT village_id, code, status FROM tenant_install_jobs WHERE id=:id FOR UPDATE');
+            $stmt->execute(['id' => $jobId]);
+            $job = $stmt->fetch();
+            $stmt->closeCursor();
+            if (!$job || (int) $job['village_id'] <= 0 || !in_array($job['status'], ['FAILED', 'WAITING_MANUAL'], true)) {
+                throw new RuntimeException('Chỉ có thể hoàn tác tác vụ cài đặt đang thất bại hoặc chờ xử lý.');
             }
+
+            $villageId = (int) $job['village_id'];
+            $stmt = $db->prepare('UPDATE villages SET status="DISABLED" WHERE id=:id AND code=:code AND status IN ("CREATING","FAILED")');
+            $stmt->execute(['id' => $villageId, 'code' => $job['code']]);
+            if ($stmt->rowCount() !== 1) {
+                throw new RuntimeException('Tác vụ không còn quản lý đơn vị đang chờ cài đặt.');
+            }
+
+            $db->prepare('UPDATE tenant_install_jobs SET status="ROLLED_BACK", progress_percent=0, finished_at=NOW(), error_message=NULL WHERE id=:id')->execute(['id' => $jobId]);
+            $this->markAllPendingRolledBack($jobId);
+            $db->commit();
+        } catch (Throwable $e) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            throw $e;
         }
 
-        $this->db()->prepare('UPDATE tenant_install_jobs SET status="ROLLED_BACK", progress_percent=0, finished_at=NOW(), error_message=NULL WHERE id=:id')->execute(['id' => $jobId]);
-        $this->markAllPendingRolledBack($jobId);
+        $rollbackDetails = ['registry_disabled', 'database_and_files_preserved'];
         $this->writeInstallerAudit($jobId, $actor, null, 'rollback.done', 'WARN', 'Hoàn tác khởi tạo đơn vị hoàn tất', ['actions' => $rollbackDetails]);
         $this->audit->write($actor, 'tenant_install.rollback', $villageId ?: null, 'Hoàn tác khởi tạo đơn vị', ['job_id' => $jobId, 'code' => $job['code'] ?? null, 'actions' => $rollbackDetails]);
         return $this->status($jobId);
@@ -257,11 +259,38 @@ final class TenantInstallerService
         return $this->normalizeJob($job);
     }
 
+    private function withJobLock(int $jobId, callable $operation): array
+    {
+        $lock = 'tenant-install:' . $jobId;
+        $stmt = $this->db()->prepare('SELECT GET_LOCK(:name, 0)');
+        $stmt->execute(['name' => $lock]);
+        if ((int) $stmt->fetchColumn() !== 1) {
+            throw new RuntimeException('Tác vụ cài đặt đang được xử lý. Vui lòng thử lại sau.');
+        }
+        $stmt->closeCursor();
+
+        try {
+            return $operation();
+        } finally {
+            $release = $this->db()->prepare('SELECT RELEASE_LOCK(:name)');
+            $release->execute(['name' => $lock]);
+            $release->closeCursor();
+        }
+    }
+
     private function run(int $jobId, array $actor): array
+    {
+        return $this->withJobLock($jobId, fn () => $this->runInstallation($jobId, $actor));
+    }
+
+    private function runInstallation(int $jobId, array $actor): array
     {
         $job = $this->job($jobId);
         if (!$job) {
             throw new RuntimeException('Không tìm thấy tiến trình cài đặt đơn vị');
+        }
+        if (!in_array($job['status'], ['CREATING', 'FAILED', 'WAITING_MANUAL'], true)) {
+            throw new RuntimeException('Tác vụ cài đặt này không thể tiếp tục.');
         }
         $input = $this->input($job);
 
@@ -1192,50 +1221,6 @@ final class TenantInstallerService
     private function markAllPendingRolledBack(int $jobId): void
     {
         $this->db()->prepare('UPDATE tenant_install_job_steps SET status="ROLLED_BACK" WHERE job_id=:job_id AND status IN ("PENDING","FAILED","WAITING_MANUAL","RUNNING")')->execute(['job_id' => $jobId]);
-    }
-
-    private function stepWasStarted(int $jobId, string $step): bool
-    {
-        $stmt = $this->db()->prepare('SELECT COUNT(*) FROM tenant_install_job_steps WHERE job_id=:job_id AND step_key=:step AND status IN ("RUNNING","DONE","FAILED","WAITING_MANUAL")');
-        $stmt->execute(['job_id' => $jobId, 'step' => $step]);
-        return (int) $stmt->fetchColumn() > 0;
-    }
-
-    private function clearTenantDatabase(array $input): void
-    {
-        $pdo = $this->tenantPdo($input);
-        $tables = $pdo->query('SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE()')->fetchAll(PDO::FETCH_COLUMN) ?: [];
-        if ($tables === []) {
-            return;
-        }
-        $pdo->exec('SET FOREIGN_KEY_CHECKS=0');
-        try {
-            foreach ($tables as $table) {
-                $quoted = '`' . str_replace('`', '``', (string) $table) . '`';
-                $pdo->exec('DROP TABLE IF EXISTS ' . $quoted);
-            }
-        } finally {
-            $pdo->exec('SET FOREIGN_KEY_CHECKS=1');
-        }
-    }
-
-    private function removeDirectory(string $path): void
-    {
-        $base = realpath(BASE_PATH);
-        $target = realpath($path);
-        if ($base === false || $target === false || !str_starts_with($target, $base . DIRECTORY_SEPARATOR)) {
-            throw new RuntimeException('Không rollback được thư mục ngoài project: ' . $path);
-        }
-        $items = array_diff(scandir($target) ?: [], ['.', '..']);
-        foreach ($items as $item) {
-            $child = $target . DIRECTORY_SEPARATOR . $item;
-            if (is_dir($child)) {
-                $this->removeDirectory($child);
-            } else {
-                @unlink($child);
-            }
-        }
-        @rmdir($target);
     }
 
     private function writeInstallerAudit(int $jobId, ?array $actor, ?string $step, string $event, string $level, string $message, array $details = []): void

@@ -3463,7 +3463,7 @@
     }
 
     async function rollbackTenantInstall() {
-      if (!unitState.installerJobId || !confirm('Hoàn tác tiến trình cài đặt đơn vị này?')) return;
+      if (!unitState.installerJobId || !confirm('Dừng tiến trình cài đặt và vô hiệu hóa đơn vị này? Cơ sở dữ liệu và tệp sẽ được giữ lại.')) return;
       setUnitsAlert('Đang hoàn tác khởi tạo đơn vị...');
       try {
         const result = await api('/api/control-center/tenant-installer/' + encodeURIComponent(unitState.installerJobId) + '/rollback', { method: 'POST' });
