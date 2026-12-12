@@ -1,0 +1,124 @@
+name: Deploy priority security hotfix
+
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/hotfix-priority-security.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: production-ftp
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: openssl, pdo_sqlite
+      - name: Check the security changes
+        run: |
+          php tests/audit-remediation.test.php
+          node tests/control-center-phase2.test.js
+      - name: Upload and read back the reviewed production files
+        env:
+          FTP_SERVER: ${{ secrets.MIGRATION_FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.MIGRATION_FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.MIGRATION_FTP_PASSWORD }}
+        run: |
+          python - <<'PY'
+          import ftplib
+          import hashlib
+          import io
+          import os
+          import ssl
+          import time
+          from pathlib import Path
+
+          files = ["app/Core/StoredSecret.php","app/Core/LoginRateLimiter.php",".htaccess","app/Controllers/ControlCenterController.php","app/Controllers/AdministrativeUnitController.php","app/Controllers/ControlCenterAuthController.php","app/Controllers/AuthController.php","app/Controllers/DashboardController.php","app/Controllers/ImportController.php","app/Controllers/GisController.php","app/Controllers/DataQualityController.php","app/Controllers/ComplaintController.php","app/Controllers/AssociationController.php","app/Controllers/VehicleController.php","app/Controllers/PartyMemberController.php","app/Controllers/DefenseSecurityController.php","app/Controllers/HouseController.php","app/Controllers/LivestockController.php","app/Controllers/RuralCleanWaterController.php","app/Controllers/HouseholdPovertyController.php","app/Controllers/ContributionController.php","app/Models/GisSearch.php","app/Models/GisHouseholdLocation.php","app/Models/Dashboard.php","app/Models/User.php","app/Models/Complaint.php","app/Services/AdministrativeUnitService.php","app/Services/ControlCenterUserService.php","app/Services/ExecutiveDashboardService.php","app/Services/TenantInstallerService.php","app/Services/CpanelMysqlProvisioningService.php","app/Repositories/PlatformSettingsRepository.php","views/control-center.php"]
+          new_files = {'app/Core/StoredSecret.php', 'app/Core/LoginRateLimiter.php'}
+          run_id = os.environ['GITHUB_RUN_ID']
+          ftp = None
+          root = None
+          def connect():
+              global ftp, root
+              ftp = ftplib.FTP_TLS(timeout=25, context=ssl.create_default_context())
+              ftp.connect(os.environ['FTP_SERVER'], 21)
+              ftp.login(os.environ['FTP_USERNAME'], os.environ['FTP_PASSWORD'])
+              ftp.prot_p()
+              ftp.voidcmd('TYPE I')
+              root = ftp.pwd()
+              for required in ('app', 'config', 'api', 'views'):
+                  ftp.cwd(required)
+                  ftp.cwd(root)
+              if not ftp.size('index.php') or not ftp.size('service-worker.js'):
+                  raise RuntimeError('Shared production root could not be verified')
+          def reload_connection():
+              global ftp
+              if ftp:
+                  ftp.close()
+              ftp = None
+          def execute(file, operation):
+              nonlocal_error = None
+              parent, _, name = file.rpartition('/')
+              for attempt in range(1, 7):
+                  try:
+                      if ftp is None:
+                          connect()
+                      ftp.cwd(root)
+                      if parent:
+                          ftp.cwd(parent)
+                      return operation(name)
+                  except (OSError, EOFError, ftplib.error_temp) as error:
+                      nonlocal_error = error
+                      reload_connection()
+                      print(f'Transfer retry {attempt}/6 for {file}: {type(error).__name__}', flush=True)
+                      time.sleep(attempt * 2)
+              raise nonlocal_error
+          def download(file, allow_missing=False):
+              def read(name):
+                  current = io.BytesIO()
+                  try:
+                      ftp.retrbinary('RETR ' + name, current.write)
+                  except ftplib.error_perm as error:
+                      if allow_missing and str(error).startswith('550'):
+                          return None
+                      raise
+                  return current.getvalue()
+              return execute(file, read)
+          def upload(file, value):
+              def write(name):
+                  temporary = f'.{name}.{run_id}.tmp'
+                  ftp.storbinary('STOR ' + temporary, io.BytesIO(value))
+                  ftp.rename(temporary, name)
+              execute(file, write)
+          payload = {file: Path(file).read_bytes() for file in files}
+          backup = {file: download(file, file in new_files) for file in files}
+          uploaded = []
+          try:
+              for file in files:
+                  if backup[file] != payload[file]:
+                      uploaded.append(file)
+                      upload(file, payload[file])
+                  if download(file) != payload[file]:
+                      raise RuntimeError(f'Production readback differed: {file}')
+                  print(f'Verified {file} {hashlib.sha256(payload[file]).hexdigest()}', flush=True)
+          except Exception:
+              for file in reversed(uploaded):
+                  if backup[file] is not None:
+                      upload(file, backup[file])
+                      if download(file) != backup[file]:
+                          raise RuntimeError(f'Rollback verification failed: {file}')
+              raise
+          finally:
+              reload_connection()
+          PY
+
+      - name: Verify production health pages
+        run: |
+          curl --fail --retry 4 --max-time 20 --silent --output /dev/null https://hongphongnb.com/api/control-center/status
+          curl --fail --retry 4 --max-time 20 --silent --output /dev/null https://thon09.hongphongnb.com/
