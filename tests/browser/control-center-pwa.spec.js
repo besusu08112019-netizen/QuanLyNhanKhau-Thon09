@@ -12,10 +12,19 @@ test('Control Center can launch in its own app scope and shows a network fallbac
     id: '/control-center/', start_url: '/control-center/', scope: '/control-center/', display: 'standalone'
   });
   for (const icon of manifest.icons) {
+    expect(icon.src).toMatch(/^\/assets\/icons\/control-center-/);
     const iconResponse = await page.request.get(icon.src);
     expect(iconResponse.ok()).toBe(true);
     expect(iconResponse.headers()['content-type']).toContain('image/png');
+    const png = await iconResponse.body();
+    expect(`${png.readUInt32BE(16)}x${png.readUInt32BE(20)}`).toBe(icon.sizes);
   }
+  const appleIcon = await page.locator('link[rel="apple-touch-icon"]').getAttribute('href');
+  expect(appleIcon).toBe('/assets/icons/control-center-apple-180.png');
+  const appleResponse = await page.request.get(appleIcon);
+  expect(appleResponse.ok()).toBe(true);
+  const applePng = await appleResponse.body();
+  expect([applePng.readUInt32BE(16), applePng.readUInt32BE(20)]).toEqual([180, 180]);
 
   await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller?.scriptURL))
     .toMatch(/\/control-center\/service-worker\.js$/);

@@ -7,7 +7,7 @@
   <title>{{APP_NAME}}</title>
   <link rel="icon" href="{{PLATFORM_FAVICON_URL}}">
   <link rel="manifest" href="/control-center/manifest.webmanifest">
-  <link rel="apple-touch-icon" href="/assets/icons/apple-touch-icon.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/assets/icons/control-center-apple-180.png">
   <meta name="theme-color" content="#0f766e">
   <script src="/assets/js/control-center-install.js" defer></script>
   <link href="/assets/vendor/bootstrap/bootstrap.min.css" rel="stylesheet">
