@@ -142,9 +142,6 @@ final class Citizen extends BaseModel
         $confirmedPolicy = InsurancePolicy::confirmedPolicyConditionSql('c', $this->columnExists('citizens', 'has_health_insurance'));
         $row = $this->fetchOne('SELECT c.*, h.household_code, h.address AS household_address, h.head_citizen_name, COALESCE(v.total_members,0) AS member_count_real, COALESCE(v.at_home_count,0) AS at_home_count, COALESCE(v.away_count,0) AS away_count, NULL AS birth_place, NULL AS hometown, NULL AS workplace, NULL AS note, NULL AS photo_url, NULLIF(c.father_name, "") AS father_display_name, NULLIF(c.mother_name, "") AS mother_display_name, (' . $confirmedPolicy . ') AS health_insurance_policy_confirmed, (' . $this->age70HealthInsuranceReviewScopeSql('c') . ') AS age_70_health_insurance_review_scope, (' . $this->age70HealthInsuranceReviewResultSql('c') . ') AS age_70_health_insurance_review_result, (' . $this->actualHealthInsuranceCoverageSql('c') . ') AS health_insurance_actual_record, (' . $this->ageRuleHealthInsuranceRecordSql('c') . ') AS health_insurance_age_rule_record, ((' . $this->ageRuleHealthInsuranceRecordSql('c') . ') AND NOT (' . $this->actualHealthInsuranceCoverageSql('c') . ')) AS health_insurance_age_rule_only, (' . $this->temporaryResidenceStatusSql('c') . ') AS temporary_residence_status FROM citizens c INNER JOIN households h ON h.id=c.household_id LEFT JOIN v_household_member_counts v ON v.household_id=h.id WHERE c.id=:id AND c.status <> "DELETED" AND ' . $this->tenantWhere('c', 'citizens'), $this->withTenant(['id' => $id]));
         if (!$row) return null;
-        if ((int) ($row['has_health_insurance'] ?? 0) === 1 && trim((string) ($row['health_insurance_number'] ?? '')) === '') {
-            $row['health_insurance_number'] = InsurancePolicy::personalIdentifier($row['identity_number'] ?? null);
-        }
         $row['household_health_insurance_periods'] = $this->healthInsuranceEligibility()->householdCardPeriods($id);
         $row['medium_health_insurance_periods'] = array_values(array_filter($row['household_health_insurance_periods'], static fn(array $period): bool =>
             $period['health_insurance_group'] === HealthInsuranceEligibilityService::legacyGroupForType(HealthInsuranceEligibilityService::TYPE_MEDIUM_HOUSEHOLD)));
@@ -529,6 +526,10 @@ final class Citizen extends BaseModel
 
     private function withHealthInsuranceExpiryWarning(array $row): array
     {
+        if ((int) ($row['has_health_insurance'] ?? 0) === 1) {
+            $row['health_insurance_number'] = InsurancePolicy::personalIdentifier($row['identity_number'] ?? null)
+                ?? $row['health_insurance_number'] ?? null;
+        }
         $warning = InsurancePolicy::expiryWarningForCitizen($row);
         $row['health_insurance_expiry_status'] = $warning['expiry_status'];
         $row['health_insurance_days_remaining'] = $warning['days_remaining'];
@@ -913,7 +914,9 @@ final class Citizen extends BaseModel
             $has = $this->boolValue($fallback['has_health_insurance'] ?? $fallback['health_insurance'] ?? 0);
         }
         $params['has_health_insurance'] = $has;
-        $params['health_insurance_number'] = $has ? $this->nullableString($data['health_insurance_number'] ?? $data['healthInsuranceNumber'] ?? $fallback['health_insurance_number'] ?? null, 20) : null;
+        $identity = array_key_exists('identity', $params) ? $params['identity'] : ($fallback['identity_number'] ?? null);
+        $params['health_insurance_number'] = $has ? (InsurancePolicy::personalIdentifier($identity)
+            ?? $this->nullableString($data['health_insurance_number'] ?? $data['healthInsuranceNumber'] ?? $fallback['health_insurance_number'] ?? null, 20)) : null;
         $params['health_insurance_group'] = $has ? $this->healthInsuranceGroup($data['health_insurance_group'] ?? $data['healthInsuranceGroup'] ?? $fallback['health_insurance_group'] ?? null) : null;
         $params['health_insurance_start_date'] = $has ? $this->nullableDate($data['health_insurance_start_date'] ?? $data['healthInsuranceStartDate'] ?? $fallback['health_insurance_start_date'] ?? null) : null;
         $params['health_insurance_end_date'] = $has ? $this->nullableDate($data['health_insurance_end_date'] ?? $data['healthInsuranceEndDate'] ?? $fallback['health_insurance_end_date'] ?? null) : null;

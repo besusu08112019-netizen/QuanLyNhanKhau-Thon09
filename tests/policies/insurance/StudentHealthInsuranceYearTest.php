@@ -25,6 +25,7 @@ policy_test('Student BHYT keeps the graduation-year expiry and renews continuing
     $db->sqliteCreateFunction('DATABASE', static fn() => 'fixture');
     $db->sqliteCreateFunction('CURDATE', static function () use (&$clock) { return $clock; });
     $db->sqliteCreateFunction('YEAR', static fn($date) => (int) substr($date, 0, 4));
+    $db->sqliteCreateFunction('regexp', static fn($pattern, $value) => preg_match('~' . $pattern . '~D', (string) $value) === 1);
     $db->exec("
         ATTACH DATABASE ':memory:' AS INFORMATION_SCHEMA;
         CREATE TABLE INFORMATION_SCHEMA.COLUMNS (TABLE_SCHEMA TEXT, TABLE_NAME TEXT, COLUMN_NAME TEXT);
@@ -113,7 +114,7 @@ policy_test('Student BHYT keeps the graduation-year expiry and renews continuing
         policy_assert_same(\App\Policies\InsurancePolicy::DISABILITY_GROUP, $saved['health_insurance_group'], 'The disability group stays in the citizen record.');
         policy_assert_same('2027-05-20', $saved['health_insurance_start_date'], 'Initial period starts on synchronization day.');
         policy_assert_same('2027-12-31', $saved['health_insurance_end_date'], 'Initial period ends on December 31.');
-        policy_assert_same('existing-number', $saved['health_insurance_number'], 'The known card number stays on file.');
+        policy_assert_same('012345678901', $saved['health_insurance_number'], 'The personal identifier replaces the older card number.');
         policy_assert_same('existing-facility', $saved['health_insurance_facility'], 'The known facility stays on file.');
         policy_assert_same(1, (int) $db->query("SELECT COUNT(*) FROM citizen_health_insurance_records WHERE citizen_id=2 AND insurance_source='DISABILITY_ANNUAL'")->fetchColumn(), 'Saving again does not duplicate the period.');
         $db->exec("INSERT INTO citizen_policy_records VALUES (3,1,3,1,'ACTIVE',NULL,'2026-08-06',NULL);
@@ -126,6 +127,12 @@ policy_test('Student BHYT keeps the graduation-year expiry and renews continuing
         policy_assert_same('2027-12-31', $backfilled['health_insurance_end_date'], 'The backfilled card expires at year-end.');
         policy_assert_same('012345678901', $backfilled['health_insurance_number'], 'A blank number uses the personal identifier and preserves leading zeros.');
         policy_assert_same(0, $service->renewDisabilityCards($date), 'Scheduled retries do not duplicate a backfill.');
+        $db->exec("UPDATE citizens SET identity_number='123456789012',health_insurance_number='foreign-card',village_id=2 WHERE id=3;
+            UPDATE citizens SET identity_number='123456789',health_insurance_number='legacy-without-cccd' WHERE id=1;
+            UPDATE citizens SET health_insurance_number='old-card' WHERE id=2;");
+        $service->syncInsuranceNumbersFromCitizenIdentifiers();
+        $numbers = $db->query('SELECT health_insurance_number FROM citizens ORDER BY id')->fetchAll(PDO::FETCH_COLUMN);
+        policy_assert_same(['legacy-without-cccd', '012345678901', 'foreign-card'], $numbers, 'Bulk sync replaces older numbers only for enrolled residents with a 12-digit ID in the current tenant.');
     } finally {
         $database->setValue(null, $previousDatabase);
         $tenant->setValue(null, $previousTenant);

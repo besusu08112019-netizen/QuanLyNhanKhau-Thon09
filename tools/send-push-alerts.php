@@ -47,10 +47,12 @@ try {
     try {
         $file = $directory . '/push-alert-digest.json';
         $today = $now->format('Y-m-d');
-        $renewalStamp = $directory . '/disability-bhyt-sync-date';
+        $renewalStamp = $directory . '/bhyt-identifier-sync-date';
         if (!is_file($renewalStamp) || trim((string) file_get_contents($renewalStamp)) !== $today) {
             try {
-                $updated = (new HealthInsuranceEligibilityService())->renewDisabilityCards($now);
+                $insurance = new HealthInsuranceEligibilityService();
+                $updated = $insurance->renewDisabilityCards($now);
+                $insurance->syncInsuranceNumbersFromCitizenIdentifiers();
                 if (file_put_contents($renewalStamp, $today, LOCK_EX) !== strlen($today)) {
                     throw new RuntimeException('Could not save disability BHYT renewal date');
                 }

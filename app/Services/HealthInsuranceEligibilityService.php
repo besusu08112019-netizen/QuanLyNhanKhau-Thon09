@@ -266,7 +266,7 @@ final class HealthInsuranceEligibilityService extends BaseModel
                         AND insurance_source="DISABILITY_ANNUAL" AND status="ACTIVE" AND deleted_at IS NULL)',
                     $period + ['period_village' => $period['village_id'], 'period_citizen' => (int) $row['id'], 'period_year' => $year]);
                 $this->execute('UPDATE citizens SET has_health_insurance=1, health_insurance_group=:insurance_group,
-                    health_insurance_number=COALESCE(NULLIF(TRIM(health_insurance_number),\'\'),:personal_identifier),
+                    health_insurance_number=COALESCE(:personal_identifier,health_insurance_number),
                     health_insurance_start_date=:start_date,
                     health_insurance_end_date=:end_date WHERE id=:id AND ' . $this->tenantWhere('citizens'),
                     $this->withTenant(['id' => (int) $row['id'], 'insurance_group' => InsurancePolicy::DISABILITY_GROUP,
@@ -278,6 +278,18 @@ final class HealthInsuranceEligibilityService extends BaseModel
             if ($ownsTransaction) $this->db->rollBack();
             throw $error;
         }
+    }
+
+    public function syncInsuranceNumbersFromCitizenIdentifiers(): void
+    {
+        $this->execute(
+            'UPDATE citizens SET health_insurance_number=TRIM(identity_number)
+             WHERE has_health_insurance=1 AND status<>"DELETED"
+               AND LENGTH(TRIM(identity_number))=12 AND TRIM(identity_number) REGEXP \'^[0-9]{12}$\'
+               AND COALESCE(health_insurance_number,\'\')<>TRIM(identity_number)
+               AND ' . $this->tenantWhere('citizens'),
+            $this->withTenant()
+        );
     }
 
     public function recordHouseholdCard(int $citizenId, int $householdId, int $purchaseYear, string $householdType, bool $confirmed, int $userId): ?array
