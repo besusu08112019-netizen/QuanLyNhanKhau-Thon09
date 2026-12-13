@@ -897,7 +897,7 @@
   <script charset="utf-8" src="/assets/js/gis-platform.min.js"></script>
   <script charset="utf-8" src="/assets/js/household-photo-capture.min.js?v=20261211-house-actions-28"></script>
   <script charset="utf-8" src="/assets/js/household-photo-camera-fix.min.js"></script>
-  <script charset="utf-8" src="/assets/js/digital-profile.min.js?v=household-member-presence-44"></script>
+  <script charset="utf-8" src="/assets/js/digital-profile.min.js?v=household-member-presence-45"></script>
   <script charset="utf-8" src="/assets/js/household-business.min.js?v=hb-business-utf8-hotfix-20260914-1"></script>
   <script charset="utf-8" src="/assets/js/livestock.min.js?v=external-owner-20260914"></script>
   <script charset="utf-8" src="/assets/js/rural-clean-water.min.js"></script>

@@ -570,6 +570,12 @@ test('mobile household profile saves presence for one member without closing', a
   const status = member.getByRole('combobox', { name: 'Trạng thái của Nguyễn Văn C' });
   const save = member.getByRole('button', { name: 'Lưu', exact: true });
   await expect(status).toHaveValue('AT_HOME');
+  await expect.poll(() => member.locator('[data-member-presence]').evaluate(group => {
+    const statusBox = group.querySelector('select').getBoundingClientRect();
+    const saveBox = group.querySelector('button').getBoundingClientRect();
+    return saveBox.left >= statusBox.right
+      && Math.abs(saveBox.top + saveBox.height / 2 - statusBox.top - statusBox.height / 2) < 2;
+  })).toBe(true);
   await status.selectOption('AWAY');
   expect(presence).toBe('AT_HOME');
   const request = page.waitForRequest(req => req.url().endsWith('/api/persons/101') && req.method() === 'PUT');
