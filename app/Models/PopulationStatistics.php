@@ -62,6 +62,7 @@ final class PopulationStatistics extends BaseModel
         if ($this->columnExists('households', 'status')) {
             $conditions[] = $alias . ".status NOT IN ('ENDED','MERGED','TRANSFERRED_OUT','MOVED_OUT','INACTIVE')";
         }
+        $conditions[] = 'NOT (' . $this->allMembersMovedOutCondition($alias) . ')';
         if ($this->columnExists('citizens', 'life_status') && $this->columnExists('citizens', 'household_id')) {
             $memberCondition = $this->historicalCitizenCondition('household_member');
             $conditions[] = "NOT EXISTS (
@@ -73,6 +74,20 @@ final class PopulationStatistics extends BaseModel
             )";
         }
         return implode(' AND ', $conditions);
+    }
+
+    public function allMembersMovedOutCondition(string $alias = 'h'): string
+    {
+        if (!$this->columnExists('citizens', 'household_id')) return '1=0';
+        $moved = [];
+        if ($this->columnExists('citizens', 'residency_status')) $moved[] = "departed.residency_status='TRANSFERRED_OUT'";
+        if ($this->columnExists('citizens', 'presence_status')) $moved[] = "departed.presence_status='MOVED_OUT'";
+        if (!$moved) return '1=0';
+
+        return "EXISTS (SELECT 1 FROM citizens departed WHERE departed.household_id={$alias}.id AND "
+            . $this->historicalCitizenCondition('departed') . ' AND (' . implode(' OR ', $moved) . '))'
+            . " AND NOT EXISTS (SELECT 1 FROM citizens remaining_member WHERE remaining_member.household_id={$alias}.id AND "
+            . $this->currentCitizenCondition('remaining_member') . ')';
     }
 
     public function householdCondition(string $alias = 'h'): string

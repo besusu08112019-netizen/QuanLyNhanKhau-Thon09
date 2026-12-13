@@ -4,7 +4,7 @@ use App\Core\Database;
 use App\Core\TenantContext;
 use App\Models\PopulationStatistics;
 
-policy_test('Household totals exclude inactive households and households with one deceased member', function (): void {
+policy_test('Household totals exclude inactive households, sole deceased members, and households that moved out', function (): void {
     $db = new PDO('sqlite::memory:', options: [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
     $db->sqliteCreateFunction('DATABASE', static fn() => 'household_policy_fixture');
     $db->exec("
@@ -20,6 +20,18 @@ policy_test('Household totals exclude inactive households and households with on
             (5,1,5,'ALIVE','ACTIVE'), (6,2,6,'ALIVE','ACTIVE'),
             (7,1,7,'ALIVE','ACTIVE'), (8,2,1,'ALIVE','ACTIVE'),
             (9,1,1,'ALIVE','DELETED');
+        ALTER TABLE citizens ADD residency_status TEXT;
+        ALTER TABLE citizens ADD presence_status TEXT;
+        INSERT INTO households VALUES (8,1,'ACTIVE'), (9,1,'ACTIVE'), (10,1,'ACTIVE'), (11,1,'ACTIVE'), (12,1,'ACTIVE');
+        INSERT INTO citizens VALUES
+            (10,1,8,'ALIVE','ACTIVE','TRANSFERRED_OUT','AT_HOME'),
+            (11,1,9,'ALIVE','ACTIVE','PERMANENT','MOVED_OUT'),
+            (12,1,9,'ALIVE','ACTIVE','TRANSFERRED_OUT','AT_HOME'),
+            (13,1,10,'ALIVE','ACTIVE','PERMANENT','MOVED_OUT'),
+            (14,1,10,'ALIVE','ACTIVE','PERMANENT','AWAY'),
+            (15,1,11,'ALIVE','ACTIVE','PERMANENT','AWAY'),
+            (16,1,12,'ALIVE','DELETED','TRANSFERRED_OUT','AT_HOME'),
+            (17,2,8,'ALIVE','ACTIVE','PERMANENT','AT_HOME');
     ");
     $metadata = $db->prepare("INSERT INTO INFORMATION_SCHEMA.COLUMNS VALUES ('household_policy_fixture', ?, ?)");
     foreach (['households', 'citizens'] as $table) {
@@ -41,8 +53,11 @@ policy_test('Household totals exclude inactive households and households with on
         $query = static fn(string $condition): array => array_map('intval', $db->query(
             "SELECT h.id FROM households h WHERE $condition ORDER BY h.id"
         )->fetchAll(PDO::FETCH_COLUMN));
-        policy_assert_same([2, 3, 4], $query($current), 'Keep active households with living members or pending review.');
-        policy_assert_same([1, 2, 3, 4, 5], $query($historical), 'Retain non-deleted household history in its tenant.');
+        policy_assert_same([2, 3, 4, 10, 11, 12], $query($current), 'Remove one-person and multi-person departed households while retaining households with temporary absences or pending review.');
+        policy_assert_same([8, 9], $query($historical . ' AND (' . $statistics->allMembersMovedOutCondition('h') . ')'), 'The moved-out filter identifies those households in history.');
+        policy_assert_same([1, 2, 3, 4, 5, 8, 9, 10, 11, 12], $query($historical), 'Retain non-deleted household history in its tenant.');
+        $db->exec("UPDATE citizens SET presence_status='AT_HOME' WHERE id=11");
+        policy_assert_same([2, 3, 4, 9, 10, 11, 12], $query($current), 'A returning resident restores the household to the current count.');
     } finally {
         $connection->setValue(null, $previousConnection);
         $context->setValue(null, $previousContext);

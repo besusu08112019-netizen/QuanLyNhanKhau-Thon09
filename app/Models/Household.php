@@ -210,6 +210,8 @@ final class Household extends BaseModel
                 $where[] = 'COALESCE(v.total_members,0) = 0';
             } elseif (in_array($status, ['needs_head_review', 'missing_head', 'no_current_head'], true)) {
                 $where[] = 'COALESCE(v.total_members,0) > 0 AND NOT (' . $this->currentHeadExistsExpression('h') . ')';
+            } elseif (in_array($recordStatus, ['TRANSFERRED_OUT', 'MOVED_OUT'], true)) {
+                $where[] = '(h.status IN ("TRANSFERRED_OUT","MOVED_OUT") OR (' . $this->statistics()->allMembersMovedOutCondition('h') . '))';
             } elseif (in_array($status, ['resident', 'away_for_work', 'settled_elsewhere', 'partial', 'inactive', 'outside'], true)) {
                 $where[] = $this->residenceStatusSql('h', 'v') . ' = :legacy_residence_status';
                 $params['legacy_residence_status'] = $this->residenceStatus($status);
