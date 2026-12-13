@@ -344,12 +344,19 @@ final class HouseholdPoverty extends BaseModel
             . $this->tenantWhere('c', 'citizens') . ' ORDER BY is_current_member DESC, c.full_name, c.id',
             $this->withTenant($params + ['current_household' => $householdId]));
         $ageDate = new \DateTimeImmutable($day);
+        $alertUntil = $ageDate->modify('+' . \App\Policies\AgePolicy::UPCOMING_POLICY_LOOKAHEAD_DAYS . ' days');
         foreach ($rows as &$row) {
             $row['is_current_member'] = (bool) $row['is_current_member'];
             $row['purchase_by_year'] = (object) ($purchases[(int) $row['id']] ?? []);
             $row['purchase_status'] = $row['purchase_by_year']->{$year} ?? null;
             $age = \App\Policies\AgePolicy::ageFromDate($row['date_of_birth'], $ageDate);
             $row['is_age_70_plus'] = $row['is_current_member'] && $age !== null && $age >= \App\Policies\AgePolicy::BHYT_DEFAULT_AGE;
+            $row['turns_70_on'] = null;
+            if ($row['is_current_member'] && $age === \App\Policies\AgePolicy::BHYT_DEFAULT_AGE - 1) {
+                $birthDate = \DateTimeImmutable::createFromFormat('!Y-m-d', $row['date_of_birth']);
+                $birthday = $birthDate->modify('+' . \App\Policies\AgePolicy::BHYT_DEFAULT_AGE . ' years');
+                if ($birthday > $ageDate && $birthday <= $alertUntil) $row['turns_70_on'] = $birthday->format('Y-m-d');
+            }
             $row['is_student'] = !$historical && $row['is_current_member'] && \App\Policies\AgePolicy::isStudent($row['date_of_birth'], $today);
             $birthYear = (int) substr((string) $row['date_of_birth'], 0, 4);
             $row['birth_year'] = $birthYear > 0 ? $birthYear : null;

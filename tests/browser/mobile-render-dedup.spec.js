@@ -727,7 +727,7 @@ test('notification links open the filtered resident list for a BHYT warning', as
 test('medium household records BHYT purchases independently for each member', async ({ page }) => {
   await openAuthenticatedApp(page);
   const household = { id: 7, household_code: 'H09-007', poverty_type: 'MEDIUM', poverty_type_label: 'Hộ trung bình', status: 'ACTIVE' };
-  const members = [{ id: 101, full_name: 'Nguyen A', date_of_birth: '2012-02-29', identity_number: '001212345678', purchase_by_year: { 2025: 'NOT_PURCHASED' }, is_student: true, is_current_member: true }, { id: 102, full_name: 'Tran B', purchase_status: 'NOT_PURCHASED', is_age_70_plus: true, is_current_member: true }, { id: 103, full_name: 'Le C', is_current_member: false }];
+  const members = [{ id: 101, full_name: 'Nguyen A', date_of_birth: '2012-02-29', identity_number: '001212345678', purchase_by_year: { 2025: 'NOT_PURCHASED' }, is_student: true, is_current_member: true }, { id: 102, full_name: 'Tran B', purchase_status: 'NOT_PURCHASED', is_age_70_plus: true, is_current_member: true }, { id: 103, full_name: 'Le C', is_current_member: false }, { id: 104, full_name: 'Pham D', is_current_member: true, turns_70_on: '2027-01-20' }];
   await page.route('**/api/poverty/records?**', route => route.fulfill(payload({ items: [household], total: 1, totalPages: 1 })));
   await page.route('**/api/poverty/catalogs', route => route.fulfill(payload({})));
   await page.route('**/api/poverty/records/7', route => route.fulfill(payload({ ...household, insurance_purchase: { year: 2026, years: [2026, 2025], ready: true, members }, can_mark_insurance_purchase: true })));
@@ -753,6 +753,7 @@ test('medium household records BHYT purchases independently for each member', as
   const saved = page.waitForResponse(r => r.url().endsWith('/api/poverty/records/7/bhyt/101') && r.request().method() === 'PUT');
   await student.getByRole('button', { name: 'Lưu' }).click();
   expect((await saved).ok()).toBe(true);
+  await expect(dialog.locator('[data-bhyt-member="104"]')).toContainText('Đủ 70 tuổi ngày 20/01/2027');
   const olderMember = dialog.locator('[data-bhyt-member="102"]');
   await expect(olderMember).toContainText('Từ 70 tuổi');
   await expect(olderMember.locator('select')).toHaveValue('NOT_PURCHASED');

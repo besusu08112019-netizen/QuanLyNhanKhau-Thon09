@@ -878,7 +878,7 @@
   <script charset="utf-8" src="/assets/vendor/bootstrap/bootstrap.bundle.min.js"></script>
   <script charset="utf-8" src="/assets/js/i18n.min.js"></script>
   <script charset="utf-8" src="/assets/js/print-framework.min.js"></script>
-  <script charset="utf-8" src="/assets/js/app-platform.min.js?v=20261213-bhyt-medium-age-70"></script>
+  <script charset="utf-8" src="/assets/js/app-platform.min.js?v=20261213-bhyt-medium-upcoming-70"></script>
   <script charset="utf-8" src="/assets/js/app.utf8.min.js?v=20261211-web-push-34"></script>
   <script charset="utf-8" src="/assets/js/csrf.min.js"></script>
   <script charset="utf-8" src="/assets/js/session.min.js"></script>
