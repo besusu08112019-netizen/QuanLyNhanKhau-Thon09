@@ -320,13 +320,15 @@ final class HouseholdPoverty extends BaseModel
         $params = ['household_id' => (int) $record['household_id']];
         if ($ready) $params['insurance_year'] = $year;
         $currentMember = (new PopulationStatistics())->currentCitizenCondition('c');
-        $rows = $this->fetchAll('SELECT c.id, c.full_name, c.date_of_birth, c.relationship,
+        $rows = $this->fetchAll('SELECT c.id, c.full_name, c.date_of_birth, c.identity_number, c.relationship,
             CASE WHEN ' . $currentMember . ' THEN 1 ELSE 0 END AS is_current_member, ' . $purchaseStatus . ' AS purchase_status
             FROM citizens c WHERE c.household_id=:household_id AND COALESCE(c.status,"ACTIVE") <> "DELETED" AND '
             . $this->tenantWhere('c', 'citizens') . ' ORDER BY is_current_member DESC, c.full_name, c.id', $this->withTenant($params));
         foreach ($rows as &$row) {
             $row['is_current_member'] = (bool) $row['is_current_member'];
             $row['is_student'] = $row['is_current_member'] && \App\Policies\AgePolicy::isStudent($row['date_of_birth'], $today);
+            $birthYear = (int) substr((string) $row['date_of_birth'], 0, 4);
+            $row['birth_year'] = $birthYear > 0 ? $birthYear : null;
             unset($row['date_of_birth']);
         }
         unset($row);

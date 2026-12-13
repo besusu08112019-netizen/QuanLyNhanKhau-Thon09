@@ -727,7 +727,7 @@ test('notification links open the filtered resident list for a BHYT warning', as
 test('medium household records BHYT purchases independently for each member', async ({ page }) => {
   await openAuthenticatedApp(page);
   const household = { id: 7, household_code: 'H09-007', poverty_type: 'MEDIUM', poverty_type_label: 'Hộ trung bình', status: 'ACTIVE' };
-  const members = [{ id: 101, full_name: 'Nguyen A', is_student: true, is_current_member: true }, { id: 102, full_name: 'Tran B', purchase_status: 'NOT_PURCHASED', is_current_member: true }, { id: 103, full_name: 'Le C', is_current_member: false }];
+  const members = [{ id: 101, full_name: 'Nguyen A', birth_year: 2012, identity_number: '001212345678', is_student: true, is_current_member: true }, { id: 102, full_name: 'Tran B', purchase_status: 'NOT_PURCHASED', is_current_member: true }, { id: 103, full_name: 'Le C', is_current_member: false }];
   await page.route('**/api/poverty/records?**', route => route.fulfill(payload({ items: [household], total: 1, totalPages: 1 })));
   await page.route('**/api/poverty/catalogs', route => route.fulfill(payload({})));
   await page.route('**/api/poverty/records/7', route => route.fulfill(payload({ ...household, insurance_purchase: { year: 2026, ready: true, members }, can_mark_insurance_purchase: true })));
@@ -741,9 +741,13 @@ test('medium household records BHYT purchases independently for each member', as
   const dialog = page.locator('#povertyDetailModal');
   const student = dialog.locator('[data-bhyt-member="101"]');
   await expect(student).toContainText('Học sinh');
+  await expect(student).toContainText('Năm sinh: 2012');
+  await expect(student).toContainText('Số căn cước: 001212345678');
   await expect(student.getByRole('combobox')).toHaveValue('UNKNOWN');
   const formerMember = dialog.locator('[data-bhyt-member="103"]');
   await expect(formerMember).toContainText('Le C');
+  await expect(formerMember).toContainText('Năm sinh: —');
+  await expect(formerMember).toContainText('Số căn cước: —');
   await expect(formerMember.getByRole('button')).toHaveCount(0);
   await student.getByRole('combobox').selectOption('PURCHASED');
   const saved = page.waitForResponse(r => r.url().endsWith('/api/poverty/records/7/bhyt/101') && r.request().method() === 'PUT');
