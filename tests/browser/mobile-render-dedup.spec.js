@@ -524,7 +524,7 @@ test('mobile household cards save the head phone without opening the household f
   const card = page.locator('#householdsScreen .app-v2-record-card').filter({ hasText: 'Trần Văn B' });
   const input = card.getByRole('textbox', { name: 'Số điện thoại chủ hộ' });
   await expect(input).toHaveValue('0987654321');
-  await input.tap();
+  await input.click();
   await input.fill('09123');
   const viewport = page.viewportSize();
   await page.setViewportSize({ width: viewport.width, height: viewport.height - 280 });
@@ -554,7 +554,7 @@ test('mobile household profile saves presence for one member without closing', a
     { id: 103, full_name: 'Nguyễn Văn E', presence_status: 'MOVED_OUT', is_current_member: false }
   ];
   const household = { id: 1, household_code: 'H09-001', head_citizen_name: 'Nguyễn Văn A' };
-  await page.route('**/api/households/1', route => route.fulfill(payload(household)));
+  await page.route('**/api/households/1', route => route.fulfill(payload({ ...household, related_summary: { members: { total: 2, away: presence === 'AWAY' ? 2 : 1 } } })));
   await page.route('**/api/profiles/household/1', route => route.fulfill(payload({
     profile: household, members, files: [], logs: [], sections: {}
   })));
@@ -569,6 +569,8 @@ test('mobile household profile saves presence for one member without closing', a
   const member = table.getByRole('row', { name: /Nguyễn Văn C/ });
   const status = member.getByRole('combobox', { name: 'Trạng thái của Nguyễn Văn C' });
   const save = member.getByRole('button', { name: 'Lưu', exact: true });
+  const summary = popup.locator('[data-household-related-summary]');
+  await expect(summary).toContainText('1 tạm vắng');
   await expect(status).toHaveValue('AT_HOME');
   await expect.poll(() => member.locator('[data-member-presence]').evaluate(group => {
     const statusBox = group.querySelector('select').getBoundingClientRect();
@@ -579,9 +581,10 @@ test('mobile household profile saves presence for one member without closing', a
   await status.selectOption('AWAY');
   expect(presence).toBe('AT_HOME');
   const request = page.waitForRequest(req => req.url().endsWith('/api/persons/101') && req.method() === 'PUT');
-  await save.tap();
+  await save.click();
   expect((await request).postDataJSON()).toEqual({ presence_status: 'AWAY' });
   await expect(member.locator('[data-member-presence]')).toHaveAttribute('data-saved-presence', 'AWAY');
+  await expect(summary).toContainText('2 tạm vắng');
   await expect(table.getByRole('row', { name: /Trần Thị D/ }).getByRole('combobox')).toHaveValue('AWAY');
   const historical = table.getByRole('row', { name: /Nguyễn Văn E/ });
   await expect(historical).toContainText('Đã chuyển đi');
@@ -589,13 +592,14 @@ test('mobile household profile saves presence for one member without closing', a
   rejected = true;
   await status.selectOption('AT_HOME');
   const failed = page.waitForResponse(res => res.url().endsWith('/api/persons/101') && res.status() === 409);
-  await save.tap();
+  await save.click();
   await failed;
   await expect(save).toBeEnabled();
   await expect(member.locator('[data-member-presence]')).toHaveAttribute('data-saved-presence', 'AWAY');
   rejected = false;
-  await save.tap();
+  await save.click();
   await expect(member.locator('[data-member-presence]')).toHaveAttribute('data-saved-presence', 'AT_HOME');
+  await expect(summary).toContainText('1 tạm vắng');
   await expect(popup).toBeVisible();
 });
 

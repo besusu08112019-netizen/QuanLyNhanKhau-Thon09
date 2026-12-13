@@ -22,8 +22,8 @@ function jsonResponse(stdout) {
 }
 
 const list = jsonResponse(runIndex('hongphongnb.com', 'GET', '/api/control-center/units'));
-assert.strictEqual(list.ok, true);
-assert.ok(Array.isArray(list.data.items));
+assert.strictEqual(list.ok, false);
+assert.match(list.message, /đăng nhập/i);
 
 const controlCenterHtml = runIndex('hongphongnb.com', 'GET', '/');
 assert.match(controlCenterHtml, /id="addUnitButton"/);

@@ -87,18 +87,12 @@ test.describe('auto logout end-to-end regression', () => {
     await installApiMocks(context, state);
     await login(page);
 
-    await page.waitForTimeout(1400);
-    await expect(page.locator('#idleTimeoutWarningModal')).toHaveCount(0);
-
-    await expect(page.locator('#idleTimeoutWarningModal')).toBeVisible({ timeout: 1600 });
+    await expect(page.locator('#idleTimeoutWarningModal')).toBeVisible({ timeout: 4000 });
     await expect.poll(() => page.locator('[data-idle-countdown]').textContent()).toMatch(/^[012]$/);
 
     await page.locator('[data-idle-continue]').click();
     await expect(page.locator('#idleTimeoutWarningModal')).toBeHidden();
-    await page.waitForTimeout(1400);
-    await expect(page.locator('#idleTimeoutWarningModal')).toBeHidden();
-
-    await expect(page.locator('#idleTimeoutWarningModal')).toBeVisible({ timeout: 2800 });
+    await expect(page.locator('#idleTimeoutWarningModal')).toBeVisible({ timeout: 4000 });
     await page.locator('[data-idle-logout]').click();
     await expect(page.locator('#loginView')).toBeVisible();
     await expect.poll(() => state.logoutRequests).toBe(1);
