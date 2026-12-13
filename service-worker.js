@@ -1,4 +1,4 @@
-const PWA_VERSION = 'tenant-pwa-v20261213-bhyt-medium-year-columns';
+const PWA_VERSION = 'tenant-pwa-v20261213-bhyt-medium-age-70';
 const APP_BASE_PATH = new URL('./', self.location.href).pathname;
 const TENANT_NAMESPACE = `${self.location.host}${APP_BASE_PATH}`.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'tenant';
 const CACHE_PREFIX = `${TENANT_NAMESPACE}-${PWA_VERSION}`;

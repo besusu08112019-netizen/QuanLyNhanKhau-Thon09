@@ -343,10 +343,13 @@ final class HouseholdPoverty extends BaseModel
             FROM citizens c WHERE ' . $scope . ' AND COALESCE(c.status,"ACTIVE") <> "DELETED" AND '
             . $this->tenantWhere('c', 'citizens') . ' ORDER BY is_current_member DESC, c.full_name, c.id',
             $this->withTenant($params + ['current_household' => $householdId]));
+        $ageDate = new \DateTimeImmutable($day);
         foreach ($rows as &$row) {
             $row['is_current_member'] = (bool) $row['is_current_member'];
             $row['purchase_by_year'] = (object) ($purchases[(int) $row['id']] ?? []);
             $row['purchase_status'] = $row['purchase_by_year']->{$year} ?? null;
+            $age = \App\Policies\AgePolicy::ageFromDate($row['date_of_birth'], $ageDate);
+            $row['is_age_70_plus'] = $row['is_current_member'] && $age !== null && $age >= \App\Policies\AgePolicy::BHYT_DEFAULT_AGE;
             $row['is_student'] = !$historical && $row['is_current_member'] && \App\Policies\AgePolicy::isStudent($row['date_of_birth'], $today);
             $birthYear = (int) substr((string) $row['date_of_birth'], 0, 4);
             $row['birth_year'] = $birthYear > 0 ? $birthYear : null;

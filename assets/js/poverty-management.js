@@ -43,7 +43,7 @@
     const p = window.TenantAppPlatform;
     if (!p) return;
     registered = true;
-    p.modules?.upsert?.({ moduleKey: 'povertyManagement', screenId: 'povertyManagement', path: '/poverty', label: 'Hộ nghèo / cận nghèo', mobileLabel: 'Hộ nghèo', icon: 'fa-hand-holding-heart', permissionScope: 'poverty', loaderName: 'loadPovertyManagement', assetPath: '/assets/js/poverty-management.min.js?v=20261213-bhyt-medium-year-columns' });
+    p.modules?.upsert?.({ moduleKey: 'povertyManagement', screenId: 'povertyManagement', path: '/poverty', label: 'Hộ nghèo / cận nghèo', mobileLabel: 'Hộ nghèo', icon: 'fa-hand-holding-heart', permissionScope: 'poverty', loaderName: 'loadPovertyManagement', assetPath: '/assets/js/poverty-management.min.js?v=20261213-bhyt-medium-age-70' });
     p.routes?.upsert?.({ path: '/poverty', moduleKey: 'povertyManagement', screenId: 'povertyManagement', action: 'list' });
     const population = p.menus?.get?.('population');
     if (population && !String(population.items || '').includes('povertyManagement')) {
@@ -426,7 +426,7 @@
         return '<td data-bhyt-column="' + Number(year) + '">' + (year === tracking.year ? controls : esc(bhytPurchaseLabels[value])) + '</td>';
       }).join('');
       return '<tr data-bhyt-member="' + Number(member.id) + '" data-bhyt-record="' + Number(row.id) + '"><th class="fw-normal" scope="row">'
-        + '<div><strong>' + esc(member.full_name) + '</strong>' + (member.relationship ? ' <span class="text-muted small">' + esc(member.relationship) + '</span>' : '') + (member.is_student ? ' <span class="badge text-bg-info">Học sinh</span>' : '') + (member.is_current_member ? '' : ' <span class="badge text-bg-secondary">Thành viên cũ</span>') + '<div class="d-flex flex-wrap gap-2 small text-muted">' + identity.map(value => '<span>' + esc(value) + '</span>').join('') + '</div></div>' + '</th>' + cells + '</tr>';
+        + '<div><strong>' + esc(member.full_name) + '</strong>' + (member.relationship ? ' <span class="text-muted small">' + esc(member.relationship) + '</span>' : '') + (member.is_student ? ' <span class="badge text-bg-info">Học sinh</span>' : '') + (member.is_age_70_plus ? ' <span class="badge text-bg-warning">Từ 70 tuổi</span>' : '') + (member.is_current_member ? '' : ' <span class="badge text-bg-secondary">Thành viên cũ</span>') + '<div class="d-flex flex-wrap gap-2 small text-muted">' + identity.map(value => '<span>' + esc(value) + '</span>').join('') + '</div></div>' + '</th>' + cells + '</tr>';
     }).join('') + '</tbody></table></div></section>';
   }
 
