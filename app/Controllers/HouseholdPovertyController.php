@@ -124,10 +124,29 @@ final class HouseholdPovertyController extends BaseController
 
     public function show(string $id): void
     {
-        $this->requirePermission('poverty', 'read');
+        $user = $this->requirePermission('poverty', 'read');
         $row = $this->poverty->findRecord((int) $id);
         if (!$row) $this->fail('Không tìm thấy bản ghi hộ nghèo/cận nghèo', 404);
+        if ($this->users()->can($user, 'citizen', 'read')) {
+            $row['insurance_purchase'] = $this->poverty->insurancePurchaseMembers($row);
+            $row['can_mark_insurance_purchase'] = $this->users()->can($user, 'poverty', 'update') && $this->users()->can($user, 'citizen', 'update');
+        }
         $this->ok($row);
+    }
+
+    public function markInsurancePurchase(string $id, string $citizenId): void
+    {
+        $user = $this->requirePermission('poverty', 'update');
+        $this->requirePermission('citizen', 'update');
+        $status = $this->input()['purchase_status'] ?? null;
+        if (!is_string($status)) $this->fail('Trạng thái mua BHYT không hợp lệ.', 422);
+        try {
+            $this->poverty->saveInsurancePurchase((int) $id, (int) $citizenId, $status, (int) $user['id']);
+        } catch (\InvalidArgumentException $error) {
+            $this->fail($error->getMessage(), 422);
+        }
+        $this->safeAudit($user, 'poverty', 'update', 'Cập nhật tình trạng mua BHYT hộ trung bình', $id, ['citizen_id' => (int) $citizenId, 'purchase_status' => $status]);
+        $this->ok(['purchase_status' => $status]);
     }
 
     public function store(): void

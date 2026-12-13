@@ -307,6 +307,59 @@ final class HouseholdPoverty extends BaseModel
         return $row ? $this->normalizeRecord($row) : null;
     }
 
+    public function insurancePurchaseMembers(array $record): ?array
+    {
+        if (($record['poverty_type'] ?? '') !== 'MEDIUM' || ($record['status'] ?? '') !== 'ACTIVE') return null;
+        $today = new \DateTimeImmutable('today', new \DateTimeZone('Asia/Ho_Chi_Minh'));
+        $day = $today->format('Y-m-d');
+        if ($record['effective_from'] > $day || (!empty($record['effective_to']) && $record['effective_to'] < $day)) return null;
+        $year = (int) $today->format('Y');
+        $ready = $this->columnExists('household_medium_bhyt_purchases', 'purchase_status');
+        $purchaseStatus = $ready ? '(SELECT m.purchase_status FROM household_medium_bhyt_purchases m
+            WHERE m.village_id=c.village_id AND m.household_id=c.household_id AND m.citizen_id=c.id AND m.insurance_year=:insurance_year)' : 'NULL';
+        $params = ['household_id' => (int) $record['household_id']];
+        if ($ready) $params['insurance_year'] = $year;
+        $currentMember = (new PopulationStatistics())->currentCitizenCondition('c');
+        $rows = $this->fetchAll('SELECT c.id, c.full_name, c.date_of_birth, c.relationship,
+            CASE WHEN ' . $currentMember . ' THEN 1 ELSE 0 END AS is_current_member, ' . $purchaseStatus . ' AS purchase_status
+            FROM citizens c WHERE c.household_id=:household_id AND COALESCE(c.status,"ACTIVE") <> "DELETED" AND '
+            . $this->tenantWhere('c', 'citizens') . ' ORDER BY is_current_member DESC, c.full_name, c.id', $this->withTenant($params));
+        foreach ($rows as &$row) {
+            $row['is_current_member'] = (bool) $row['is_current_member'];
+            $row['is_student'] = $row['is_current_member'] && \App\Policies\AgePolicy::isStudent($row['date_of_birth'], $today);
+            unset($row['date_of_birth']);
+        }
+        unset($row);
+        return ['year' => $year, 'members' => $rows, 'ready' => $ready];
+    }
+
+    public function saveInsurancePurchase(int $recordId, int $citizenId, string $status, int $userId): void
+    {
+        if (!in_array($status, ['PURCHASED', 'NOT_PURCHASED', 'UNKNOWN'], true)) {
+            throw new \InvalidArgumentException('Trạng thái mua BHYT không hợp lệ.');
+        }
+        $this->db->beginTransaction();
+        try {
+            $this->fetchOne('SELECT id FROM household_poverty_records WHERE id=:id AND ' . $this->tenantWhere('household_poverty_records') . ' FOR UPDATE', $this->withTenant(['id' => $recordId]));
+            $record = $this->findRecord($recordId);
+            $purchase = $record ? $this->insurancePurchaseMembers($record) : null;
+            $members = $purchase && $purchase['ready'] ? array_filter($purchase['members'], static fn(array $member): bool => $member['is_current_member']) : [];
+            if (!in_array($citizenId, array_map('intval', array_column($members, 'id')), true)) {
+                throw new \InvalidArgumentException('Không thể cập nhật BHYT cho thành viên này.');
+            }
+            $this->execute('INSERT INTO household_medium_bhyt_purchases
+                (village_id,household_id,citizen_id,insurance_year,purchase_status,updated_by)
+                VALUES (:village_id,:household_id,:citizen_id,:insurance_year,:purchase_status,:user_id)
+                ON DUPLICATE KEY UPDATE purchase_status=VALUES(purchase_status),updated_by=VALUES(updated_by)',
+                $this->withTenant(['household_id' => (int) $record['household_id'], 'citizen_id' => $citizenId,
+                    'insurance_year' => $purchase['year'], 'purchase_status' => $status, 'user_id' => $userId]));
+            $this->db->commit();
+        } catch (\Throwable $error) {
+            $this->db->rollBack();
+            throw $error;
+        }
+    }
+
     public function createRecord(array $data, int $userId, array $requestMeta = []): array
     {
         $this->ensureSchema();

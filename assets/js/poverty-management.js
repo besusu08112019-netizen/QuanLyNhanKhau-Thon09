@@ -43,7 +43,7 @@
     const p = window.TenantAppPlatform;
     if (!p) return;
     registered = true;
-    p.modules?.upsert?.({ moduleKey: 'povertyManagement', screenId: 'povertyManagement', path: '/poverty', label: 'Hộ nghèo / cận nghèo', mobileLabel: 'Hộ nghèo', icon: 'fa-hand-holding-heart', permissionScope: 'poverty', loaderName: 'loadPovertyManagement', assetPath: '/assets/js/poverty-management.min.js?v=20261211-poverty-outside-23' });
+    p.modules?.upsert?.({ moduleKey: 'povertyManagement', screenId: 'povertyManagement', path: '/poverty', label: 'Hộ nghèo / cận nghèo', mobileLabel: 'Hộ nghèo', icon: 'fa-hand-holding-heart', permissionScope: 'poverty', loaderName: 'loadPovertyManagement', assetPath: '/assets/js/poverty-management.min.js?v=20261213-bhyt-medium' });
     p.routes?.upsert?.({ path: '/poverty', moduleKey: 'povertyManagement', screenId: 'povertyManagement', action: 'list' });
     const population = p.menus?.get?.('population');
     if (population && !String(population.items || '').includes('povertyManagement')) {
@@ -104,6 +104,7 @@
     actions.register('poverty.report', () => renderReport());
     actions.register('poverty.selectHousehold', context => selectHouseholdById(context.dataset.householdId || context.dataset.id));
     actions.register('poverty.detail', context => openDetail(Number(context.dataset.id || 0)));
+    actions.register('poverty.saveBhytPurchase', context => saveBhytPurchase(context.target));
     actions.register('poverty.editRecord', context => openRecordForm(Number(context.dataset.id || 0)));
     actions.register('poverty.deleteRecord', context => deleteRecord(Number(context.dataset.id || 0)));
     actions.register('poverty.editPeriod', context => openPeriodForm(Number(context.dataset.id || 0)));
@@ -396,7 +397,46 @@
   }
 
   function detailHtml(row) {
-    return '<div class="row g-3"><div class="col-md-6"><div class="content-card h-100"><h6>Hộ gia đình</h6>' + info('Mã hộ', row.household_code) + info('Chủ hộ', row.head_citizen_name) + info('Khu', row.area_code) + info('Địa chỉ', row.address) + '</div></div><div class="col-md-6"><div class="content-card h-100"><h6>Trạng thái</h6>' + info('Giai đoạn', row.period_name) + info('Loại hộ', row.poverty_type_label) + info('Hiệu lực', [date(row.effective_from), date(row.effective_to)].filter(Boolean).join(' - ')) + info('Quyết định', row.decision_number) + info('Ghi chú', row.note) + '</div></div></div>';
+    return '<div class="row g-3"><div class="col-md-6"><div class="content-card h-100"><h6>Hộ gia đình</h6>' + info('Mã hộ', row.household_code) + info('Chủ hộ', row.head_citizen_name) + info('Khu', row.area_code) + info('Địa chỉ', row.address) + '</div></div><div class="col-md-6"><div class="content-card h-100"><h6>Trạng thái</h6>' + info('Giai đoạn', row.period_name) + info('Loại hộ', row.poverty_type_label) + info('Hiệu lực', [date(row.effective_from), date(row.effective_to)].filter(Boolean).join(' - ')) + info('Quyết định', row.decision_number) + info('Ghi chú', row.note) + '</div></div></div>' + bhytPurchaseHtml(row);
+  }
+
+  const bhytPurchaseLabels = { UNKNOWN: 'Chưa xác nhận', PURCHASED: 'Đã mua thẻ', NOT_PURCHASED: 'Chưa mua thẻ' };
+
+  function bhytPurchaseHtml(row) {
+    const tracking = row.insurance_purchase;
+    if (!tracking) return '';
+    const title = '<section class="content-card mt-3"><h6>BHYT từng thành viên · ' + Number(tracking.year) + '</h6>';
+    const setup = tracking.ready ? '' : '<p class="text-muted">Chưa sẵn sàng lưu đánh dấu BHYT.</p>';
+    if (!tracking.members.length) return title + '<p class="text-muted mb-0">Hộ chưa có thành viên hiện tại.</p></section>';
+    return title + setup + '<ul class="list-group list-group-flush">' + tracking.members.map(member => {
+      const status = member.purchase_status || 'UNKNOWN';
+      const options = Object.entries(bhytPurchaseLabels).map(([value, label]) =>
+        '<option value="' + value + '"' + (value === status ? ' selected' : '') + '>' + label + '</option>').join('');
+      const controls = tracking.ready && row.can_mark_insurance_purchase && member.is_current_member
+        ? '<div class="d-flex gap-2 align-items-center"><select class="form-select form-select-sm" aria-label="Tình trạng mua BHYT của ' + esc(member.full_name) + '">' + options + '</select>'
+          + '<button class="btn btn-sm btn-outline-primary text-nowrap" type="button" data-platform-action="poverty.saveBhytPurchase">Lưu</button></div>'
+        : '<span>' + esc(bhytPurchaseLabels[status]) + '</span>';
+      return '<li class="list-group-item d-flex flex-wrap align-items-center justify-content-between gap-2" data-bhyt-member="' + Number(member.id) + '" data-bhyt-record="' + Number(row.id) + '">'
+        + '<div><strong>' + esc(member.full_name) + '</strong>' + (member.relationship ? ' <span class="text-muted small">' + esc(member.relationship) + '</span>' : '') + (member.is_student ? ' <span class="badge text-bg-info">Học sinh</span>' : '') + (member.is_current_member ? '' : ' <span class="badge text-bg-secondary">Thành viên cũ</span>') + '</div>' + controls + '</li>';
+    }).join('') + '</ul></section>';
+  }
+
+  async function saveBhytPurchase(button) {
+    const row = button.closest('[data-bhyt-member]');
+    const select = row?.querySelector('select');
+    if (!select || button.disabled) return;
+    button.disabled = select.disabled = true;
+    try {
+      const data = await request(API + '/records/' + Number(row.dataset.bhytRecord) + '/bhyt/' + Number(row.dataset.bhytMember), {
+        method: 'PUT', body: { purchase_status: select.value }
+      });
+      if (data?.purchase_status !== select.value) throw new Error('Chưa xác nhận được trạng thái đã lưu.');
+      toast('Đã lưu tình trạng mua BHYT.');
+    } catch (error) {
+      toast(error.message, 'danger');
+    } finally {
+      button.disabled = select.disabled = false;
+    }
   }
 
   async function searchHouseholds() {

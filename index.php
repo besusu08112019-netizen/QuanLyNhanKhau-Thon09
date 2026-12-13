@@ -1199,6 +1199,7 @@ $router->delete('/api/poverty/periods/{id}', [HouseholdPovertyController::class,
 $router->get('/api/poverty/records', [HouseholdPovertyController::class, 'index']);
 $router->post('/api/poverty/records', [HouseholdPovertyController::class, 'store']);
 $router->get('/api/poverty/records/{id}', [HouseholdPovertyController::class, 'show']);
+$router->put('/api/poverty/records/{id}/bhyt/{citizenId}', [HouseholdPovertyController::class, 'markInsurancePurchase']);
 $router->put('/api/poverty/records/{id}', [HouseholdPovertyController::class, 'update']);
 $router->delete('/api/poverty/records/{id}', [HouseholdPovertyController::class, 'destroy']);
 

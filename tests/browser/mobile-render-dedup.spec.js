@@ -723,3 +723,32 @@ test('notification links open the filtered resident list for a BHYT warning', as
   await expect(page.locator('#notificationDetailRows')).toContainText('Nhân khẩu mẫu');
   await expect(page.locator('#notificationDetailRows')).toContainText('30/11/2026');
 });
+
+test('medium household records BHYT purchases independently for each member', async ({ page }) => {
+  await openAuthenticatedApp(page);
+  const household = { id: 7, household_code: 'H09-007', poverty_type: 'MEDIUM', poverty_type_label: 'Hộ trung bình', status: 'ACTIVE' };
+  const members = [{ id: 101, full_name: 'Nguyen A', is_student: true, is_current_member: true }, { id: 102, full_name: 'Tran B', purchase_status: 'NOT_PURCHASED', is_current_member: true }, { id: 103, full_name: 'Le C', is_current_member: false }];
+  await page.route('**/api/poverty/records?**', route => route.fulfill(payload({ items: [household], total: 1, totalPages: 1 })));
+  await page.route('**/api/poverty/catalogs', route => route.fulfill(payload({})));
+  await page.route('**/api/poverty/records/7', route => route.fulfill(payload({ ...household, insurance_purchase: { year: 2026, ready: true, members }, can_mark_insurance_purchase: true })));
+  await page.route('**/api/poverty/records/7/bhyt/101', route => {
+    members[0].purchase_status = route.request().postDataJSON().purchase_status;
+    return route.fulfill(payload({ purchase_status: members[0].purchase_status }));
+  });
+  await page.evaluate(() => window.TenantAppPlatform.navigation.navigate('povertyManagement'));
+  const detail = page.locator('[data-platform-action="poverty.detail"][data-id="7"]').filter({ visible: true }).first();
+  await detail.click();
+  const dialog = page.locator('#povertyDetailModal');
+  const student = dialog.locator('[data-bhyt-member="101"]');
+  await expect(student).toContainText('Học sinh');
+  await expect(student.getByRole('combobox')).toHaveValue('UNKNOWN');
+  const formerMember = dialog.locator('[data-bhyt-member="103"]');
+  await expect(formerMember).toContainText('Le C');
+  await expect(formerMember.getByRole('button')).toHaveCount(0);
+  await student.getByRole('combobox').selectOption('PURCHASED');
+  const saved = page.waitForResponse(r => r.url().endsWith('/api/poverty/records/7/bhyt/101') && r.request().method() === 'PUT');
+  await student.getByRole('button', { name: 'Lưu' }).click();
+  expect((await saved).ok()).toBe(true);
+  await expect(dialog.locator('[data-bhyt-member="102"] select')).toHaveValue('NOT_PURCHASED');
+  await expect(student).toContainText('Học sinh');
+});
