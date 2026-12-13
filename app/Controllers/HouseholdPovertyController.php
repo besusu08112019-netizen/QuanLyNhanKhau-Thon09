@@ -145,7 +145,7 @@ final class HouseholdPovertyController extends BaseController
         } catch (\InvalidArgumentException $error) {
             $this->fail($error->getMessage(), 422);
         }
-        $this->safeAudit($user, 'poverty', 'update', 'Cập nhật tình trạng mua BHYT hộ trung bình', $id, ['citizen_id' => (int) $citizenId, 'purchase_status' => $status]);
+        $this->safeAudit($user, 'poverty', 'update', 'Cập nhật tình trạng thẻ BHYT theo diện hộ', $id, ['citizen_id' => (int) $citizenId, 'purchase_status' => $status]);
         $this->ok(['purchase_status' => $status, 'health_insurance_period' => $period]);
     }
 

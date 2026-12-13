@@ -13,6 +13,8 @@ final class HealthInsuranceEligibilityService extends BaseModel
 {
     public const TYPE_STUDENT = 'STUDENT';
     public const TYPE_MEDIUM_HOUSEHOLD = 'MEDIUM_HOUSEHOLD';
+    public const TYPE_POOR_HOUSEHOLD = 'POOR_HOUSEHOLD';
+    public const TYPE_NEAR_POOR_HOUSEHOLD = 'NEAR_POOR_HOUSEHOLD';
     public const TYPE_POLICY = 'POLICY';
     public const TYPE_OTHER = 'OTHER';
 
@@ -51,6 +53,8 @@ final class HealthInsuranceEligibilityService extends BaseModel
         return match ($type) {
             self::TYPE_STUDENT => 'Học sinh',
             self::TYPE_MEDIUM_HOUSEHOLD => 'Hộ trung bình',
+            self::TYPE_POOR_HOUSEHOLD => 'Hộ nghèo',
+            self::TYPE_NEAR_POOR_HOUSEHOLD => 'Hộ cận nghèo',
             self::TYPE_POLICY => 'Chính sách',
             self::TYPE_OTHER => 'Đối tượng khác',
             default => null,
@@ -209,7 +213,7 @@ final class HealthInsuranceEligibilityService extends BaseModel
         }
     }
 
-    public function recordMediumPurchase(int $citizenId, int $householdId, int $purchaseYear, bool $purchased, int $userId): ?array
+    public function recordHouseholdCard(int $citizenId, int $householdId, int $purchaseYear, string $householdType, bool $confirmed, int $userId): ?array
     {
         if (!$this->schemaAvailable()) {
             throw new \InvalidArgumentException('Hồ sơ BHYT chưa sẵn sàng để lưu kỳ thẻ.');
@@ -217,10 +221,12 @@ final class HealthInsuranceEligibilityService extends BaseModel
         $year = $purchaseYear + 1;
         $from = $this->yearStart($year);
         $to = $this->yearEnd($year);
-        if ($purchased) {
-            $this->ensureActiveRecord($citizenId, $householdId, $year, self::TYPE_MEDIUM_HOUSEHOLD, self::SOURCE_MEDIUM_PURCHASE, $from, $to, $userId, []);
-            return $this->mediumPurchaseDetails($from, $to);
-        }
+        $type = match ($householdType) {
+            'POOR' => self::TYPE_POOR_HOUSEHOLD,
+            'NEAR_POOR' => self::TYPE_NEAR_POOR_HOUSEHOLD,
+            'MEDIUM' => self::TYPE_MEDIUM_HOUSEHOLD,
+            default => throw new \InvalidArgumentException('Diện hộ BHYT không hợp lệ.'),
+        };
         $existing = $this->fetchOne(
             'SELECT * FROM citizen_health_insurance_records
              WHERE citizen_id=:citizen AND household_id=:household AND insurance_year=:year AND insurance_source=:source
@@ -228,19 +234,21 @@ final class HealthInsuranceEligibilityService extends BaseModel
                AND ' . $this->tenantWhere('citizen_health_insurance_records') . ' LIMIT 1',
             $this->withTenant(['citizen' => $citizenId, 'household' => $householdId, 'year' => $year, 'source' => self::SOURCE_MEDIUM_PURCHASE, 'status' => self::ACTIVE, 'today' => $this->mediumPurchaseToday()])
         );
-        if ($existing) $this->endRecord($existing, $to, $userId, []);
-        return null;
+        if ($existing && (!$confirmed || $existing['insurance_type'] !== $type)) $this->endRecord($existing, $to, $userId, []);
+        if (!$confirmed) return null;
+        $this->ensureActiveRecord($citizenId, $householdId, $year, $type, self::SOURCE_MEDIUM_PURCHASE, $from, $to, $userId, []);
+        return $this->householdCardDetails($type, $from, $to);
     }
 
-    public function mediumPurchasePeriods(int $citizenId): array
+    public function householdCardPeriods(int $citizenId): array
     {
         if (!$this->columnExists('citizen_health_insurance_records', 'insurance_source')) return [];
-        $records = $this->fetchAll('SELECT effective_from,effective_to FROM citizen_health_insurance_records
+        $records = $this->fetchAll('SELECT insurance_type,effective_from,effective_to FROM citizen_health_insurance_records
             WHERE citizen_id=:citizen AND insurance_source=:source AND status=:status AND deleted_at IS NULL
             AND effective_to >= :today AND '
             . $this->tenantWhere('citizen_health_insurance_records') . ' ORDER BY effective_from',
             $this->withTenant(['citizen' => $citizenId, 'source' => self::SOURCE_MEDIUM_PURCHASE, 'status' => self::ACTIVE, 'today' => $this->mediumPurchaseToday()]));
-        return array_map(fn(array $row) => $this->mediumPurchaseDetails($row['effective_from'], $row['effective_to']), $records);
+        return array_map(fn(array $row) => $this->householdCardDetails($row['insurance_type'], $row['effective_from'], $row['effective_to']), $records);
     }
 
     private function mediumPurchaseToday(): string
@@ -248,9 +256,9 @@ final class HealthInsuranceEligibilityService extends BaseModel
         return (new DateTimeImmutable('today', new \DateTimeZone('Asia/Ho_Chi_Minh')))->format('Y-m-d');
     }
 
-    private function mediumPurchaseDetails(string $from, string $to): array
+    private function householdCardDetails(string $type, string $from, string $to): array
     {
-        return ['health_insurance_group' => self::legacyGroupForType(self::TYPE_MEDIUM_HOUSEHOLD),
+        return ['health_insurance_group' => self::legacyGroupForType($type),
             'health_insurance_facility' => self::MEDIUM_PURCHASE_FACILITY, 'health_insurance_start_date' => $from, 'health_insurance_end_date' => $to];
     }
 

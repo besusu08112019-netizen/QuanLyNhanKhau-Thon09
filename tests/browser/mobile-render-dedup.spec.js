@@ -767,3 +767,33 @@ test('medium household records BHYT purchases independently for each member', as
   await expect(prior.getByRole('button')).toHaveCount(0);
   await expect(student).toContainText('Học sinh');
 });
+
+for (const [type, label] of [['POOR', 'Hộ nghèo'], ['NEAR_POOR', 'Hộ cận nghèo']]) {
+  test('free BHYT issuance shows all household members for ' + type, async ({ page }) => {
+    await openAuthenticatedApp(page);
+    const household = { id: 7, household_code: 'H09-007', poverty_type: type, poverty_type_label: label, status: 'ACTIVE' };
+    const members = [
+      { id: 101, full_name: 'Nguyen A', date_of_birth: '2012-02-29', is_student: true, is_current_member: true },
+      { id: 102, full_name: 'Tran B', purchase_status: 'NOT_ISSUED', is_current_member: true },
+      { id: 103, full_name: 'Le C', purchase_by_year: { 2025: 'ISSUED' }, is_current_member: false }
+    ];
+    await page.route('**/api/poverty/records?**', route => route.fulfill(payload({ items: [household], total: 1, totalPages: 1 })));
+    await page.route('**/api/poverty/catalogs', route => route.fulfill(payload({})));
+    await page.route('**/api/poverty/records/7', route => route.fulfill(payload({ ...household, insurance_purchase: { year: 2026, years: [2026, 2025], ready: true, members }, can_mark_insurance_purchase: true })));
+    await page.route('**/api/poverty/records/7/bhyt/101', route => route.fulfill(payload({ purchase_status: 'ISSUED', health_insurance_period: { health_insurance_group: label, health_insurance_start_date: '2027-01-01', health_insurance_end_date: '2027-12-31' } })));
+    await page.evaluate(() => window.TenantAppPlatform.navigation.navigate('povertyManagement'));
+    await page.locator('[data-platform-action="poverty.detail"][data-id="7"]').filter({ visible: true }).first().click();
+    const dialog = page.locator('#povertyDetailModal');
+    await expect(dialog.locator('[data-bhyt-member]')).toHaveCount(3);
+    const student = dialog.locator('[data-bhyt-member="101"]');
+    await expect(student).toContainText('Học sinh');
+    await expect(student.getByRole('combobox').locator('option')).toHaveText(['Chưa xác nhận', 'Đã cấp thẻ', 'Chưa cấp thẻ']);
+    const former = dialog.locator('[data-bhyt-member="103"]');
+    await expect(former.locator('[data-bhyt-column="2025"]')).toHaveText('Đã cấp thẻ');
+    await expect(former.getByRole('button')).toHaveCount(0);
+    await student.getByRole('combobox').selectOption('ISSUED');
+    const response = page.waitForResponse(r => r.url().endsWith('/records/7/bhyt/101') && r.request().method() === 'PUT');
+    await student.getByRole('button', { name: 'Lưu' }).click();
+    expect((await response).request().postDataJSON()).toEqual({ purchase_status: 'ISSUED' });
+  });
+}

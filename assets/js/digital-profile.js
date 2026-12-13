@@ -359,9 +359,9 @@
     const infoHtml = typeof renderDynamicPersonDetail === 'function'
       ? renderDynamicPersonDetail(row)
       : '<div class="text-muted small">Không tải được thông tin nhân khẩu.</div>';
-    const mediumPeriods = dataItems(row?.medium_health_insurance_periods);
-    const mediumHtml = mediumPeriods.length ? '<section class="border rounded p-2 mb-3"><h6>BHYT hộ trung bình</h6>'
-      + mediumPeriods.map(period => '<div class="small mb-1">' + esc(period.health_insurance_facility)
+    const mediumPeriods = dataItems(row?.household_health_insurance_periods || row?.medium_health_insurance_periods);
+    const mediumHtml = mediumPeriods.length ? '<section class="border rounded p-2 mb-3"><h6>Kỳ thẻ BHYT theo diện hộ</h6>'
+      + mediumPeriods.map(period => '<div class="small mb-1"><strong>' + esc(period.health_insurance_group) + '</strong><br>' + esc(period.health_insurance_facility)
         + '<br>Từ ' + esc(birthDateText(period.health_insurance_start_date)) + ' đến ' + esc(birthDateText(period.health_insurance_end_date)) + '</div>').join('')
       + '</section>' : '';
     return '<div class="citizen-profile-tabs" data-citizen-profile="' + id + '">'

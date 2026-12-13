@@ -309,7 +309,7 @@ final class HouseholdPoverty extends BaseModel
 
     public function insurancePurchaseMembers(array $record, ?int $requestedYear = null): ?array
     {
-        if (($record['poverty_type'] ?? '') !== 'MEDIUM' || ($record['status'] ?? '') !== 'ACTIVE') return null;
+        if (!in_array($record['poverty_type'] ?? '', ['MEDIUM', 'POOR', 'NEAR_POOR'], true) || ($record['status'] ?? '') !== 'ACTIVE') return null;
         $today = new \DateTimeImmutable('today', new \DateTimeZone('Asia/Ho_Chi_Minh'));
         $day = $today->format('Y-m-d');
         if ($record['effective_from'] > $day || (!empty($record['effective_to']) && $record['effective_to'] < $day)) return null;
@@ -358,7 +358,7 @@ final class HouseholdPoverty extends BaseModel
                 if ($birthday > $ageDate && $birthday <= $alertUntil) $row['turns_70_on'] = $birthday->format('Y-m-d');
             }
             $row['is_student'] = !$historical && $row['is_current_member'] && \App\Policies\AgePolicy::isStudent($row['date_of_birth'], $today);
-            $row['bhyt_via_school'] = $row['is_current_member']
+            $row['bhyt_via_school'] = $record['poverty_type'] === 'MEDIUM' && $row['is_current_member']
                 && (HealthInsuranceEligibilityService::classify($row['date_of_birth'], false, $ageDate)['type'] ?? null) === HealthInsuranceEligibilityService::TYPE_STUDENT;
             $birthYear = (int) substr((string) $row['date_of_birth'], 0, 4);
             $row['birth_year'] = $birthYear > 0 ? $birthYear : null;
@@ -370,7 +370,7 @@ final class HouseholdPoverty extends BaseModel
 
     public function saveInsurancePurchase(int $recordId, int $citizenId, string $status, int $userId): ?array
     {
-        if (!in_array($status, ['PURCHASED', 'NOT_PURCHASED', 'UNKNOWN'], true)) {
+        if (!in_array($status, ['PURCHASED', 'NOT_PURCHASED', 'ISSUED', 'NOT_ISSUED', 'UNKNOWN'], true)) {
             throw new \InvalidArgumentException('Trạng thái mua BHYT không hợp lệ.');
         }
         $this->db->beginTransaction();
@@ -386,13 +386,16 @@ final class HouseholdPoverty extends BaseModel
             if ($member['bhyt_via_school']) {
                 throw new \InvalidArgumentException('BHYT của học sinh trong năm này được theo dõi qua nhà trường.');
             }
+            $type = $record['poverty_type'];
+            $allowed = $type === 'MEDIUM' ? ['PURCHASED', 'NOT_PURCHASED', 'UNKNOWN'] : ['ISSUED', 'NOT_ISSUED', 'UNKNOWN'];
+            if (!in_array($status, $allowed, true)) throw new \InvalidArgumentException('Trạng thái thẻ BHYT không phù hợp với diện hộ.');
             $this->execute('INSERT INTO household_medium_bhyt_purchases
                 (village_id,household_id,citizen_id,insurance_year,purchase_status,updated_by)
                 VALUES (:village_id,:household_id,:citizen_id,:insurance_year,:purchase_status,:user_id)
                 ON DUPLICATE KEY UPDATE purchase_status=VALUES(purchase_status),updated_by=VALUES(updated_by)',
                 $this->withTenant(['household_id' => (int) $record['household_id'], 'citizen_id' => $citizenId,
                     'insurance_year' => $purchase['year'], 'purchase_status' => $status, 'user_id' => $userId]));
-            $period = $this->healthInsuranceEligibility()->recordMediumPurchase($citizenId, (int) $record['household_id'], $purchase['year'], $status === 'PURCHASED', $userId);
+            $period = $this->healthInsuranceEligibility()->recordHouseholdCard($citizenId, (int) $record['household_id'], $purchase['year'], $type, in_array($status, ['PURCHASED', 'ISSUED'], true), $userId);
             $this->db->commit();
             return $period;
         } catch (\Throwable $error) {
