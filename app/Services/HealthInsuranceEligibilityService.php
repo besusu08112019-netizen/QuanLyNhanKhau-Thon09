@@ -31,7 +31,9 @@ final class HealthInsuranceEligibilityService extends BaseModel
         $age = AgePolicy::ageFromDate($dateOfBirth, $referenceDate);
         if ($age === null) return null;
 
-        if ($age < 18) {
+        $yearStart = DateTimeImmutable::createFromInterface($referenceDate)->setDate((int) $referenceDate->format('Y'), 1, 1);
+        // The school year at the start of the insurance year determines the full calendar-year period.
+        if (AgePolicy::isStudent($dateOfBirth, $yearStart)) {
             return ['type' => self::TYPE_STUDENT, 'source' => self::SOURCE_AGE_RULE, 'age' => $age];
         }
 
@@ -81,7 +83,8 @@ final class HealthInsuranceEligibilityService extends BaseModel
             $changed = $this->endSupersededSystemRecords($citizenId, $householdId, $year, $target['type'] ?? null, $userId, $requestMeta) > 0;
             $legacy = $this->legacyHealthInsuranceFields($citizenId);
             if (($target['type'] ?? null) !== null && !$this->hasPriorityRecord($citizenId, $year) && !$this->hasLegacyPriorityInsurance($legacy)) {
-                $changed = $this->ensureActiveRecord($citizenId, $householdId, $year, $target['type'], $target['source'], $this->yearStart($year), null, $userId, $requestMeta) || $changed;
+                $effectiveTo = $target['type'] === self::TYPE_STUDENT ? $this->yearEnd($year) : null;
+                $changed = $this->ensureActiveRecord($citizenId, $householdId, $year, $target['type'], $target['source'], $this->yearStart($year), $effectiveTo, $userId, $requestMeta) || $changed;
             }
             if ($changed || $this->effectiveRecordForCitizen($citizenId)) $this->recalculateLegacyFields($citizenId, $userId);
             if ($startedTransaction) $this->db->commit();
@@ -263,8 +266,9 @@ final class HealthInsuranceEligibilityService extends BaseModel
     {
         $rows = $this->fetchAll(
             'SELECT * FROM citizen_health_insurance_records
-             WHERE citizen_id=:citizen_id AND insurance_year=:insurance_year AND status=:status AND deleted_at IS NULL
-               AND insurance_source IN (:age_source,:medium_source)
+             WHERE citizen_id=:citizen_id AND status=:status AND deleted_at IS NULL
+               AND ((insurance_year=:insurance_year AND insurance_source IN (:age_source,:medium_source))
+                 OR (insurance_year<:student_year AND insurance_type=:student_type AND insurance_source=:student_source))
                AND ' . $this->tenantWhere('citizen_health_insurance_records'),
             $this->withTenant([
                 'citizen_id' => $citizenId,
@@ -272,16 +276,20 @@ final class HealthInsuranceEligibilityService extends BaseModel
                 'status' => self::ACTIVE,
                 'age_source' => self::SOURCE_AGE_RULE,
                 'medium_source' => self::SOURCE_HOUSEHOLD_MEDIUM,
+                'student_year' => $year,
+                'student_type' => self::TYPE_STUDENT,
+                'student_source' => self::SOURCE_AGE_RULE,
             ])
         );
         $ended = 0;
         foreach ($rows as $row) {
-            $keep = $row['insurance_type'] === $targetType
+            $recordYear = (int) $row['insurance_year'];
+            $keep = $recordYear === $year && $row['insurance_type'] === $targetType
                 && (int) $row['household_id'] === $householdId
                 && ($targetType !== self::TYPE_MEDIUM_HOUSEHOLD || $row['insurance_source'] === self::SOURCE_HOUSEHOLD_MEDIUM)
                 && ($targetType === self::TYPE_MEDIUM_HOUSEHOLD || $row['insurance_source'] === self::SOURCE_AGE_RULE);
             if (!$keep) {
-                $this->endRecord($row, $this->yearEnd($year), $userId, $requestMeta);
+                $this->endRecord($row, $row['effective_to'] ?: $this->yearEnd($recordYear), $userId, $requestMeta);
                 $ended++;
             }
         }
@@ -304,7 +312,17 @@ final class HealthInsuranceEligibilityService extends BaseModel
                 'status' => self::ACTIVE,
             ])
         );
-        if ($existing) return false;
+        if ($existing) {
+            if ($type !== self::TYPE_STUDENT || $source !== self::SOURCE_AGE_RULE || $existing['effective_to'] !== null) return false;
+            $this->execute(
+                'UPDATE citizen_health_insurance_records SET effective_to=:effective_to, updated_by=:user
+                 WHERE id=:id AND effective_to IS NULL AND ' . $this->tenantWhere('citizen_health_insurance_records'),
+                $this->withTenant(['id' => (int) $existing['id'], 'effective_to' => $to, 'user' => $userId])
+            );
+            $after = array_replace($existing, ['effective_to' => $to, 'updated_by' => $userId]);
+            $this->writeChangeLog('update', $after, $existing, $after, $userId, $requestMeta);
+            return true;
+        }
 
         $columns = ['citizen_id','household_id','insurance_type','insurance_source','insurance_year','effective_from','effective_to','status','legacy_snapshot_json','note','created_by','updated_by'];
         $params = [
@@ -349,16 +367,25 @@ final class HealthInsuranceEligibilityService extends BaseModel
     {
         $record = $this->effectiveRecordForCitizen($citizenId);
         $legacy = $this->legacyHealthInsuranceFields($citizenId);
+        $legacyEndDate = $legacy['health_insurance_end_date'] ?? null;
+        $legacyGroup = mb_strtolower(trim((string) ($legacy['health_insurance_group'] ?? '')));
+        $legacyStudent = in_array($legacyGroup, ['học sinh', 'hoc sinh'], true);
+        // Keep the last card visible as expired in the existing BHYT reports.
+        if (!$record && $legacyStudent && $legacyEndDate !== null) return;
         if (!$record && $this->mustPreserveUnknownLegacy($citizenId, $legacy)) return;
 
         $hasInsurance = $record ? 1 : 0;
         $shouldWriteCompatibilityDetails = $record && !$this->legacyCurrentlyInsured($legacy);
         $shouldPreserveLegacyDetails = $record && $this->legacyCurrentlyInsured($legacy);
+        $studentRecord = ($record['insurance_type'] ?? null) === self::TYPE_STUDENT && ($record['insurance_source'] ?? null) === self::SOURCE_AGE_RULE;
+        $fillStudentEndDate = $studentRecord && ($legacyStudent || $legacyGroup === '')
+            && ($legacyEndDate === null || ($legacyEndDate < $record['effective_from'] && str_ends_with($legacyEndDate, '-12-31')));
+        $shouldWriteCompatibilityDetails = $shouldWriteCompatibilityDetails || $fillStudentEndDate;
         $this->execute(
             'UPDATE citizens
              SET has_health_insurance=:has_health_insurance,
-                 health_insurance_group=CASE WHEN :has_health_insurance_for_group=1 THEN COALESCE(:group_name, health_insurance_group) WHEN :preserve_group=1 THEN health_insurance_group ELSE NULL END,
-                 health_insurance_start_date=CASE WHEN :has_health_insurance_for_start=1 THEN COALESCE(:start_date, health_insurance_start_date) WHEN :preserve_start=1 THEN health_insurance_start_date ELSE NULL END,
+                 health_insurance_group=CASE WHEN :has_health_insurance_for_group THEN COALESCE(:group_name, health_insurance_group) WHEN :preserve_group THEN health_insurance_group ELSE NULL END,
+                 health_insurance_start_date=CASE WHEN :has_health_insurance_for_start THEN COALESCE(:start_date, health_insurance_start_date) WHEN :preserve_start THEN health_insurance_start_date ELSE NULL END,
                  health_insurance_end_date=:end_date,
                  updated_by=:user
              WHERE id=:id AND ' . $this->tenantWhere('citizens'),
@@ -436,6 +463,7 @@ final class HealthInsuranceEligibilityService extends BaseModel
             'SELECT * FROM citizen_health_insurance_records
              WHERE citizen_id=:citizen_id AND status=:status AND deleted_at IS NULL
                AND effective_from <= CURDATE() AND (effective_to IS NULL OR effective_to >= CURDATE())
+               AND (insurance_type <> "STUDENT" OR insurance_source <> "AGE_RULE" OR insurance_year = YEAR(CURDATE()))
                AND ' . $this->tenantWhere('citizen_health_insurance_records') . '
              ORDER BY CASE
                 WHEN insurance_type IN ("POLICY","OTHER") AND insurance_source IN ("POLICY_RECORD","MANUAL") THEN 1

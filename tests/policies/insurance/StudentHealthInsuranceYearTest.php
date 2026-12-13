@@ -1,0 +1,68 @@
+<?php
+
+use App\Core\Database;
+use App\Core\TenantContext;
+use App\Services\HealthInsuranceEligibilityService as Eligibility;
+
+policy_test('Student BHYT uses the school year at January 1 for the full insurance year', function (): void {
+    $birthday = '2008-02-15';
+    foreach (['2026-01-01', '2026-08-01', '2026-12-31'] as $day) {
+        policy_assert_same(Eligibility::TYPE_STUDENT, Eligibility::classify($birthday, true, new DateTimeImmutable($day))['type'], $day);
+    }
+    policy_assert_same(null, Eligibility::classify($birthday, false, new DateTimeImmutable('2027-01-01'))['type'], 'Graduates have no next student period');
+    policy_assert_same(Eligibility::TYPE_MEDIUM_HOUSEHOLD, Eligibility::classify($birthday, true, new DateTimeImmutable('2027-01-01'))['type'], 'Existing other eligibility still applies');
+    policy_assert_same(Eligibility::TYPE_STUDENT, Eligibility::classify('2009-02-15', false, new DateTimeImmutable('2027-01-01'))['type'], 'Continuing students are eligible for another calendar year');
+});
+
+policy_test('Student BHYT keeps the graduation-year expiry and renews continuing students on synchronization', function (): void {
+    $db = new PDO('sqlite::memory:', options: [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);
+    $clock = '2026-08-01';
+    $db->sqliteCreateFunction('DATABASE', static fn() => 'fixture');
+    $db->sqliteCreateFunction('CURDATE', static function () use (&$clock) { return $clock; });
+    $db->sqliteCreateFunction('YEAR', static fn($date) => (int) substr($date, 0, 4));
+    $db->exec("
+        ATTACH DATABASE ':memory:' AS INFORMATION_SCHEMA;
+        CREATE TABLE INFORMATION_SCHEMA.COLUMNS (TABLE_SCHEMA TEXT, TABLE_NAME TEXT, COLUMN_NAME TEXT);
+        CREATE TABLE households (id INTEGER PRIMARY KEY, village_id INTEGER, status TEXT);
+        CREATE TABLE household_poverty_records (id INTEGER PRIMARY KEY, village_id INTEGER, household_id INTEGER, poverty_type TEXT, status TEXT, deleted_at TEXT, effective_from TEXT, effective_to TEXT);
+        CREATE TABLE citizens (id INTEGER PRIMARY KEY, village_id INTEGER, household_id INTEGER, date_of_birth TEXT, status TEXT, has_health_insurance INTEGER, health_insurance_group TEXT, health_insurance_start_date TEXT, health_insurance_end_date TEXT, health_insurance_number TEXT, health_insurance_facility TEXT, updated_by INTEGER);
+        CREATE TABLE citizen_health_insurance_records (id INTEGER PRIMARY KEY, village_id INTEGER, citizen_id INTEGER, household_id INTEGER, insurance_type TEXT, insurance_source TEXT, insurance_year INTEGER, effective_from TEXT, effective_to TEXT, status TEXT, deleted_at TEXT, legacy_snapshot_json TEXT, note TEXT, created_by INTEGER, updated_by INTEGER);
+        CREATE TABLE citizen_health_insurance_change_logs (id INTEGER PRIMARY KEY, village_id INTEGER, record_id INTEGER, citizen_id INTEGER, household_id INTEGER, action TEXT, before_json TEXT, after_json TEXT, actor_user_id INTEGER, ip_address TEXT, user_agent TEXT);
+        INSERT INTO households VALUES (1,1,'ACTIVE');
+        INSERT INTO citizens VALUES
+            (1,1,1,'2008-02-15','ACTIVE',0,NULL,NULL,NULL,NULL,NULL,NULL),
+            (2,1,1,'2009-02-15','ACTIVE',1,'hoc sinh','2026-01-01',NULL,NULL,NULL,NULL),
+            (3,1,1,'2009-02-15','ACTIVE',1,'hoc sinh','2026-01-01','2026-11-30','recorded-card',NULL,NULL);
+        INSERT INTO citizen_health_insurance_records (village_id,citizen_id,household_id,insurance_type,insurance_source,insurance_year,effective_from,status)
+            VALUES (1,2,1,'STUDENT','AGE_RULE',2026,'2026-01-01','ACTIVE');
+    ");
+    $metadata = $db->prepare("INSERT INTO INFORMATION_SCHEMA.COLUMNS VALUES ('fixture', ?, ?)");
+    foreach (['households', 'household_poverty_records', 'citizens', 'citizen_health_insurance_records', 'citizen_health_insurance_change_logs'] as $table) {
+        foreach ($db->query("PRAGMA table_info($table)") as $column) $metadata->execute([$table, $column['name']]);
+    }
+    $database = new ReflectionProperty(Database::class, 'pdo');
+    $tenant = new ReflectionProperty(TenantContext::class, 'current');
+    $previousDatabase = $database->getValue();
+    $previousTenant = $tenant->getValue();
+    $database->setValue(null, $db);
+    $tenant->setValue(null, ['id' => 1]);
+
+    try {
+        $service = new Eligibility();
+        $sync = static function () use ($service, &$clock): void {
+            foreach ([1, 2, 3] as $id) $service->synchronizeCitizen($id, 7, new DateTimeImmutable($clock));
+        };
+        $expiryDates = static fn() => $db->query('SELECT health_insurance_end_date FROM citizens ORDER BY id')->fetchAll(PDO::FETCH_COLUMN);
+        $sync();
+        policy_assert_same(['2026-12-31', '2026-12-31', '2026-11-30'], $expiryDates(), 'Keep the school insurance date and any explicit date already entered.');
+        $clock = '2027-01-01';
+        $sync();
+        $sync();
+        policy_assert_same(['2026-12-31', '2027-12-31', '2026-11-30'], $expiryDates(), 'Only continuing students get the next default December 31.');
+        $renewed = $db->query('SELECT citizen_id FROM citizen_health_insurance_records WHERE insurance_year=2027 ORDER BY citizen_id')->fetchAll(PDO::FETCH_COLUMN);
+        policy_assert_same([2, 3], $renewed, 'Retry creates no duplicates, and the graduate receives no new student record.');
+    } finally {
+        $database->setValue(null, $previousDatabase);
+        $tenant->setValue(null, $previousTenant);
+    }
+});
