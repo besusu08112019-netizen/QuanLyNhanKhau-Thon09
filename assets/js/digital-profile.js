@@ -125,7 +125,7 @@
       .register({ key: 'digitalProfile.profile.print', handler: () => window.TenantAppPrint?.currentScreen({ title: 'Hồ sơ số', orientation: 'portrait', showSummary: false }) || show('Print Framework is not ready', 'warning') })
       .register({ key: 'digitalProfile.citizen.open', handler: ({ dataset }) => window.showPerson?.(dataset.citizenId || dataset.openCitizen) })
       .register({ key: 'digitalProfile.citizen.edit', handler: ({ dataset }) => editCitizenFromAction(dataset.citizenId || dataset.editCitizen) })
-      .register({ key: 'digitalProfile.member.presence', handler: ({ target, dataset }) => saveMemberPresence(target, dataset.presence) })
+      .register({ key: 'digitalProfile.member.presence', handler: ({ target }) => saveMemberPresence(target) })
       .register({ key: 'digitalProfile.profile.link', handler: ({ dataset }) => openLink(dataset.profileSection || dataset.profileLink) })
       .register({ key: 'digitalProfile.note.edit', handler: ({ target }) => editNoteFromAction(target) })
       .register({ key: 'digitalProfile.note.delete', handler: ({ target, dataset }) => deleteNoteFromAction(target, dataset.noteId || dataset.deleteNote) })
@@ -553,57 +553,45 @@
   function renderMembers(members) {
     members = dataItems(members);
     if (!members.length) return '';
-    const canUpdate = can('citizen', 'update');
-    return '<section class="mb-3" id="digitalProfileMembers"><h6 class="border-bottom pb-2 mb-2">Danh sách nhân khẩu</h6>'
-      + '<div class="d-md-none d-grid gap-2">' + members.map(row => renderMobileHouseholdMember(row, canUpdate)).join('') + '</div>'
-      + '<div class="d-none d-md-block table-responsive"><table class="table table-sm align-middle"><thead><tr><th>Mã NK</th><th>Họ tên</th><th>Quan hệ</th><th>Ngày sinh</th><th>Giới tính</th><th>Trạng thái</th><th></th></tr></thead><tbody>'
-      + members.map(row => '<tr><td>' + esc(row.citizen_code || '') + '</td><td><button class="btn btn-link p-0 fw-semibold" type="button" data-platform-action="digitalProfile.citizen.open" data-citizen-id="' + Number(row.id || 0) + '">' + esc(row.full_name || '') + '</button></td><td>' + esc(row.relationship || row.relationship_to_head || '') + '</td><td>' + esc(birthDateText(row.date_of_birth || row.birth_year || row.year_of_birth)) + '</td><td data-member-presence-label="' + Number(row.id || 0) + '">' + esc(memberStatusText(row)) + '</td><td class="text-end"><div class="d-flex gap-1 justify-content-end"><button class="btn btn-sm btn-outline-primary" type="button" data-platform-action="digitalProfile.citizen.open" data-citizen-id="' + Number(row.id || 0) + '">Xem</button>' + (canUpdate ? '<button class="btn btn-sm btn-outline-secondary" type="button" data-platform-action="digitalProfile.citizen.edit" data-citizen-id="' + Number(row.id || 0) + '">Sửa</button>' : '') + '</div></td></tr>').join('')
+    return '<section class="mb-3" id="digitalProfileMembers"><h6 class="border-bottom pb-2 mb-2">Danh sách nhân khẩu</h6><div class="table-responsive"><table class="table table-sm align-middle"><thead><tr><th>Mã NK</th><th>Họ tên</th><th>Quan hệ</th><th>Ngày sinh</th><th>Giới tính</th><th>Trạng thái</th><th></th></tr></thead><tbody>'
+      + members.map(row => '<tr><td>' + esc(row.citizen_code || '') + '</td><td><button class="btn btn-link p-0 fw-semibold" type="button" data-platform-action="digitalProfile.citizen.open" data-citizen-id="' + Number(row.id || 0) + '">' + esc(row.full_name || '') + '</button></td><td>' + esc(row.relationship || row.relationship_to_head || '') + '</td><td>' + esc(birthDateText(row.date_of_birth || row.birth_year || row.year_of_birth)) + '</td><td>' + esc(row.gender || row.gender_label || '') + '</td><td>' + renderMemberPresence(row) + '</td><td class="text-end"><div class="d-flex gap-1 justify-content-end"><button class="btn btn-sm btn-outline-primary" type="button" data-platform-action="digitalProfile.citizen.open" data-citizen-id="' + Number(row.id || 0) + '">Xem</button>' + (can('citizen', 'update') ? '<button class="btn btn-sm btn-outline-secondary" type="button" data-platform-action="digitalProfile.citizen.edit" data-citizen-id="' + Number(row.id || 0) + '">Sửa</button>' : '') + '</div></td></tr>').join('')
       + '</tbody></table></div></section>';
   }
 
   const memberPresenceLabels = { AT_HOME: 'Ở nhà', AWAY: 'Đi vắng' };
 
-  function renderMobileHouseholdMember(row, canUpdate) {
+  function renderMemberPresence(row) {
+    const label = '<span data-saved-presence-label>' + esc(memberStatusText(row)) + '</span>';
     const id = Number(row.id || 0);
-    const name = row.full_name || 'Nhân khẩu';
     const presence = String(row.presence_status || '').toUpperCase();
-    const editable = canUpdate && id > 0 && row.is_current_member !== false
-      && row.life_status !== 'DECEASED' && row.residency_status !== 'TRANSFERRED_OUT'
-      && (presence === 'AT_HOME' || presence === 'AWAY');
-    const metadata = [row.citizen_code, row.relationship || row.relationship_to_head,
-      birthDateText(row.date_of_birth || row.birth_year || row.year_of_birth), row.gender || row.gender_label]
-      .filter(hasValue).map(esc).join(' · ');
-    const controls = editable
-      ? '<div class="d-flex flex-wrap gap-2 mt-2" role="group" aria-label="Trạng thái của ' + esc(name) + '" data-member-presence="' + id + '">'
-        + Object.entries(memberPresenceLabels).map(([value, label]) =>
-          '<button type="button" class="btn btn-outline-primary py-2' + (value === presence ? ' active' : '')
-          + '" aria-pressed="' + (value === presence) + '" data-platform-action="digitalProfile.member.presence" data-presence="' + value + '">' + label + '</button>'
-        ).join('') + '</div>'
-      : '<div class="small mt-2">' + esc(memberStatusText(row)) + '</div>';
-    return '<article class="border rounded p-2" aria-label="' + esc(name) + '">'
-      + '<div class="d-flex justify-content-between align-items-start gap-2">'
-      + '<button class="btn btn-link p-0 fw-semibold text-start" type="button" data-platform-action="digitalProfile.citizen.open" data-citizen-id="' + id + '">' + esc(name) + '</button>'
-      + (canUpdate ? '<button class="btn btn-sm btn-outline-secondary" type="button" data-platform-action="digitalProfile.citizen.edit" data-citizen-id="' + id + '">Sửa</button>' : '')
-      + '</div><div class="small text-muted">' + metadata + '</div>' + controls + '</article>';
+    if (!can('citizen', 'update') || !id || row.is_current_member === false
+        || row.life_status === 'DECEASED' || row.residency_status === 'TRANSFERRED_OUT'
+        || !Object.hasOwn(memberPresenceLabels, presence)) return label;
+
+    const options = Object.entries(memberPresenceLabels).map(([value, text]) =>
+      '<option value="' + value + '"' + (value === presence ? ' selected' : '') + '>' + text + '</option>'
+    ).join('');
+    return '<div class="d-none d-md-block">' + label + '</div>'
+      + '<div class="d-flex d-md-none flex-column align-items-start gap-1" data-member-presence="' + id + '" data-saved-presence="' + presence + '">'
+      + '<select class="form-select form-select-sm w-auto" aria-label="Trạng thái của ' + esc(row.full_name || 'nhân khẩu') + '">' + options + '</select>'
+      + '<button type="button" class="btn btn-sm btn-outline-primary" data-platform-action="digitalProfile.member.presence">Lưu</button></div>';
   }
 
-  async function saveMemberPresence(button, presence) {
+  async function saveMemberPresence(button) {
     const group = button.closest('[data-member-presence]');
     const id = Number(group?.dataset.memberPresence || 0);
+    const select = group?.querySelector('select');
+    const presence = select?.value;
     if (!id || !(presence === 'AT_HOME' || presence === 'AWAY') || button.disabled
-        || button.getAttribute('aria-pressed') === 'true' || !requirePermission('citizen', 'update')) return;
-    const buttons = $$('button[data-presence]', group);
-    buttons.forEach(item => { item.disabled = true; });
+        || group.dataset.savedPresence === presence || !requirePermission('citizen', 'update')) return;
+    button.disabled = true;
+    select.disabled = true;
     group.setAttribute('aria-busy', 'true');
     try {
       const updated = await api('/api/persons/' + id, { method: 'PUT', body: { presence_status: presence } });
       if (!updated || updated.presence_status !== presence) throw new Error('Chưa xác nhận được trạng thái đã lưu.');
-      buttons.forEach(item => {
-        const selected = item.dataset.presence === presence;
-        item.classList.toggle('active', selected);
-        item.setAttribute('aria-pressed', String(selected));
-      });
-      const desktopLabel = group.closest('#digitalProfileMembers')?.querySelector('[data-member-presence-label="' + id + '"]');
+      group.dataset.savedPresence = presence;
+      const desktopLabel = group.parentElement.querySelector('[data-saved-presence-label]');
       if (desktopLabel) desktopLabel.textContent = memberPresenceLabels[presence];
       const timeline = group.closest('[data-household-profile]')?.querySelector('[data-household-pane="timeline"]');
       if (timeline) timeline.dataset.loaded = '0';
@@ -612,7 +600,8 @@
     } catch (error) {
       show(error.message || 'Không lưu được trạng thái nhân khẩu.', 'danger');
     } finally {
-      buttons.forEach(item => { item.disabled = false; });
+      button.disabled = false;
+      select.disabled = false;
       group.removeAttribute('aria-busy');
     }
   }
