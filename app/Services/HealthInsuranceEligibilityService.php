@@ -237,7 +237,7 @@ final class HealthInsuranceEligibilityService extends BaseModel
                     WHERE previous.citizen_id=c.id AND previous.village_id=c.village_id
                     AND previous.insurance_source="DISABILITY_ANNUAL" AND previous.deleted_at IS NULL)))';
         $eligible = 'SELECT c.id, c.household_id, c.health_insurance_start_date,
-            c.health_insurance_group, c.has_health_insurance
+            c.health_insurance_group, c.has_health_insurance, c.identity_number
             FROM citizens c WHERE ' . $this->tenantWhere('c', 'citizens') . ' AND ' . $current . ' AND ' . $scope . '
             AND EXISTS (SELECT 1 FROM citizen_policy_records p INNER JOIN policy_subject_types t
                 ON t.id=p.policy_type_id AND t.village_id=p.village_id
@@ -266,9 +266,11 @@ final class HealthInsuranceEligibilityService extends BaseModel
                         AND insurance_source="DISABILITY_ANNUAL" AND status="ACTIVE" AND deleted_at IS NULL)',
                     $period + ['period_village' => $period['village_id'], 'period_citizen' => (int) $row['id'], 'period_year' => $year]);
                 $this->execute('UPDATE citizens SET has_health_insurance=1, health_insurance_group=:insurance_group,
+                    health_insurance_number=COALESCE(NULLIF(TRIM(health_insurance_number),\'\'),:personal_identifier),
                     health_insurance_start_date=:start_date,
                     health_insurance_end_date=:end_date WHERE id=:id AND ' . $this->tenantWhere('citizens'),
-                    $this->withTenant(['id' => (int) $row['id'], 'insurance_group' => InsurancePolicy::DISABILITY_GROUP, 'start_date' => $start, 'end_date' => $to]));
+                    $this->withTenant(['id' => (int) $row['id'], 'insurance_group' => InsurancePolicy::DISABILITY_GROUP,
+                        'personal_identifier' => InsurancePolicy::personalIdentifier($row['identity_number']), 'start_date' => $start, 'end_date' => $to]));
             }
             if ($ownsTransaction) $this->db->commit();
             return count($rows);

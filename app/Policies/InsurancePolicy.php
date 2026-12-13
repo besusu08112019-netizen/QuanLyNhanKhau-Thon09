@@ -88,6 +88,12 @@ final class InsurancePolicy
         return self::normalize($group) === 'nguoi khuyet tat';
     }
 
+    public static function personalIdentifier(?string $value): ?string
+    {
+        $value = trim((string) $value);
+        return preg_match('/\A[0-9]{12}\z/', $value) === 1 ? $value : null;
+    }
+
     public static function disabilityGroupSql(string $alias): string
     {
         return 'LOWER(TRIM(COALESCE(' . $alias . '.health_insurance_group,""))) IN ("người khuyết tật","nguoi khuyet tat")';

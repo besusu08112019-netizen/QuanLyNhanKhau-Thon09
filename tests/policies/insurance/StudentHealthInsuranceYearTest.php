@@ -43,6 +43,8 @@ policy_test('Student BHYT keeps the graduation-year expiry and renews continuing
         INSERT INTO citizen_health_insurance_records (village_id,citizen_id,household_id,insurance_type,insurance_source,insurance_year,effective_from,status)
             VALUES (1,2,1,'STUDENT','AGE_RULE',2026,'2026-01-01','ACTIVE');
     ");
+    $db->exec("ALTER TABLE citizens ADD identity_number TEXT;
+        UPDATE citizens SET identity_number='012345678901' WHERE id IN (2,3);");
     $metadata = $db->prepare("INSERT INTO INFORMATION_SCHEMA.COLUMNS VALUES ('fixture', ?, ?)");
     foreach (['policy_subject_types', 'citizen_policy_records', 'households', 'household_poverty_records', 'citizens', 'citizen_health_insurance_records', 'citizen_health_insurance_change_logs'] as $table) {
         foreach ($db->query("PRAGMA table_info($table)") as $column) $metadata->execute([$table, $column['name']]);
@@ -116,12 +118,13 @@ policy_test('Student BHYT keeps the graduation-year expiry and renews continuing
         policy_assert_same(1, (int) $db->query("SELECT COUNT(*) FROM citizen_health_insurance_records WHERE citizen_id=2 AND insurance_source='DISABILITY_ANNUAL'")->fetchColumn(), 'Saving again does not duplicate the period.');
         $db->exec("INSERT INTO citizen_policy_records VALUES (3,1,3,1,'ACTIVE',NULL,'2026-08-06',NULL);
             UPDATE citizens SET has_health_insurance=1, health_insurance_group=NULL,
-                health_insurance_start_date='2027-02-06', health_insurance_end_date=NULL WHERE id=3;");
+                health_insurance_start_date='2027-02-06', health_insurance_end_date=NULL, health_insurance_number=NULL WHERE id=3;");
         policy_assert_same(1, $service->renewDisabilityCards($date), 'The scheduled job backfills an older policy without another save.');
         $backfilled = $db->query('SELECT * FROM citizens WHERE id=3')->fetch();
         policy_assert_same(\App\Policies\InsurancePolicy::DISABILITY_GROUP, $backfilled['health_insurance_group'], 'A blank legacy group is populated.');
         policy_assert_same('2027-02-06', $backfilled['health_insurance_start_date'], 'An existing start date within the same year is preserved.');
         policy_assert_same('2027-12-31', $backfilled['health_insurance_end_date'], 'The backfilled card expires at year-end.');
+        policy_assert_same('012345678901', $backfilled['health_insurance_number'], 'A blank number uses the personal identifier and preserves leading zeros.');
         policy_assert_same(0, $service->renewDisabilityCards($date), 'Scheduled retries do not duplicate a backfill.');
     } finally {
         $database->setValue(null, $previousDatabase);
