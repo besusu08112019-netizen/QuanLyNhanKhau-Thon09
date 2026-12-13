@@ -819,4 +819,19 @@ test('disability policy compares the recorded citizen health insurance group', a
   const opened = page.waitForRequest(request => new URL(request.url()).pathname === '/api/persons/101');
   await dialog.getByRole('button', { name: 'Mở hồ sơ nhân khẩu' }).click();
   await opened;
+  const citizenDetail = page.locator('#detailModal');
+  await citizenDetail.locator('[data-bs-dismiss="modal"]').first().click();
+  await expect(citizenDetail).toBeHidden();
+  card = { ...card, can_update: true };
+  await page.route('**/api/persons/101', route => route.fulfill(payload({
+    id: 101, household_id: 1, household_code: 'H001', full_name: record.full_name, citizen_code: record.citizen_code,
+    has_health_insurance: 1, health_insurance_group: card.group, health_insurance_end_date: card.end_date,
+  })));
+  await button.click();
+  await dialog.getByRole('button', { name: 'Cập nhật BHYT trong Nhân khẩu' }).click();
+  const editor = page.locator('#personModal');
+  await expect(editor).toBeVisible();
+  await expect(editor.locator('input[name="id"]')).toHaveValue('101');
+  await expect(group).toHaveValue('Người khuyết tật');
+  await expect(group).toBeInViewport();
 });

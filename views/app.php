@@ -940,7 +940,7 @@
   <script charset="utf-8" src="/assets/js/complaints.min.js"></script>
   <script charset="utf-8" src="/assets/js/work-tasks.min.js"></script>
   <script charset="utf-8" src="/assets/js/policy-alerts.min.js"></script>
-  <script charset="utf-8" src="/assets/js/policy-subjects.min.js?v=20261213-disability-bhyt-annual"></script>
+  <script charset="utf-8" src="/assets/js/policy-subjects.min.js?v=20261213-disability-bhyt-citizen-link"></script>
   <script charset="utf-8" src="/assets/js/module-dashboards.min.js?v=bhyt-kpi-click-hotfix-20260915-1"></script>
   <dialog id="dataQualityRecordsDialog" class="border-0 rounded-4 p-3 shadow" style="width:min(950px, calc(100% - 2rem));max-height:85vh" aria-labelledby="dataQualityRecordsTitle">
     <div class="d-flex align-items-center justify-content-between mb-3">

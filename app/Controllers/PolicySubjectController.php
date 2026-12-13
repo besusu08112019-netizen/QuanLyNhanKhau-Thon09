@@ -94,7 +94,8 @@ final class PolicySubjectController extends BaseController
                 $group = $enrolled ? ($citizen['health_insurance_group'] ?? null) : null;
                 $row['citizen_health_insurance'] = ['confirmed_disability_group' => $enrolled && InsurancePolicy::isDisabilityGroup($group),
                     'group' => $group, 'enrolled' => $enrolled, 'expiry_label' => $enrolled ? ($citizen['health_insurance_expiry_label'] ?? null) : null,
-                    'end_date' => $enrolled ? ($citizen['health_insurance_end_date'] ?? null) : null];
+                    'end_date' => $enrolled ? ($citizen['health_insurance_end_date'] ?? null) : null,
+                    'can_update' => $this->users()->can($user, 'citizen', 'update')];
             }
         }
         $this->ok($row);
