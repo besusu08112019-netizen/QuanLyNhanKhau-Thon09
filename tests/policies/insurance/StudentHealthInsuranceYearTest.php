@@ -44,7 +44,8 @@ policy_test('Student BHYT keeps the graduation-year expiry and renews continuing
         INSERT INTO citizen_health_insurance_records (village_id,citizen_id,household_id,insurance_type,insurance_source,insurance_year,effective_from,status)
             VALUES (1,2,1,'STUDENT','AGE_RULE',2026,'2026-01-01','ACTIVE');
     ");
-    $db->exec("ALTER TABLE citizens ADD identity_number TEXT;
+    $db->exec("ALTER TABLE citizens ADD occupation TEXT;
+        ALTER TABLE citizens ADD identity_number TEXT;
         UPDATE citizens SET identity_number='012345678901' WHERE id IN (2,3);");
     $metadata = $db->prepare("INSERT INTO INFORMATION_SCHEMA.COLUMNS VALUES ('fixture', ?, ?)");
     foreach (['policy_subject_types', 'citizen_policy_records', 'households', 'household_poverty_records', 'citizens', 'citizen_health_insurance_records', 'citizen_health_insurance_change_logs'] as $table) {
@@ -150,6 +151,14 @@ policy_test('Student BHYT keeps the graduation-year expiry and renews continuing
             policy_assert_same(['status' => 'ACTIVE', 'effective_to' => '2027-12-31'], $row, 'The current period remains valid through December 31.');
             policy_assert_same(0, $service->endHouseholdCardCoverage(9, $householdType, 2027, 7), 'Closing again is idempotent.');
         }
+        $db->exec("INSERT INTO citizens (id,village_id,household_id,date_of_birth,status,has_health_insurance,occupation,health_insurance_group)
+            VALUES (4,1,1,'2009-09-14','ACTIVE',0,'hoc sinh',NULL),
+                   (5,1,1,'2009-09-14','ACTIVE',1,'hoc sinh','Ho gia dinh'),
+                   (6,1,1,'2008-09-14','ACTIVE',0,'hoc sinh',NULL)");
+        $service->synchronizeStudentCards(new DateTimeImmutable($clock));
+        $groups = $db->query('SELECT health_insurance_group FROM citizens WHERE id>=4 ORDER BY id')->fetchAll(PDO::FETCH_COLUMN);
+        policy_assert_same([\App\Policies\InsurancePolicy::STUDENT_GROUP, 'Ho gia dinh', null], $groups, 'Backfill adds missing eligible school groups, preserves other groups and skips graduates.');
+        policy_assert_same('2027-12-31', $db->query('SELECT health_insurance_end_date FROM citizens WHERE id=4')->fetchColumn(), 'A backfilled school card ends on December 31.');
     } finally {
         $database->setValue(null, $previousDatabase);
         $tenant->setValue(null, $previousTenant);

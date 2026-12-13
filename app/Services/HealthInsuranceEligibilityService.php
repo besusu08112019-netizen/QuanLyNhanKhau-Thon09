@@ -126,14 +126,26 @@ final class HealthInsuranceEligibilityService extends BaseModel
         if (!$this->schemaAvailable()) throw new RuntimeException('Student BHYT schema is incomplete');
         $year = (int) $today->format('Y');
         $current = (new \App\Models\PopulationStatistics())->currentCitizenCondition('c');
+        $schoolProfile = [];
+        if ($this->columnExists('citizens', 'occupation')) {
+            $schoolProfile[] = 'LOWER(TRIM(c.occupation)) IN ("học sinh","hoc sinh","sinh viên","sinh vien")';
+        }
+        foreach (['pupil', 'student'] as $field) {
+            if ($this->columnExists('citizens', $field)) $schoolProfile[] = 'c.' . $field . '=1';
+        }
+        $unclassifiedStudent = $schoolProfile ? 'OR (TRIM(COALESCE(c.health_insurance_group,\'\'))=\'\'
+                AND c.date_of_birth>=:school_birth_cutoff AND (' . implode(' OR ', $schoolProfile) . '))' : '';
+        $schoolBirthYear = AgePolicy::academicYear(new DateTimeImmutable($this->yearStart($year))) - AgePolicy::STUDENT_MAX_ACADEMIC_AGE;
         $citizens = $this->fetchAll(
             'SELECT c.id FROM citizens c WHERE ' . $current . ' AND ' . $this->tenantWhere('c', 'citizens') . '
              AND c.date_of_birth >= :birth_cutoff
              AND (LOWER(TRIM(c.health_insurance_group)) IN ("học sinh","hoc sinh","học sinh - sinh viên","hoc sinh - sinh vien","sinh viên","sinh vien")
                 OR EXISTS (SELECT 1 FROM citizen_health_insurance_records r
                     WHERE r.citizen_id=c.id AND r.village_id=c.village_id AND r.insurance_type="STUDENT" AND r.insurance_source="AGE_RULE"
-                    AND r.insurance_year>=:previous_year AND r.status="ACTIVE" AND r.deleted_at IS NULL))',
-            $this->withTenant(['birth_cutoff' => $this->yearStart($year - AgePolicy::STUDENT_MAX_ACADEMIC_AGE - 2), 'previous_year' => $year - 1])
+                    AND r.insurance_year>=:previous_year AND r.status="ACTIVE" AND r.deleted_at IS NULL)
+                ' . $unclassifiedStudent . ')',
+            $this->withTenant(['birth_cutoff' => $this->yearStart($year - AgePolicy::STUDENT_MAX_ACADEMIC_AGE - 2),
+                'previous_year' => $year - 1, 'school_birth_cutoff' => $this->yearStart($schoolBirthYear)])
         );
         foreach ($citizens as $citizen) {
             $this->synchronizeCitizen((int) $citizen['id'], null, $today);
