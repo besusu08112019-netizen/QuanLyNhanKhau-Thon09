@@ -52,7 +52,7 @@ final class HealthInsuranceEligibilityService extends BaseModel
     public static function legacyGroupForType(?string $type): ?string
     {
         return match ($type) {
-            self::TYPE_STUDENT => 'Học sinh',
+            self::TYPE_STUDENT => InsurancePolicy::STUDENT_GROUP,
             self::TYPE_MEDIUM_HOUSEHOLD => 'Hộ trung bình',
             self::TYPE_POOR_HOUSEHOLD => 'Hộ nghèo',
             self::TYPE_NEAR_POOR_HOUSEHOLD => 'Hộ cận nghèo',
@@ -118,6 +118,25 @@ final class HealthInsuranceEligibilityService extends BaseModel
         );
         foreach ($citizens as $citizen) {
             $this->synchronizeCitizen((int) $citizen['id'], $userId, $referenceDate, $requestMeta);
+        }
+    }
+
+    public function synchronizeStudentCards(DateTimeInterface $today): void
+    {
+        if (!$this->schemaAvailable()) throw new RuntimeException('Student BHYT schema is incomplete');
+        $year = (int) $today->format('Y');
+        $current = (new \App\Models\PopulationStatistics())->currentCitizenCondition('c');
+        $citizens = $this->fetchAll(
+            'SELECT c.id FROM citizens c WHERE ' . $current . ' AND ' . $this->tenantWhere('c', 'citizens') . '
+             AND c.date_of_birth >= :birth_cutoff
+             AND (LOWER(TRIM(c.health_insurance_group)) IN ("học sinh","hoc sinh","học sinh - sinh viên","hoc sinh - sinh vien","sinh viên","sinh vien")
+                OR EXISTS (SELECT 1 FROM citizen_health_insurance_records r
+                    WHERE r.citizen_id=c.id AND r.village_id=c.village_id AND r.insurance_type="STUDENT" AND r.insurance_source="AGE_RULE"
+                    AND r.insurance_year>=:previous_year AND r.status="ACTIVE" AND r.deleted_at IS NULL))',
+            $this->withTenant(['birth_cutoff' => $this->yearStart($year - AgePolicy::STUDENT_MAX_ACADEMIC_AGE - 2), 'previous_year' => $year - 1])
+        );
+        foreach ($citizens as $citizen) {
+            $this->synchronizeCitizen((int) $citizen['id'], 0, $today);
         }
     }
 
@@ -527,7 +546,7 @@ final class HealthInsuranceEligibilityService extends BaseModel
         if ($this->legacyCurrentlyInsured($legacy) && InsurancePolicy::isDisabilityGroup($legacy['health_insurance_group'])) return;
         $legacyEndDate = $legacy['health_insurance_end_date'] ?? null;
         $legacyGroup = mb_strtolower(trim((string) ($legacy['health_insurance_group'] ?? '')));
-        $legacyStudent = in_array($legacyGroup, ['học sinh', 'hoc sinh'], true);
+        $legacyStudent = InsurancePolicy::isStudentGroup($legacy['health_insurance_group'] ?? null);
         // Keep the last card visible as expired in the existing BHYT reports.
         if (!$record && $legacyStudent && $legacyEndDate !== null) return;
         if (!$record && $this->mustPreserveUnknownLegacy($citizenId, $legacy)) return;
@@ -542,6 +561,8 @@ final class HealthInsuranceEligibilityService extends BaseModel
             && in_array($legacyGroup, ['hộ trung bình', 'ho trung binh', ''], true)
             && $legacyEndDate === null;
         $shouldWriteCompatibilityDetails = $shouldWriteCompatibilityDetails || $fillStudentEndDate || $fillMediumEndDate;
+        $normalizeStudentGroup = $studentRecord && ($legacyStudent || $legacyGroup === '');
+        $fillStudentStart = $normalizeStudentGroup && empty($legacy['health_insurance_start_date']);
         $this->execute(
             'UPDATE citizens
              SET has_health_insurance=:has_health_insurance,
@@ -553,8 +574,8 @@ final class HealthInsuranceEligibilityService extends BaseModel
             $this->withTenant([
                 'id' => $citizenId,
                 'has_health_insurance' => $hasInsurance,
-                'has_health_insurance_for_group' => $shouldWriteCompatibilityDetails ? 1 : 0,
-                'has_health_insurance_for_start' => $shouldWriteCompatibilityDetails ? 1 : 0,
+                'has_health_insurance_for_group' => $shouldWriteCompatibilityDetails || $normalizeStudentGroup ? 1 : 0,
+                'has_health_insurance_for_start' => $shouldWriteCompatibilityDetails || $fillStudentStart ? 1 : 0,
                 'preserve_group' => $shouldPreserveLegacyDetails ? 1 : 0,
                 'preserve_start' => $shouldPreserveLegacyDetails ? 1 : 0,
                 'group_name' => $record ? self::legacyGroupForType((string) $record['insurance_type']) : null,
@@ -591,6 +612,7 @@ final class HealthInsuranceEligibilityService extends BaseModel
     private function hasLegacyPriorityInsurance(array $legacy): bool
     {
         if (!$this->legacyCurrentlyInsured($legacy)) return false;
+        if (InsurancePolicy::isStudentGroup($legacy['health_insurance_group'] ?? null)) return false;
         $group = mb_strtolower(trim((string) ($legacy['health_insurance_group'] ?? '')));
         if ($group === '') return false;
         foreach (['hộ trung bình', 'ho trung binh', 'hộ gia đình', 'ho gia dinh', 'học sinh', 'hoc sinh'] as $nonPriority) {

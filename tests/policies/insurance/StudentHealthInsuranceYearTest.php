@@ -65,10 +65,12 @@ policy_test('Student BHYT keeps the graduation-year expiry and renews continuing
         $expiryDates = static fn() => $db->query('SELECT health_insurance_end_date FROM citizens ORDER BY id')->fetchAll(PDO::FETCH_COLUMN);
         $sync();
         policy_assert_same(['2026-12-31', '2026-12-31', '2026-11-30'], $expiryDates(), 'Keep the school insurance date and any explicit date already entered.');
+        policy_assert_same(\App\Policies\InsurancePolicy::STUDENT_GROUP, $db->query('SELECT health_insurance_group FROM citizens WHERE id=3')->fetchColumn(), 'The recorded group matches the citizen form even when the date was set explicitly.');
         $clock = '2027-01-01';
-        $sync();
-        $sync();
+        $service->synchronizeStudentCards(new DateTimeImmutable($clock));
+        $service->synchronizeStudentCards(new DateTimeImmutable($clock));
         policy_assert_same(['2026-12-31', '2027-12-31', '2026-11-30'], $expiryDates(), 'Only continuing students get the next default December 31.');
+        policy_assert_same('2027-01-01', $db->query('SELECT health_insurance_start_date FROM citizens WHERE id=2')->fetchColumn(), 'An annual renewal starts on January 1.');
         $renewed = $db->query('SELECT citizen_id FROM citizen_health_insurance_records WHERE insurance_year=2027 ORDER BY citizen_id')->fetchAll(PDO::FETCH_COLUMN);
         policy_assert_same([2, 3], $renewed, 'Retry creates no duplicates, and the graduate receives no new student record.');
         $period = $service->recordHouseholdCard(1, 1, 2026, 'MEDIUM', true, 7);

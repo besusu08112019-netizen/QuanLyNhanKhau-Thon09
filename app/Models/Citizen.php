@@ -50,7 +50,7 @@ final class Citizen extends BaseModel
     private const TEMPORARY_RESIDENCE_COLUMNS = ['temporary_residence_start_date','temporary_residence_end_date'];
 
     private const HEALTH_INSURANCE_GROUPS = [
-        'Hộ gia đình', 'Người nghèo', 'Cận nghèo', 'Trẻ em dưới 6 tuổi', 'Học sinh - Sinh viên',
+        'Hộ gia đình', 'Người nghèo', 'Cận nghèo', 'Trẻ em dưới 6 tuổi', InsurancePolicy::STUDENT_GROUP,
         'Người lao động', 'Người hưởng lương hưu', 'Người có công', 'Người cao tuổi', InsurancePolicy::DISABILITY_GROUP, 'Khác',
     ];
 
@@ -526,6 +526,9 @@ final class Citizen extends BaseModel
 
     private function withHealthInsuranceExpiryWarning(array $row): array
     {
+        if (InsurancePolicy::isStudentGroup($row['health_insurance_group'] ?? null)) {
+            $row['health_insurance_group'] = InsurancePolicy::STUDENT_GROUP;
+        }
         if ((int) ($row['has_health_insurance'] ?? 0) === 1) {
             $row['health_insurance_number'] = InsurancePolicy::personalIdentifier($row['identity_number'] ?? null)
                 ?? $row['health_insurance_number'] ?? null;

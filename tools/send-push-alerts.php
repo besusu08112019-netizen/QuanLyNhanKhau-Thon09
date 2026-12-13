@@ -47,6 +47,18 @@ try {
     try {
         $file = $directory . '/push-alert-digest.json';
         $today = $now->format('Y-m-d');
+        $studentYear = $now->format('Y');
+        $studentStamp = $directory . '/student-bhyt-sync-year';
+        if (!is_file($studentStamp) || trim((string) file_get_contents($studentStamp)) !== $studentYear) {
+            try {
+                (new HealthInsuranceEligibilityService())->synchronizeStudentCards($now);
+                if (file_put_contents($studentStamp, $studentYear, LOCK_EX) !== strlen($studentYear)) {
+                    throw new RuntimeException('Could not save student BHYT synchronization year');
+                }
+            } catch (Throwable $error) {
+                fwrite(STDERR, 'Student BHYT synchronization failed for ' . $host . ': ' . $error->getMessage() . PHP_EOL);
+            }
+        }
         $renewalStamp = $directory . '/bhyt-identifier-sync-date';
         if (!is_file($renewalStamp) || trim((string) file_get_contents($renewalStamp)) !== $today) {
             try {

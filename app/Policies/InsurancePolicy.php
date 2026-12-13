@@ -88,6 +88,13 @@ final class InsurancePolicy
         return self::normalize($group) === 'nguoi khuyet tat';
     }
 
+    public const STUDENT_GROUP = 'Học sinh - Sinh viên';
+
+    public static function isStudentGroup(?string $group): bool
+    {
+        return in_array(self::normalize($group), ['hoc sinh', 'hoc sinh sinh vien', 'sinh vien'], true);
+    }
+
     public static function personalIdentifier(?string $value): ?string
     {
         $value = trim((string) $value);
