@@ -71,6 +71,8 @@ policy_test('Student BHYT keeps the graduation-year expiry and renews continuing
         $service->synchronizeStudentCards(new DateTimeImmutable($clock));
         policy_assert_same(['2026-12-31', '2027-12-31', '2026-11-30'], $expiryDates(), 'Only continuing students get the next default December 31.');
         policy_assert_same('2027-01-01', $db->query('SELECT health_insurance_start_date FROM citizens WHERE id=2')->fetchColumn(), 'An annual renewal starts on January 1.');
+        policy_assert_same(7, (int) $db->query('SELECT updated_by FROM citizens WHERE id=2')->fetchColumn(), 'An automated renewal preserves the last human editor.');
+        policy_assert_same(null, $db->query('SELECT created_by FROM citizen_health_insurance_records WHERE citizen_id=2 AND insurance_year=2027')->fetchColumn(), 'An automated renewal uses no foreign-key actor.');
         $renewed = $db->query('SELECT citizen_id FROM citizen_health_insurance_records WHERE insurance_year=2027 ORDER BY citizen_id')->fetchAll(PDO::FETCH_COLUMN);
         policy_assert_same([2, 3], $renewed, 'Retry creates no duplicates, and the graduate receives no new student record.');
         $period = $service->recordHouseholdCard(1, 1, 2026, 'MEDIUM', true, 7);

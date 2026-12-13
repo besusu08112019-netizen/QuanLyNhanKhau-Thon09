@@ -62,7 +62,7 @@ final class HealthInsuranceEligibilityService extends BaseModel
         };
     }
 
-    public function synchronizeCitizen(int $citizenId, int $userId, ?DateTimeInterface $referenceDate = null, array $requestMeta = []): void
+    public function synchronizeCitizen(int $citizenId, ?int $userId, ?DateTimeInterface $referenceDate = null, array $requestMeta = []): void
     {
         if (!$this->schemaAvailable()) {
             $this->logMissingSchema('synchronizeCitizen', $citizenId);
@@ -136,7 +136,7 @@ final class HealthInsuranceEligibilityService extends BaseModel
             $this->withTenant(['birth_cutoff' => $this->yearStart($year - AgePolicy::STUDENT_MAX_ACADEMIC_AGE - 2), 'previous_year' => $year - 1])
         );
         foreach ($citizens as $citizen) {
-            $this->synchronizeCitizen((int) $citizen['id'], 0, $today);
+            $this->synchronizeCitizen((int) $citizen['id'], null, $today);
         }
     }
 
@@ -427,7 +427,7 @@ final class HealthInsuranceEligibilityService extends BaseModel
         return (bool) $row;
     }
 
-    private function endSupersededSystemRecords(int $citizenId, int $householdId, int $year, ?string $targetType, int $userId, array $requestMeta): int
+    private function endSupersededSystemRecords(int $citizenId, int $householdId, int $year, ?string $targetType, ?int $userId, array $requestMeta): int
     {
         $rows = $this->fetchAll(
             'SELECT * FROM citizen_health_insurance_records
@@ -466,7 +466,7 @@ final class HealthInsuranceEligibilityService extends BaseModel
         return $ended;
     }
 
-    private function ensureActiveRecord(int $citizenId, int $householdId, int $year, string $type, string $source, string $from, ?string $to, int $userId, array $requestMeta): bool
+    private function ensureActiveRecord(int $citizenId, int $householdId, int $year, string $type, string $source, string $from, ?string $to, ?int $userId, array $requestMeta): bool
     {
         $existing = $this->fetchOne(
             'SELECT * FROM citizen_health_insurance_records
@@ -515,23 +515,23 @@ final class HealthInsuranceEligibilityService extends BaseModel
         return true;
     }
 
-    private function setCoverageEnd(array $row, string $end, int $userId, array $requestMeta): void
+    private function setCoverageEnd(array $row, string $end, ?int $userId, array $requestMeta): void
     {
         $this->execute(
-            'UPDATE citizen_health_insurance_records SET effective_to=:end, updated_by=:user
+            'UPDATE citizen_health_insurance_records SET effective_to=:end, updated_by=COALESCE(:user,updated_by)
              WHERE id=:id AND ' . $this->tenantWhere('citizen_health_insurance_records'),
             $this->withTenant(['id' => (int) $row['id'], 'end' => $end, 'user' => $userId])
         );
-        $after = array_replace($row, ['effective_to' => $end, 'updated_by' => $userId]);
+        $after = array_replace($row, ['effective_to' => $end, 'updated_by' => $userId ?? $row['updated_by']]);
         $this->writeChangeLog('update', $after, $row, $after, $userId, $requestMeta);
     }
 
-    private function endRecord(array $row, string $effectiveTo, int $userId, array $requestMeta): void
+    private function endRecord(array $row, string $effectiveTo, ?int $userId, array $requestMeta): void
     {
         $before = $row;
         $this->execute(
             'UPDATE citizen_health_insurance_records
-             SET status=:ended, effective_to=:effective_to, updated_by=:user
+             SET status=:ended, effective_to=:effective_to, updated_by=COALESCE(:user,updated_by)
              WHERE id=:id AND status=:active AND ' . $this->tenantWhere('citizen_health_insurance_records'),
             $this->withTenant(['id' => (int) $row['id'], 'ended' => self::ENDED, 'active' => self::ACTIVE, 'effective_to' => $effectiveTo, 'user' => $userId])
         );
@@ -539,7 +539,7 @@ final class HealthInsuranceEligibilityService extends BaseModel
         $this->writeChangeLog('end', $after, $before, $after, $userId, $requestMeta);
     }
 
-    private function recalculateLegacyFields(int $citizenId, int $userId): void
+    private function recalculateLegacyFields(int $citizenId, ?int $userId): void
     {
         $record = $this->effectiveRecordForCitizen($citizenId);
         $legacy = $this->legacyHealthInsuranceFields($citizenId);
@@ -569,7 +569,7 @@ final class HealthInsuranceEligibilityService extends BaseModel
                  health_insurance_group=CASE WHEN :has_health_insurance_for_group THEN COALESCE(:group_name, health_insurance_group) WHEN :preserve_group THEN health_insurance_group ELSE NULL END,
                  health_insurance_start_date=CASE WHEN :has_health_insurance_for_start THEN COALESCE(:start_date, health_insurance_start_date) WHEN :preserve_start THEN health_insurance_start_date ELSE NULL END,
                  health_insurance_end_date=:end_date,
-                 updated_by=:user
+                 updated_by=COALESCE(:user,updated_by)
              WHERE id=:id AND ' . $this->tenantWhere('citizens'),
             $this->withTenant([
                 'id' => $citizenId,
@@ -659,7 +659,7 @@ final class HealthInsuranceEligibilityService extends BaseModel
         );
     }
 
-    private function writeChangeLog(string $action, ?array $record, ?array $before, ?array $after, int $userId, array $requestMeta): void
+    private function writeChangeLog(string $action, ?array $record, ?array $before, ?array $after, ?int $userId, array $requestMeta): void
     {
         $columns = ['record_id','citizen_id','household_id','action','before_json','after_json','actor_user_id','ip_address','user_agent'];
         $params = [
