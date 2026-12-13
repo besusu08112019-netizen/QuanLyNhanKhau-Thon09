@@ -13,6 +13,7 @@ final class InsurancePolicy
     public const EXPIRY_EXPIRED = 'EXPIRED';
     public const EXPIRY_UNKNOWN = 'UNKNOWN';
     public const EXPIRY_INDEFINITE = 'INDEFINITE';
+    public const DISABILITY_GROUP = 'Người khuyết tật';
 
     public const STUDENT_OCCUPATION = StudentStatusService::STUDENT_LABEL;
     public const ELDERLY_OCCUPATION = 'Người cao tuổi (' . AgePolicy::ELDERLY_OCCUPATION_DEFAULT_AGE . '+)';
@@ -82,10 +83,24 @@ final class InsurancePolicy
         return false;
     }
 
+    public static function isDisabilityGroup(?string $group): bool
+    {
+        return self::normalize($group) === 'nguoi khuyet tat';
+    }
+
+    public static function disabilityGroupSql(string $alias): string
+    {
+        return 'LOWER(TRIM(COALESCE(' . $alias . '.health_insurance_group,""))) IN ("người khuyết tật","nguoi khuyet tat")';
+    }
+
     public static function hasIndefiniteHealthInsurance(array $row, ?\DateTimeInterface $today = null): bool
     {
         $hasInsurance = (int) ($row['has_health_insurance'] ?? $row['hasHealthInsurance'] ?? 0) === 1;
         if (!$hasInsurance) return false;
+        $group = $row['health_insurance_group'] ?? $row['healthInsuranceGroup'] ?? null;
+        if (self::isDisabilityGroup($group)) {
+            return trim((string) ($row['health_insurance_end_date'] ?? $row['healthInsuranceEndDate'] ?? '')) === '';
+        }
 
         $zone = new \DateTimeZone('Asia/Ho_Chi_Minh');
         $businessToday = $today
@@ -124,10 +139,13 @@ final class InsurancePolicy
     {
         if (!$hasColumn) return '0=1';
 
-        return self::enrolledConditionSql($alias, true)
+        $elderly = self::enrolledConditionSql($alias, true)
             . ' AND ' . $alias . '.date_of_birth IS NOT NULL'
             . ' AND ' . AgePolicy::ageSql($alias) . ' >= ' . self::DEFAULT_AGE
             . ' AND ' . self::confirmedPolicyConditionSql($alias, true);
+        if (!$groupColumn) return $elderly;
+        return '((' . self::enrolledConditionSql($alias) . ' AND ' . self::disabilityGroupSql($alias)
+            . ' AND ' . $alias . '.health_insurance_end_date IS NULL) OR (NOT (' . self::disabilityGroupSql($alias) . ') AND ' . $elderly . '))';
     }
 
     public static function enrolledConditionSql(string $alias = 'c', bool $hasColumn = true): string

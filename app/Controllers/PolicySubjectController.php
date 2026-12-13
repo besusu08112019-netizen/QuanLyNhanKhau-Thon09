@@ -6,7 +6,9 @@ use App\Core\BaseController;
 use App\Core\ExportEncoding;
 use App\Core\SimplePdf;
 use App\Core\TenantConfig;
+use App\Models\Citizen;
 use App\Models\PolicySubject;
+use App\Policies\InsurancePolicy;
 use Throwable;
 
 final class PolicySubjectController extends BaseController
@@ -82,9 +84,18 @@ final class PolicySubjectController extends BaseController
 
     public function show(string $id): void
     {
-        $this->requirePermission('policy_subjects', 'read');
+        $user = $this->requirePermission('policy_subjects', 'read');
         $row = $this->policySubjects->findRecord((int) $id);
         if (!$row) $this->fail('Không tìm thấy hồ sơ chính sách', 404);
+        if (($row['policy_type_code'] ?? '') === 'DISABLED_PERSON' && $this->users()->can($user, 'citizen', 'read')) {
+            $citizen = (new Citizen())->find((int) $row['citizen_id']);
+            if ($citizen) {
+                $enrolled = (int) ($citizen['has_health_insurance'] ?? 0) === 1;
+                $group = $enrolled ? ($citizen['health_insurance_group'] ?? null) : null;
+                $row['citizen_health_insurance'] = ['confirmed_disability_group' => $enrolled && InsurancePolicy::isDisabilityGroup($group),
+                    'group' => $group, 'enrolled' => $enrolled, 'expiry_label' => $enrolled ? ($citizen['health_insurance_expiry_label'] ?? null) : null];
+            }
+        }
         $this->ok($row);
     }
 

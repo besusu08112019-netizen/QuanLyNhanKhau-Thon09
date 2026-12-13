@@ -51,7 +51,7 @@ final class Citizen extends BaseModel
 
     private const HEALTH_INSURANCE_GROUPS = [
         'Hộ gia đình', 'Người nghèo', 'Cận nghèo', 'Trẻ em dưới 6 tuổi', 'Học sinh - Sinh viên',
-        'Người lao động', 'Người hưởng lương hưu', 'Người có công', 'Người cao tuổi', 'Khác',
+        'Người lao động', 'Người hưởng lương hưu', 'Người có công', 'Người cao tuổi', InsurancePolicy::DISABILITY_GROUP, 'Khác',
     ];
 
     private const LABOR_FIELDS = [
@@ -618,7 +618,8 @@ final class Citizen extends BaseModel
         $legacyCategory = 'NULLIF(TRIM(COALESCE(' . $alias . '.health_insurance_group,"")),"")';
         $baseCategory = 'COALESCE(' . $recordCategory . ', ' . $legacyCategory . ', "Chưa xác định diện")';
         $householdBasedCoverage = '((' . $baseCategory . ' IN ("Hộ gia đình","Hộ trung bình") OR ' . $this->householdMediumHealthInsuranceRecordSql($alias) . ') AND NOT (' . $this->higherPriorityHealthInsuranceRecordSql($alias) . '))';
-        return 'CASE WHEN (' . $this->householdMediumConditionSql('h') . ') AND ' . $householdBasedCoverage . ' THEN "Hộ trung bình" ELSE ' . $baseCategory . ' END';
+        return 'CASE WHEN ' . InsurancePolicy::enrolledConditionSql($alias) . ' AND ' . InsurancePolicy::disabilityGroupSql($alias)
+            . ' THEN "' . InsurancePolicy::DISABILITY_GROUP . '" WHEN (' . $this->householdMediumConditionSql('h') . ') AND ' . $householdBasedCoverage . ' THEN "Hộ trung bình" ELSE ' . $baseCategory . ' END';
     }
 
     private function healthInsuranceRecordCategoryLabelSql(string $alias): string

@@ -42,3 +42,12 @@ policy_test('InsurancePolicy compatibility facade remains stable', function (): 
     policy_assert_same(InsurancePolicy::defaultOccupationForDateOfBirth('1956-07-29', $today), HealthInsuranceDefaultService::defaultOccupationForDateOfBirth('1956-07-29', $today), 'Facade DOB default must match InsurancePolicy.');
     policy_assert_same(InsurancePolicy::defaultForLaborOccupation('hoc sinh'), HealthInsuranceDefaultService::defaultForLaborOccupation('hoc sinh'), 'Facade occupation default must match InsurancePolicy.');
 });
+
+policy_test('A recorded disability card can be open-ended without treating every disability record as insured', function (): void {
+    $citizen = ['date_of_birth' => '1990-10-12', 'disabled_person' => 1];
+    policy_assert_false(InsurancePolicy::hasIndefiniteHealthInsurance($citizen), 'Disability status alone does not establish enrollment.');
+    $card = $citizen + ['has_health_insurance' => 1, 'health_insurance_group' => InsurancePolicy::DISABILITY_GROUP];
+    policy_assert_true(InsurancePolicy::hasIndefiniteHealthInsurance($card), 'An enrolled disability card without an end date is open-ended at any age.');
+    policy_assert_false(InsurancePolicy::hasIndefiniteHealthInsurance($card + ['health_insurance_end_date' => '2026-12-31']), 'An explicit card end date still applies.');
+    policy_assert_true(in_array(InsurancePolicy::DISABILITY_GROUP, \App\Models\Citizen::healthInsuranceGroups(), true), 'The citizen editor exposes the disability group.');
+});

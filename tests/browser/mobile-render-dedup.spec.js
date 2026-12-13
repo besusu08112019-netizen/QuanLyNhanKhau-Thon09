@@ -797,3 +797,26 @@ for (const [type, label] of [['POOR', 'Hộ nghèo'], ['NEAR_POOR', 'Hộ cận 
     expect((await response).request().postDataJSON()).toEqual({ purchase_status: 'ISSUED' });
   });
 }
+
+test('disability policy compares the recorded citizen health insurance group', async ({ page }) => {
+  await openAuthenticatedApp(page);
+  const record = { id: 7, citizen_id: 101, citizen_code: 'NK101', full_name: 'Nguyen A', policy_type_code: 'DISABLED_PERSON', policy_type_name: 'Người khuyết tật', status: 'ACTIVE' };
+  let card = { enrolled: false };
+  await page.route('**/api/policy-subjects/records?**', route => route.fulfill(payload({ items: [record], total: 1, totalPages: 1 })));
+  await page.route('**/api/policy-subjects/records/7', route => route.fulfill(payload({ ...record, citizen_health_insurance: card })));
+  const group = page.locator('select[name="healthInsuranceGroup"]');
+  await expect(group.locator('option', { hasText: 'Người khuyết tật' })).toHaveCount(1);
+  await page.evaluate(() => window.TenantAppPlatform.navigation.navigate('policySubjects'));
+  const button = page.locator('[data-platform-action="policySubjects.detail"][data-id="7"]').filter({ visible: true }).first();
+  await button.click();
+  const dialog = page.locator('#policySubjectDetailModal');
+  await expect(dialog).toContainText('Chưa ghi nhận thẻ BHYT');
+  await dialog.locator('[data-bs-dismiss="modal"]').first().click();
+  await expect(dialog).toBeHidden();
+  card = { enrolled: true, confirmed_disability_group: true, group: 'Người khuyết tật', expiry_label: 'Không thời hạn' };
+  await button.click();
+  await expect(dialog).toContainText('Không thời hạn');
+  const opened = page.waitForRequest(request => new URL(request.url()).pathname === '/api/persons/101');
+  await dialog.getByRole('button', { name: 'Mở hồ sơ nhân khẩu' }).click();
+  await opened;
+});
