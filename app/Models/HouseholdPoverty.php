@@ -358,6 +358,8 @@ final class HouseholdPoverty extends BaseModel
                 if ($birthday > $ageDate && $birthday <= $alertUntil) $row['turns_70_on'] = $birthday->format('Y-m-d');
             }
             $row['is_student'] = !$historical && $row['is_current_member'] && \App\Policies\AgePolicy::isStudent($row['date_of_birth'], $today);
+            $row['bhyt_via_school'] = $row['is_current_member']
+                && (HealthInsuranceEligibilityService::classify($row['date_of_birth'], false, $ageDate)['type'] ?? null) === HealthInsuranceEligibilityService::TYPE_STUDENT;
             $birthYear = (int) substr((string) $row['date_of_birth'], 0, 4);
             $row['birth_year'] = $birthYear > 0 ? $birthYear : null;
             $row['date_of_birth'] = $birthYear > 0 ? $row['date_of_birth'] : null;
@@ -376,9 +378,13 @@ final class HouseholdPoverty extends BaseModel
             $this->fetchOne('SELECT id FROM household_poverty_records WHERE id=:id AND ' . $this->tenantWhere('household_poverty_records') . ' FOR UPDATE', $this->withTenant(['id' => $recordId]));
             $record = $this->findRecord($recordId);
             $purchase = $record ? $this->insurancePurchaseMembers($record) : null;
-            $members = $purchase && $purchase['ready'] ? array_filter($purchase['members'], static fn(array $member): bool => $member['is_current_member']) : [];
-            if (!in_array($citizenId, array_map('intval', array_column($members, 'id')), true)) {
+            $members = $purchase && $purchase['ready'] ? array_column($purchase['members'], null, 'id') : [];
+            $member = $members[$citizenId] ?? null;
+            if (empty($member['is_current_member'])) {
                 throw new \InvalidArgumentException('Không thể cập nhật BHYT cho thành viên này.');
+            }
+            if ($member['bhyt_via_school']) {
+                throw new \InvalidArgumentException('BHYT của học sinh trong năm này được theo dõi qua nhà trường.');
             }
             $this->execute('INSERT INTO household_medium_bhyt_purchases
                 (village_id,household_id,citizen_id,insurance_year,purchase_status,updated_by)

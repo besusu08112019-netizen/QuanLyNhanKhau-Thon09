@@ -43,7 +43,7 @@
     const p = window.TenantAppPlatform;
     if (!p) return;
     registered = true;
-    p.modules?.upsert?.({ moduleKey: 'povertyManagement', screenId: 'povertyManagement', path: '/poverty', label: 'Hộ nghèo / cận nghèo', mobileLabel: 'Hộ nghèo', icon: 'fa-hand-holding-heart', permissionScope: 'poverty', loaderName: 'loadPovertyManagement', assetPath: '/assets/js/poverty-management.min.js?v=20261213-bhyt-medium-upcoming-70' });
+    p.modules?.upsert?.({ moduleKey: 'povertyManagement', screenId: 'povertyManagement', path: '/poverty', label: 'Hộ nghèo / cận nghèo', mobileLabel: 'Hộ nghèo', icon: 'fa-hand-holding-heart', permissionScope: 'poverty', loaderName: 'loadPovertyManagement', assetPath: '/assets/js/poverty-management.min.js?v=20261213-bhyt-medium-school' });
     p.routes?.upsert?.({ path: '/poverty', moduleKey: 'povertyManagement', screenId: 'povertyManagement', action: 'list' });
     const population = p.menus?.get?.('population');
     if (population && !String(population.items || '').includes('povertyManagement')) {
@@ -417,7 +417,7 @@
       const identity = ['Ng\u00e0y sinh: ' + (birthDate ? [birthDate[3], birthDate[2], birthDate[1]].join('/') : '\u2014'), 'Số căn cước: ' + (member.identity_number || '—')];
       const options = Object.entries(bhytPurchaseLabels).map(([value, label]) =>
         '<option value="' + value + '"' + (value === status ? ' selected' : '') + '>' + label + '</option>').join('');
-      const controls = tracking.ready && !tracking.historical && row.can_mark_insurance_purchase && member.is_current_member
+      const controls = tracking.ready && !tracking.historical && row.can_mark_insurance_purchase && member.is_current_member && !member.bhyt_via_school
         ? '<div class="d-flex gap-2 align-items-center"><select class="form-select form-select-sm" aria-label="Tình trạng mua BHYT của ' + esc(member.full_name) + '">' + options + '</select>'
           + '<button class="btn btn-sm btn-outline-primary text-nowrap" type="button" data-platform-action="poverty.saveBhytPurchase">Lưu</button></div>'
         : '<span>' + esc(bhytPurchaseLabels[status]) + '</span>';
@@ -425,7 +425,9 @@
         : (member.turns_70_on ? ' <span class="badge text-bg-warning">Đủ 70 tuổi ngày ' + esc(member.turns_70_on.split('-').reverse().join('/')) + '</span>' : '');
       const cells = years.map(year => {
         const value = member.purchase_by_year?.[year] || 'UNKNOWN';
-        return '<td data-bhyt-column="' + Number(year) + '">' + (year === tracking.year ? controls : esc(bhytPurchaseLabels[value])) + '</td>';
+        const current = year === tracking.year && !tracking.historical;
+        const content = current && member.bhyt_via_school ? 'Theo dõi qua nhà trường' : (year === tracking.year ? controls : esc(bhytPurchaseLabels[value]));
+        return '<td data-bhyt-column="' + Number(year) + '">' + content + '</td>';
       }).join('');
       return '<tr data-bhyt-member="' + Number(member.id) + '" data-bhyt-record="' + Number(row.id) + '"><th class="fw-normal" scope="row">'
         + '<div><strong>' + esc(member.full_name) + '</strong>' + (member.relationship ? ' <span class="text-muted small">' + esc(member.relationship) + '</span>' : '') + (member.is_student ? ' <span class="badge text-bg-info">Học sinh</span>' : '') + ageBadge + (member.is_current_member ? '' : ' <span class="badge text-bg-secondary">Thành viên cũ</span>') + '<div class="d-flex flex-wrap gap-2 small text-muted">' + identity.map(value => '<span>' + esc(value) + '</span>').join('') + '</div></div>' + '</th>' + cells + '</tr>';
