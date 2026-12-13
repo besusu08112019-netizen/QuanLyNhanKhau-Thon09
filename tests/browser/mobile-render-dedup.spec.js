@@ -573,7 +573,7 @@ test('mobile household profile saves presence for one member without closing', a
   await expect.poll(() => member.locator('[data-member-presence]').evaluate(group => {
     const statusBox = group.querySelector('select').getBoundingClientRect();
     const saveBox = group.querySelector('button').getBoundingClientRect();
-    return saveBox.left >= statusBox.right
+    return statusBox.width >= 96 && saveBox.width <= 64 && saveBox.left >= statusBox.right
       && Math.abs(saveBox.top + saveBox.height / 2 - statusBox.top - statusBox.height / 2) < 2;
   })).toBe(true);
   await status.selectOption('AWAY');

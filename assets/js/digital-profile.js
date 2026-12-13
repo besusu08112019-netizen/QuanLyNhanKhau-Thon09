@@ -573,8 +573,8 @@
     ).join('');
     return '<div class="d-none d-md-block">' + label + '</div>'
       + '<div class="d-flex d-md-none flex-nowrap align-items-center gap-1" data-member-presence="' + id + '" data-saved-presence="' + presence + '">'
-      + '<select class="form-select form-select-sm w-auto" aria-label="Trạng thái của ' + esc(row.full_name || 'nhân khẩu') + '">' + options + '</select>'
-      + '<button type="button" class="btn btn-sm btn-outline-primary text-nowrap" data-platform-action="digitalProfile.member.presence">Lưu</button></div>';
+      + '<select class="form-select form-select-sm w-auto flex-grow-1 flex-shrink-0" style="min-width:7rem" aria-label="Trạng thái của ' + esc(row.full_name || 'nhân khẩu') + '">' + options + '</select>'
+      + '<button type="button" class="btn btn-sm btn-outline-primary text-nowrap w-auto flex-grow-0 flex-shrink-0 px-2" style="flex-basis:auto" data-platform-action="digitalProfile.member.presence">Lưu</button></div>';
   }
 
   async function saveMemberPresence(button) {
