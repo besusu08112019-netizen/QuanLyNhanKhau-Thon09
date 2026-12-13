@@ -3,6 +3,8 @@
 namespace App\Models;
 
 use App\Core\BaseModel;
+use App\Services\HealthInsuranceEligibilityService;
+use DateTimeImmutable;
 use RuntimeException;
 use Throwable;
 
@@ -164,8 +166,9 @@ final class PolicySubject extends BaseModel
         $params = $this->recordParams($data, $userId);
         $this->validateCitizen((int) $params['citizen_id']);
         $this->validateType((int) $params['policy_type_id']);
+        $ownsTransaction = !$this->db->inTransaction();
         try {
-            $this->db->beginTransaction();
+            if ($ownsTransaction) $this->db->beginTransaction();
             $closed = $this->closeCurrentRecord((int) $params['citizen_id'], (int) $params['policy_type_id'], $params['benefit_start_date'], $userId, $requestMeta);
             $columns = ['citizen_id','policy_type_id','benefit_level','decision_number','decision_date','issuing_authority','benefit_start_date','benefit_end_date','status','note','created_by','updated_by'];
             $insert = $params + ['created_by' => $userId, 'updated_by' => $userId];
@@ -174,10 +177,11 @@ final class PolicySubject extends BaseModel
             $row = $this->findRecord($newId, true);
             $this->writeChangeLog('create', $row, null, $row, $userId, $requestMeta);
             foreach ($closed as $item) $this->writeChangeLog('end_active', $item['after'], $item['before'], $item['after'], $userId, $requestMeta);
-            $this->db->commit();
+            $this->syncDisabilityHealthInsurance($row ?: []);
+            if ($ownsTransaction) $this->db->commit();
             return $row ?: [];
         } catch (Throwable $e) {
-            if ($this->db->inTransaction()) $this->db->rollBack();
+            if ($ownsTransaction && $this->db->inTransaction()) $this->db->rollBack();
             throw $e;
         }
     }
@@ -190,6 +194,19 @@ final class PolicySubject extends BaseModel
         $params = $this->recordParams($data + $before, $userId, $before);
         $this->validateCitizen((int) $params['citizen_id']);
         $this->validateType((int) $params['policy_type_id']);
+        $this->db->beginTransaction();
+        try {
+            $after = $this->saveRecordUpdate($id, $before, $params, $userId, $requestMeta);
+            $this->db->commit();
+            return $after;
+        } catch (Throwable $e) {
+            $this->db->rollBack();
+            throw $e;
+        }
+    }
+
+    private function saveRecordUpdate(int $id, array $before, array $params, int $userId, array $requestMeta): array
+    {
         if ((int) $params['citizen_id'] !== (int) $before['citizen_id'] || (int) $params['policy_type_id'] !== (int) $before['policy_type_id']) {
             $newRecord = $this->createRecord($params, $userId, $requestMeta);
             $endDate = date('Y-m-d', strtotime($params['benefit_start_date'] . ' -1 day'));
@@ -203,7 +220,17 @@ final class PolicySubject extends BaseModel
         $this->execute('UPDATE citizen_policy_records SET benefit_level=:benefit_level, decision_number=:decision_number, decision_date=:decision_date, issuing_authority=:issuing_authority, benefit_start_date=:benefit_start_date, benefit_end_date=:benefit_end_date, status=:status, note=:note, updated_by=:user WHERE id=:id AND ' . $this->tenantWhere('citizen_policy_records'), $this->withTenant($params));
         $after = $this->findRecord($id, true) ?: [];
         $this->writeChangeLog('update', $after, $before, $after, $userId, $requestMeta);
+        $this->syncDisabilityHealthInsurance($after);
         return $after;
+    }
+
+    private function syncDisabilityHealthInsurance(array $record): void
+    {
+        $today = new DateTimeImmutable('today');
+        $day = $today->format('Y-m-d');
+        if (($record['policy_type_code'] ?? '') !== 'DISABLED_PERSON' || $record['status'] !== 'ACTIVE'
+            || $record['benefit_start_date'] > $day || (!empty($record['benefit_end_date']) && $record['benefit_end_date'] < $day)) return;
+        (new HealthInsuranceEligibilityService())->renewDisabilityCards($today, (int) $record['citizen_id']);
     }
 
     public function deleteRecord(int $id, int $userId, array $requestMeta = []): void

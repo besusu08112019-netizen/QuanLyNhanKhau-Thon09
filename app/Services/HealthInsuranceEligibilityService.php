@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Core\BaseModel;
 use App\Policies\AgePolicy;
+use App\Policies\InsurancePolicy;
 use DateTimeImmutable;
 use DateTimeInterface;
 use RuntimeException;
@@ -213,7 +214,7 @@ final class HealthInsuranceEligibilityService extends BaseModel
         }
     }
 
-    public function renewDisabilityCards(DateTimeInterface $today): int
+    public function renewDisabilityCards(DateTimeInterface $today, ?int $citizenId = null): int
     {
         foreach (['citizen_policy_records' => 'benefit_end_date', 'policy_subject_types' => 'code',
             'citizens' => 'health_insurance_end_date', 'citizen_health_insurance_records' => 'insurance_source'] as $table => $column) {
@@ -227,35 +228,45 @@ final class HealthInsuranceEligibilityService extends BaseModel
         $from = $this->yearStart($year);
         $to = $this->yearEnd($year);
         $current = (new \App\Models\PopulationStatistics())->currentCitizenCondition('c');
-        $group = \App\Policies\InsurancePolicy::disabilityGroupSql('c');
-        $eligible = 'SELECT c.id, c.household_id, c.village_id, c.health_insurance_start_date
-            FROM citizens c WHERE ' . $this->tenantWhere('c', 'citizens') . ' AND ' . $current . ' AND ' . $group . '
+        $group = InsurancePolicy::disabilityGroupSql('c');
+        $scope = $citizenId !== null ? 'c.id=:citizen_id' : $group . '
             AND c.has_health_insurance=1 AND (c.health_insurance_end_date IS NULL OR c.health_insurance_end_date=:prior_end)
-            AND (c.health_insurance_start_date IS NULL OR c.health_insurance_start_date<=:card_today)
+            AND (c.health_insurance_start_date IS NULL OR c.health_insurance_start_date<=:card_today)';
+        $eligible = 'SELECT c.id, c.household_id, c.health_insurance_start_date,
+            c.health_insurance_group, c.has_health_insurance
+            FROM citizens c WHERE ' . $this->tenantWhere('c', 'citizens') . ' AND ' . $current . ' AND ' . $scope . '
             AND EXISTS (SELECT 1 FROM citizen_policy_records p INNER JOIN policy_subject_types t
                 ON t.id=p.policy_type_id AND t.village_id=p.village_id
                 WHERE p.citizen_id=c.id AND p.village_id=c.village_id AND t.code="DISABLED_PERSON" AND t.is_active=1 AND t.deleted_at IS NULL
                 AND p.status="ACTIVE" AND p.deleted_at IS NULL AND p.benefit_start_date<=:policy_today
                 AND (p.benefit_end_date IS NULL OR p.benefit_end_date>=:policy_end_check)) FOR UPDATE';
 
-        $this->db->beginTransaction();
+        $ownsTransaction = !$this->db->inTransaction();
+        if ($ownsTransaction) $this->db->beginTransaction();
         try {
-            $rows = $this->fetchAll($eligible, $this->withTenant(['prior_end' => $priorEnd, 'card_today' => $day, 'policy_today' => $day, 'policy_end_check' => $day]));
+            $rows = $this->fetchAll($eligible, $this->withTenant(['citizen_id' => $citizenId, 'prior_end' => $priorEnd, 'card_today' => $day, 'policy_today' => $day, 'policy_end_check' => $day]));
             foreach ($rows as $row) {
-                $start = max($from, (string) $row['health_insurance_start_date']);
+                $start = (int) $row['has_health_insurance'] === 1 && InsurancePolicy::isDisabilityGroup($row['health_insurance_group'])
+                    ? max($from, min($day, (string) $row['health_insurance_start_date']))
+                    : $day;
+                $period = $this->withTenant(['citizen' => (int) $row['id'], 'household' => $row['household_id'], 'year' => $year,
+                    'start_date' => $start, 'end_date' => $to, 'note' => 'Kỳ theo dõi BHYT tự động theo hồ sơ người khuyết tật']);
                 $this->execute('INSERT INTO citizen_health_insurance_records
                     (village_id,citizen_id,household_id,insurance_type,insurance_source,insurance_year,effective_from,effective_to,status,note)
-                    VALUES (:village_id,:citizen,:household,"DISABLED_PERSON","DISABILITY_ANNUAL",:year,:start_date,:end_date,"ACTIVE",:note)',
-                    $this->withTenant(['citizen' => (int) $row['id'], 'household' => $row['household_id'], 'year' => $year,
-                        'start_date' => $start, 'end_date' => $to, 'note' => 'Kỳ theo dõi BHYT tự động theo hồ sơ người khuyết tật']));
-                $this->execute('UPDATE citizens SET health_insurance_start_date=:start_date,
+                    SELECT :village_id,:citizen,:household,"DISABLED_PERSON","DISABILITY_ANNUAL",:year,:start_date,:end_date,"ACTIVE",:note
+                    WHERE NOT EXISTS (SELECT 1 FROM citizen_health_insurance_records
+                        WHERE village_id=:period_village AND citizen_id=:period_citizen AND insurance_year=:period_year
+                        AND insurance_source="DISABILITY_ANNUAL" AND status="ACTIVE" AND deleted_at IS NULL)',
+                    $period + ['period_village' => $period['village_id'], 'period_citizen' => (int) $row['id'], 'period_year' => $year]);
+                $this->execute('UPDATE citizens SET has_health_insurance=1, health_insurance_group=:insurance_group,
+                    health_insurance_start_date=:start_date,
                     health_insurance_end_date=:end_date WHERE id=:id AND ' . $this->tenantWhere('citizens'),
-                    $this->withTenant(['id' => (int) $row['id'], 'start_date' => $start, 'end_date' => $to]));
+                    $this->withTenant(['id' => (int) $row['id'], 'insurance_group' => InsurancePolicy::DISABILITY_GROUP, 'start_date' => $start, 'end_date' => $to]));
             }
-            $this->db->commit();
+            if ($ownsTransaction) $this->db->commit();
             return count($rows);
         } catch (Throwable $error) {
-            $this->db->rollBack();
+            if ($ownsTransaction) $this->db->rollBack();
             throw $error;
         }
     }
@@ -470,6 +481,7 @@ final class HealthInsuranceEligibilityService extends BaseModel
     {
         $record = $this->effectiveRecordForCitizen($citizenId);
         $legacy = $this->legacyHealthInsuranceFields($citizenId);
+        if ($this->legacyCurrentlyInsured($legacy) && InsurancePolicy::isDisabilityGroup($legacy['health_insurance_group'])) return;
         $legacyEndDate = $legacy['health_insurance_end_date'] ?? null;
         $legacyGroup = mb_strtolower(trim((string) ($legacy['health_insurance_group'] ?? '')));
         $legacyStudent = in_array($legacyGroup, ['học sinh', 'hoc sinh'], true);

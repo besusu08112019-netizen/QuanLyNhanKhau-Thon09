@@ -96,6 +96,24 @@ policy_test('Student BHYT keeps the graduation-year expiry and renews continuing
         policy_assert_same(0, $service->renewDisabilityCards($renewalDate), 'Retry does not duplicate the annual period.');
         policy_assert_same(['2027-12-31', '2026-12-31', '2026-12-31'], $expiryDates(), 'Paused or unlinked policies keep their existing dates.');
         policy_assert_same(1, (int)$db->query("SELECT COUNT(*) FROM citizen_health_insurance_records WHERE insurance_source='DISABILITY_ANNUAL' AND effective_from='2027-01-01' AND effective_to='2027-12-31'")->fetchColumn(), 'The new cycle is recorded for review.');
+        $db->exec("UPDATE citizen_policy_records SET status='ACTIVE' WHERE citizen_id=2;
+            UPDATE citizens SET has_health_insurance=0,health_insurance_group=NULL,health_insurance_start_date=NULL,
+                health_insurance_end_date=NULL,health_insurance_number='existing-number',health_insurance_facility='existing-facility' WHERE id=2;");
+        $date = new DateTimeImmutable('2027-05-20');
+        $db->beginTransaction();
+        policy_assert_same(1, $service->renewDisabilityCards($date, 2), 'A policy save initializes BHYT for the selected person.');
+        $db->rollBack();
+        policy_assert_same(0, (int) $db->query('SELECT has_health_insurance FROM citizens WHERE id=2')->fetchColumn(), 'The insurance update rolls back with the policy save.');
+        $service->renewDisabilityCards($date, 2);
+        $service->renewDisabilityCards($date, 2);
+        $sync();
+        $saved = $db->query('SELECT * FROM citizens WHERE id=2')->fetch();
+        policy_assert_same(\App\Policies\InsurancePolicy::DISABILITY_GROUP, $saved['health_insurance_group'], 'The disability group stays in the citizen record.');
+        policy_assert_same('2027-05-20', $saved['health_insurance_start_date'], 'Initial period starts on synchronization day.');
+        policy_assert_same('2027-12-31', $saved['health_insurance_end_date'], 'Initial period ends on December 31.');
+        policy_assert_same('existing-number', $saved['health_insurance_number'], 'The known card number stays on file.');
+        policy_assert_same('existing-facility', $saved['health_insurance_facility'], 'The known facility stays on file.');
+        policy_assert_same(1, (int) $db->query("SELECT COUNT(*) FROM citizen_health_insurance_records WHERE citizen_id=2 AND insurance_source='DISABILITY_ANNUAL'")->fetchColumn(), 'Saving again does not duplicate the period.');
     } finally {
         $database->setValue(null, $previousDatabase);
         $tenant->setValue(null, $previousTenant);
