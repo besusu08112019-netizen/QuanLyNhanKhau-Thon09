@@ -43,7 +43,7 @@
     const p = window.TenantAppPlatform;
     if (!p) return;
     registered = true;
-    p.modules?.upsert?.({ moduleKey: 'povertyManagement', screenId: 'povertyManagement', path: '/poverty', label: 'Hộ nghèo / cận nghèo', mobileLabel: 'Hộ nghèo', icon: 'fa-hand-holding-heart', permissionScope: 'poverty', loaderName: 'loadPovertyManagement', assetPath: '/assets/js/poverty-management.min.js?v=20261213-bhyt-medium-member-id' });
+    p.modules?.upsert?.({ moduleKey: 'povertyManagement', screenId: 'povertyManagement', path: '/poverty', label: 'Hộ nghèo / cận nghèo', mobileLabel: 'Hộ nghèo', icon: 'fa-hand-holding-heart', permissionScope: 'poverty', loaderName: 'loadPovertyManagement', assetPath: '/assets/js/poverty-management.min.js?v=20261213-bhyt-medium-member-dob' });
     p.routes?.upsert?.({ path: '/poverty', moduleKey: 'povertyManagement', screenId: 'povertyManagement', action: 'list' });
     const population = p.menus?.get?.('population');
     if (population && !String(population.items || '').includes('povertyManagement')) {
@@ -410,7 +410,8 @@
     if (!tracking.members.length) return title + '<p class="text-muted mb-0">Hộ chưa có thành viên hiện tại.</p></section>';
     return title + setup + '<ul class="list-group list-group-flush">' + tracking.members.map(member => {
       const status = member.purchase_status || 'UNKNOWN';
-      const identity = ['Năm sinh: ' + (member.birth_year || '—'), 'Số căn cước: ' + (member.identity_number || '—')];
+      const birthDate = /^(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.exec(member.date_of_birth || '');
+      const identity = ['Ng\u00e0y sinh: ' + (birthDate ? [birthDate[3], birthDate[2], birthDate[1]].join('/') : '\u2014'), 'Số căn cước: ' + (member.identity_number || '—')];
       const options = Object.entries(bhytPurchaseLabels).map(([value, label]) =>
         '<option value="' + value + '"' + (value === status ? ' selected' : '') + '>' + label + '</option>').join('');
       const controls = tracking.ready && row.can_mark_insurance_purchase && member.is_current_member

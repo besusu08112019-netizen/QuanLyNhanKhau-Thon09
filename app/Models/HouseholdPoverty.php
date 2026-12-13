@@ -329,7 +329,7 @@ final class HouseholdPoverty extends BaseModel
             $row['is_student'] = $row['is_current_member'] && \App\Policies\AgePolicy::isStudent($row['date_of_birth'], $today);
             $birthYear = (int) substr((string) $row['date_of_birth'], 0, 4);
             $row['birth_year'] = $birthYear > 0 ? $birthYear : null;
-            unset($row['date_of_birth']);
+            $row['date_of_birth'] = $birthYear > 0 ? $row['date_of_birth'] : null;
         }
         unset($row);
         return ['year' => $year, 'members' => $rows, 'ready' => $ready];
