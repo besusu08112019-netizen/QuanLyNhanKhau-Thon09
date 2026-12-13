@@ -128,7 +128,7 @@ final class HouseholdPovertyController extends BaseController
         $row = $this->poverty->findRecord((int) $id);
         if (!$row) $this->fail('Không tìm thấy bản ghi hộ nghèo/cận nghèo', 404);
         if ($this->users()->can($user, 'citizen', 'read')) {
-            $row['insurance_purchase'] = $this->poverty->insurancePurchaseMembers($row);
+            $row['insurance_purchase'] = $this->poverty->insurancePurchaseMembers($row, (int) $this->query('bhyt_year', 0));
             $row['can_mark_insurance_purchase'] = $this->users()->can($user, 'poverty', 'update') && $this->users()->can($user, 'citizen', 'update');
         }
         $this->ok($row);

@@ -730,7 +730,12 @@ test('medium household records BHYT purchases independently for each member', as
   const members = [{ id: 101, full_name: 'Nguyen A', date_of_birth: '2012-02-29', identity_number: '001212345678', is_student: true, is_current_member: true }, { id: 102, full_name: 'Tran B', purchase_status: 'NOT_PURCHASED', is_current_member: true }, { id: 103, full_name: 'Le C', is_current_member: false }];
   await page.route('**/api/poverty/records?**', route => route.fulfill(payload({ items: [household], total: 1, totalPages: 1 })));
   await page.route('**/api/poverty/catalogs', route => route.fulfill(payload({})));
-  await page.route('**/api/poverty/records/7', route => route.fulfill(payload({ ...household, insurance_purchase: { year: 2026, ready: true, members }, can_mark_insurance_purchase: true })));
+  await page.route('**/api/poverty/records/7', route => route.fulfill(payload({ ...household, insurance_purchase: { year: 2026, years: [2026, 2025], ready: true, members }, can_mark_insurance_purchase: true })));
+  await page.route('**/api/poverty/records/7?bhyt_year=*', route => {
+    const year = Number(new URL(route.request().url()).searchParams.get('bhyt_year'));
+    return route.fulfill(payload({ ...household, insurance_purchase: { year, years: [2026, 2025], historical: year === 2025, ready: true,
+      members: year === 2025 ? members.map(member => ({ ...member, purchase_status: member.id === 101 ? 'NOT_PURCHASED' : null })) : members }, can_mark_insurance_purchase: true }));
+  });
   await page.route('**/api/poverty/records/7/bhyt/101', route => {
     members[0].purchase_status = route.request().postDataJSON().purchase_status;
     return route.fulfill(payload({ purchase_status: members[0].purchase_status }));
@@ -754,5 +759,12 @@ test('medium household records BHYT purchases independently for each member', as
   await student.getByRole('button', { name: 'Lưu' }).click();
   expect((await saved).ok()).toBe(true);
   await expect(dialog.locator('[data-bhyt-member="102"] select')).toHaveValue('NOT_PURCHASED');
+  const year = dialog.locator('[data-bhyt-year]');
+  await expect(year).toHaveValue('2026');
+  await year.selectOption('2025');
+  await expect(student).toContainText('Chưa mua thẻ');
+  await expect(student.getByRole('button')).toHaveCount(0);
+  await year.selectOption('2026');
+  await expect(student.locator('select')).toHaveValue('PURCHASED');
   await expect(student).toContainText('Học sinh');
 });

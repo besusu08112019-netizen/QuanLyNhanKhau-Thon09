@@ -307,32 +307,49 @@ final class HouseholdPoverty extends BaseModel
         return $row ? $this->normalizeRecord($row) : null;
     }
 
-    public function insurancePurchaseMembers(array $record): ?array
+    public function insurancePurchaseMembers(array $record, ?int $requestedYear = null): ?array
     {
         if (($record['poverty_type'] ?? '') !== 'MEDIUM' || ($record['status'] ?? '') !== 'ACTIVE') return null;
         $today = new \DateTimeImmutable('today', new \DateTimeZone('Asia/Ho_Chi_Minh'));
         $day = $today->format('Y-m-d');
         if ($record['effective_from'] > $day || (!empty($record['effective_to']) && $record['effective_to'] < $day)) return null;
-        $year = (int) $today->format('Y');
+        $currentYear = (int) $today->format('Y');
+        $householdId = (int) $record['household_id'];
         $ready = $this->columnExists('household_medium_bhyt_purchases', 'purchase_status');
-        $purchaseStatus = $ready ? '(SELECT m.purchase_status FROM household_medium_bhyt_purchases m
-            WHERE m.village_id=c.village_id AND m.household_id=c.household_id AND m.citizen_id=c.id AND m.insurance_year=:insurance_year)' : 'NULL';
-        $params = ['household_id' => (int) $record['household_id']];
-        if ($ready) $params['insurance_year'] = $year;
+        $years = [$currentYear];
+        if ($ready) {
+            $historyYears = $this->fetchAll('SELECT DISTINCT insurance_year FROM household_medium_bhyt_purchases
+                WHERE household_id=:household_id AND insurance_year<:current_year AND ' . $this->tenantWhere('household_medium_bhyt_purchases')
+                . ' ORDER BY insurance_year DESC', $this->withTenant(['household_id' => $householdId, 'current_year' => $currentYear]));
+            $years = array_merge($years, array_map('intval', array_column($historyYears, 'insurance_year')));
+        }
+        $year = in_array($requestedYear, $years, true) ? $requestedYear : $currentYear;
+        $historical = $year !== $currentYear;
+        $params = ['household_id' => $householdId];
+        $join = '';
+        $purchaseStatus = 'NULL';
+        if ($ready) {
+            $join = ' LEFT JOIN household_medium_bhyt_purchases m ON m.village_id=c.village_id AND m.citizen_id=c.id
+                AND m.household_id=:purchase_household AND m.insurance_year=:insurance_year';
+            $params += ['purchase_household' => $householdId, 'insurance_year' => $year];
+            $purchaseStatus = 'm.purchase_status';
+        }
         $currentMember = (new PopulationStatistics())->currentCitizenCondition('c');
-        $rows = $this->fetchAll('SELECT c.id, c.full_name, c.date_of_birth, c.identity_number, c.relationship,
+        $scope = $historical ? '(c.household_id=:household_id OR m.citizen_id IS NOT NULL)' : 'c.household_id=:household_id';
+        $rows = $this->fetchAll('SELECT c.id, c.full_name, c.date_of_birth, c.identity_number, c.relationship, c.household_id,
             CASE WHEN ' . $currentMember . ' THEN 1 ELSE 0 END AS is_current_member, ' . $purchaseStatus . ' AS purchase_status
-            FROM citizens c WHERE c.household_id=:household_id AND COALESCE(c.status,"ACTIVE") <> "DELETED" AND '
+            FROM citizens c' . $join . ' WHERE ' . $scope . ' AND COALESCE(c.status,"ACTIVE") <> "DELETED" AND '
             . $this->tenantWhere('c', 'citizens') . ' ORDER BY is_current_member DESC, c.full_name, c.id', $this->withTenant($params));
         foreach ($rows as &$row) {
-            $row['is_current_member'] = (bool) $row['is_current_member'];
-            $row['is_student'] = $row['is_current_member'] && \App\Policies\AgePolicy::isStudent($row['date_of_birth'], $today);
+            $row['is_current_member'] = (bool) $row['is_current_member'] && (int) $row['household_id'] === $householdId;
+            unset($row['household_id']);
+            $row['is_student'] = !$historical && $row['is_current_member'] && \App\Policies\AgePolicy::isStudent($row['date_of_birth'], $today);
             $birthYear = (int) substr((string) $row['date_of_birth'], 0, 4);
             $row['birth_year'] = $birthYear > 0 ? $birthYear : null;
             $row['date_of_birth'] = $birthYear > 0 ? $row['date_of_birth'] : null;
         }
         unset($row);
-        return ['year' => $year, 'members' => $rows, 'ready' => $ready];
+        return ['year' => $year, 'years' => $years, 'historical' => $historical, 'members' => $rows, 'ready' => $ready];
     }
 
     public function saveInsurancePurchase(int $recordId, int $citizenId, string $status, int $userId): void
