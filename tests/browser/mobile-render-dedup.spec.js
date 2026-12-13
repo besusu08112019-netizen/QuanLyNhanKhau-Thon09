@@ -544,6 +544,52 @@ test('mobile household cards save the head phone without opening the household f
   await expect(page.locator('#householdModal')).not.toBeVisible();
 });
 
+test('mobile household profile saves presence for one member without closing', async ({ page }) => {
+  await openAuthenticatedApp(page);
+  let presence = 'AT_HOME';
+  let rejected = false;
+  const members = [
+    { id: 101, full_name: 'Nguyễn Văn C', presence_status: presence, is_current_member: true },
+    { id: 102, full_name: 'Trần Thị D', presence_status: 'AWAY', is_current_member: true },
+    { id: 103, full_name: 'Nguyễn Văn E', presence_status: 'MOVED_OUT', is_current_member: false }
+  ];
+  const household = { id: 1, household_code: 'H09-001', head_citizen_name: 'Nguyễn Văn A' };
+  await page.route('**/api/households/1', route => route.fulfill(payload(household)));
+  await page.route('**/api/profiles/household/1', route => route.fulfill(payload({
+    profile: household, members, files: [], logs: [], sections: {}
+  })));
+  await page.route('**/api/persons/101', route => {
+    if (rejected) return route.fulfill({ status: 409, json: { ok: false, message: 'Không lưu được trạng thái' } });
+    presence = route.request().postDataJSON().presence_status;
+    return route.fulfill(payload({ id: 101, presence_status: presence }));
+  });
+  await page.evaluate(() => window.showHousehold(1));
+  const popup = page.locator('#detailModal');
+  const member = popup.getByRole('article', { name: 'Nguyễn Văn C' });
+  const home = member.getByRole('button', { name: 'Ở nhà' });
+  const away = member.getByRole('button', { name: 'Đi vắng' });
+  await expect(home).toHaveAttribute('aria-pressed', 'true');
+  const request = page.waitForRequest(req => req.url().endsWith('/api/persons/101') && req.method() === 'PUT');
+  await away.tap();
+  expect((await request).postDataJSON()).toEqual({ presence_status: 'AWAY' });
+  await expect(away).toHaveAttribute('aria-pressed', 'true');
+  await expect(home).toHaveAttribute('aria-pressed', 'false');
+  await expect(popup.getByRole('article', { name: 'Trần Thị D' }).getByRole('button', { name: 'Đi vắng' })).toHaveAttribute('aria-pressed', 'true');
+  const historical = popup.getByRole('article', { name: 'Nguyễn Văn E' });
+  await expect(historical).toContainText('Đã chuyển đi');
+  await expect(historical.getByRole('button', { name: 'Ở nhà' })).toHaveCount(0);
+  rejected = true;
+  const failed = page.waitForResponse(res => res.url().endsWith('/api/persons/101') && res.status() === 409);
+  await home.tap();
+  await failed;
+  await expect(home).toBeEnabled();
+  await expect(away).toHaveAttribute('aria-pressed', 'true');
+  rejected = false;
+  await home.tap();
+  await expect(home).toHaveAttribute('aria-pressed', 'true');
+  await expect(popup).toBeVisible();
+});
+
 test('mobile person cards apply presence to one current citizen', async ({ page }) => {
   await openAuthenticatedApp(page);
   let presence = 'AT_HOME';
