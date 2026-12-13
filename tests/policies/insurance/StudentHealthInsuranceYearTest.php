@@ -15,7 +15,12 @@ policy_test('Student BHYT uses the school year at January 1 for the full insuran
 });
 
 policy_test('Student BHYT keeps the graduation-year expiry and renews continuing students on synchronization', function (): void {
-    $db = new PDO('sqlite::memory:', options: [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);
+    $db = new class('sqlite::memory:', options: [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]) extends PDO {
+        public function prepare(string $query, array $options = []): PDOStatement|false
+        {
+            return parent::prepare(str_replace(' FOR UPDATE', '', $query), $options);
+        }
+    };
     $clock = '2026-08-01';
     $db->sqliteCreateFunction('DATABASE', static fn() => 'fixture');
     $db->sqliteCreateFunction('CURDATE', static function () use (&$clock) { return $clock; });
@@ -24,6 +29,8 @@ policy_test('Student BHYT keeps the graduation-year expiry and renews continuing
         ATTACH DATABASE ':memory:' AS INFORMATION_SCHEMA;
         CREATE TABLE INFORMATION_SCHEMA.COLUMNS (TABLE_SCHEMA TEXT, TABLE_NAME TEXT, COLUMN_NAME TEXT);
         CREATE TABLE households (id INTEGER PRIMARY KEY, village_id INTEGER, status TEXT);
+        CREATE TABLE policy_subject_types (id INT, village_id INT, code TEXT, is_active INT, deleted_at TEXT);
+        CREATE TABLE citizen_policy_records (id INT, village_id INT, citizen_id INT, policy_type_id INT, status TEXT, deleted_at TEXT, benefit_start_date TEXT, benefit_end_date TEXT);
         CREATE TABLE household_poverty_records (id INTEGER PRIMARY KEY, village_id INTEGER, household_id INTEGER, poverty_type TEXT, status TEXT, deleted_at TEXT, effective_from TEXT, effective_to TEXT);
         CREATE TABLE citizens (id INTEGER PRIMARY KEY, village_id INTEGER, household_id INTEGER, date_of_birth TEXT, status TEXT, has_health_insurance INTEGER, health_insurance_group TEXT, health_insurance_start_date TEXT, health_insurance_end_date TEXT, health_insurance_number TEXT, health_insurance_facility TEXT, updated_by INTEGER);
         CREATE TABLE citizen_health_insurance_records (id INTEGER PRIMARY KEY, village_id INTEGER, citizen_id INTEGER, household_id INTEGER, insurance_type TEXT, insurance_source TEXT, insurance_year INTEGER, effective_from TEXT, effective_to TEXT, status TEXT, deleted_at TEXT, legacy_snapshot_json TEXT, note TEXT, created_by INTEGER, updated_by INTEGER);
@@ -37,7 +44,7 @@ policy_test('Student BHYT keeps the graduation-year expiry and renews continuing
             VALUES (1,2,1,'STUDENT','AGE_RULE',2026,'2026-01-01','ACTIVE');
     ");
     $metadata = $db->prepare("INSERT INTO INFORMATION_SCHEMA.COLUMNS VALUES ('fixture', ?, ?)");
-    foreach (['households', 'household_poverty_records', 'citizens', 'citizen_health_insurance_records', 'citizen_health_insurance_change_logs'] as $table) {
+    foreach (['policy_subject_types', 'citizen_policy_records', 'households', 'household_poverty_records', 'citizens', 'citizen_health_insurance_records', 'citizen_health_insurance_change_logs'] as $table) {
         foreach ($db->query("PRAGMA table_info($table)") as $column) $metadata->execute([$table, $column['name']]);
     }
     $database = new ReflectionProperty(Database::class, 'pdo');
@@ -80,6 +87,15 @@ policy_test('Student BHYT keeps the graduation-year expiry and renews continuing
         $nearPoor = $service->recordHouseholdCard(2, 1, $futurePurchaseYear, 'NEAR_POOR', true, 7);
         policy_assert_same('Hộ cận nghèo', $nearPoor['health_insurance_group'], 'The issued card carries the near-poor household group.');
         policy_assert_same([$nearPoor], $service->householdCardPeriods(2), 'Correcting the pending category replaces only its linked period.');
+        $db->exec("INSERT INTO policy_subject_types VALUES (1,1,'DISABLED_PERSON',1,NULL);
+            INSERT INTO citizen_policy_records VALUES (1,1,1,1,'ACTIVE',NULL,'2026-01-01',NULL),
+            (2,1,2,1,'PAUSED',NULL,'2026-01-01',NULL);
+            UPDATE citizens SET has_health_insurance=1,health_insurance_group='nguoi khuyet tat',health_insurance_end_date='2026-12-31' WHERE id IN (1,2,3);");
+        $renewalDate = new DateTimeImmutable('2027-01-01');
+        policy_assert_same(1, $service->renewDisabilityCards($renewalDate), 'Only a confirmed card with an active disability policy renews.');
+        policy_assert_same(0, $service->renewDisabilityCards($renewalDate), 'Retry does not duplicate the annual period.');
+        policy_assert_same(['2027-12-31', '2026-12-31', '2026-12-31'], $expiryDates(), 'Paused or unlinked policies keep their existing dates.');
+        policy_assert_same(1, (int)$db->query("SELECT COUNT(*) FROM citizen_health_insurance_records WHERE insurance_source='DISABILITY_ANNUAL' AND effective_from='2027-01-01' AND effective_to='2027-12-31'")->fetchColumn(), 'The new cycle is recorded for review.');
     } finally {
         $database->setValue(null, $previousDatabase);
         $tenant->setValue(null, $previousTenant);

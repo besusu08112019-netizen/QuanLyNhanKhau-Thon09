@@ -914,6 +914,11 @@ final class Citizen extends BaseModel
         $params['health_insurance_group'] = $has ? $this->healthInsuranceGroup($data['health_insurance_group'] ?? $data['healthInsuranceGroup'] ?? $fallback['health_insurance_group'] ?? null) : null;
         $params['health_insurance_start_date'] = $has ? $this->nullableDate($data['health_insurance_start_date'] ?? $data['healthInsuranceStartDate'] ?? $fallback['health_insurance_start_date'] ?? null) : null;
         $params['health_insurance_end_date'] = $has ? $this->nullableDate($data['health_insurance_end_date'] ?? $data['healthInsuranceEndDate'] ?? $fallback['health_insurance_end_date'] ?? null) : null;
+        if ($has && InsurancePolicy::isDisabilityGroup($params['health_insurance_group']) && $params['health_insurance_end_date'] === null) {
+            $businessToday = new \DateTimeImmutable('today', new \DateTimeZone('Asia/Ho_Chi_Minh'));
+            $year = max((int) $businessToday->format('Y'), (int) substr($params['health_insurance_start_date'] ?? '', 0, 4));
+            $params['health_insurance_end_date'] = $year . '-12-31';
+        }
         $params['health_insurance_facility'] = $has ? $this->nullableString($data['health_insurance_facility'] ?? $data['healthInsuranceFacility'] ?? $fallback['health_insurance_facility'] ?? null, 255) : null;
     }
 

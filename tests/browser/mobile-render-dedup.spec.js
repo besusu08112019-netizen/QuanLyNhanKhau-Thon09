@@ -813,9 +813,9 @@ test('disability policy compares the recorded citizen health insurance group', a
   await expect(dialog).toContainText('Chưa ghi nhận thẻ BHYT');
   await dialog.locator('[data-bs-dismiss="modal"]').first().click();
   await expect(dialog).toBeHidden();
-  card = { enrolled: true, confirmed_disability_group: true, group: 'Người khuyết tật', expiry_label: 'Không thời hạn' };
+  card = { enrolled: true, confirmed_disability_group: true, group: 'Người khuyết tật', expiry_label: 'Còn hạn', end_date: '2027-12-31' };
   await button.click();
-  await expect(dialog).toContainText('Không thời hạn');
+  await expect(dialog).toContainText('31/12/2027');
   const opened = page.waitForRequest(request => new URL(request.url()).pathname === '/api/persons/101');
   await dialog.getByRole('button', { name: 'Mở hồ sơ nhân khẩu' }).click();
   await opened;

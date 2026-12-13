@@ -9,6 +9,7 @@ use App\Models\NotificationCenter;
 use App\Models\PushSubscription;
 use App\Models\User;
 use App\Services\WebPushService;
+use App\Services\HealthInsuranceEligibilityService;
 
 if (PHP_SAPI !== 'cli') exit(1);
 
@@ -46,6 +47,18 @@ try {
     try {
         $file = $directory . '/push-alert-digest.json';
         $today = $now->format('Y-m-d');
+        $renewalStamp = $directory . '/disability-bhyt-renewal-date';
+        if (!is_file($renewalStamp) || trim((string) file_get_contents($renewalStamp)) !== $today) {
+            try {
+                $updated = (new HealthInsuranceEligibilityService())->renewDisabilityCards($now);
+                if (file_put_contents($renewalStamp, $today, LOCK_EX) !== strlen($today)) {
+                    throw new RuntimeException('Could not save disability BHYT renewal date');
+                }
+                if ($updated > 0) echo 'Disability BHYT periods renewed: ' . $updated . PHP_EOL;
+            } catch (Throwable $error) {
+                fwrite(STDERR, 'Disability BHYT renewal failed for ' . $host . ': ' . $error->getMessage() . PHP_EOL);
+            }
+        }
         $state = is_file($file) ? json_decode((string)file_get_contents($file), true, 512, JSON_THROW_ON_ERROR) : [];
         $delivered = ($state['date'] ?? '') === $today ? ($state['delivered'] ?? []) : [];
         $subscriptions = new PushSubscription();

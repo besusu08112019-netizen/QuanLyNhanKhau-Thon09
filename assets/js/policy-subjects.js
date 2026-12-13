@@ -299,7 +299,7 @@
       : (card.enrolled ? (card.group || 'Chưa xác định nhóm') : 'Chưa ghi nhận thẻ BHYT');
     return '<section class="content-card mt-3"><h6>Đối chiếu BHYT trong Nhân khẩu</h6>'
       + info('Loại thẻ đang ghi nhận', status)
-      + (card.expiry_label ? info('Thời hạn', card.expiry_label) : '')
+      + (card.end_date ? info('Ngày hết hạn', date(card.end_date)) : (card.expiry_label ? info('Thời hạn', card.expiry_label) : ''))
       + '<button type="button" class="btn btn-sm btn-outline-primary mt-2" data-platform-action="policySubjects.openCitizenBhyt" data-id="' + Number(row.citizen_id) + '">Mở hồ sơ nhân khẩu</button></section>';
   }
 
