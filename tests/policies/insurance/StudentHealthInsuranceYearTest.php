@@ -133,6 +133,19 @@ policy_test('Student BHYT keeps the graduation-year expiry and renews continuing
         $service->syncInsuranceNumbersFromCitizenIdentifiers();
         $numbers = $db->query('SELECT health_insurance_number FROM citizens ORDER BY id')->fetchAll(PDO::FETCH_COLUMN);
         policy_assert_same(['legacy-without-cccd', '012345678901', 'foreign-card'], $numbers, 'Bulk sync replaces older numbers only for enrolled residents with a 12-digit ID in the current tenant.');
+        foreach (['MEDIUM' => Eligibility::TYPE_MEDIUM_HOUSEHOLD, 'POOR' => Eligibility::TYPE_POOR_HOUSEHOLD,
+            'NEAR_POOR' => Eligibility::TYPE_NEAR_POOR_HOUSEHOLD] as $householdType => $insuranceType) {
+            $currentPeriod = $db->prepare("INSERT INTO citizen_health_insurance_records
+                (village_id,citizen_id,household_id,insurance_type,insurance_source,insurance_year,effective_from,status)
+                VALUES (1,1,9,:type,:source,2027,'2027-01-01','ACTIVE')");
+            $currentPeriod->execute(['type' => $insuranceType, 'source' => $householdType === 'MEDIUM' ? Eligibility::SOURCE_HOUSEHOLD_MEDIUM : Eligibility::SOURCE_MEDIUM_PURCHASE]);
+            $id = (int) $db->lastInsertId();
+            $service->recordHouseholdCard(1, 9, 2027, $householdType, true, 7);
+            policy_assert_same(1, $service->endHouseholdCardCoverage(9, $householdType, 2027, 7), 'Only the following year is cancelled.');
+            $row = $db->query("SELECT status,effective_to FROM citizen_health_insurance_records WHERE id=$id")->fetch();
+            policy_assert_same(['status' => 'ACTIVE', 'effective_to' => '2027-12-31'], $row, 'The current period remains valid through December 31.');
+            policy_assert_same(0, $service->endHouseholdCardCoverage(9, $householdType, 2027, 7), 'Closing again is idempotent.');
+        }
     } finally {
         $database->setValue(null, $previousDatabase);
         $tenant->setValue(null, $previousTenant);

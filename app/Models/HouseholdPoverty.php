@@ -422,14 +422,14 @@ final class HouseholdPoverty extends BaseModel
             $newId = $this->insert('INSERT INTO household_poverty_records (' . implode(',', $columns) . ') VALUES (:' . implode(',:', $columns) . ')', $insert);
             $row = $this->findRecord($newId);
             $this->writeChangeLog('create', $row, null, $row, $userId, $requestMeta);
-            foreach ($closed as $item) $this->writeChangeLog('end_active', $item['after'], $item['before'], $item['after'], $userId, $requestMeta);
-            $this->db->commit();
             foreach ($closed as $item) {
-                if (($item['before']['poverty_type'] ?? null) === 'MEDIUM') {
-                    $this->endHealthInsuranceMediumForRecord($item['before'], $userId, $requestMeta);
+                $this->writeChangeLog('end_active', $item['after'], $item['before'], $item['after'], $userId, $requestMeta);
+                if ($item['after']['poverty_type'] !== $params['poverty_type']) {
+                    $this->endHealthInsuranceForRecord($item['after'], $userId, $requestMeta);
                 }
             }
             if (($row['poverty_type'] ?? null) === 'MEDIUM') $this->syncHealthInsuranceForRecord($row, $userId, $requestMeta);
+            $this->db->commit();
             return $row ?: [];
         } catch (Throwable $e) {
             if ($this->db->inTransaction()) $this->db->rollBack();
@@ -450,14 +450,25 @@ final class HouseholdPoverty extends BaseModel
             return $this->createRecord($params, $userId, $requestMeta);
         }
         $params['id'] = $id;
-        $this->execute(
-            'UPDATE household_poverty_records SET effective_from=:effective_from, effective_to=:effective_to, decision_number=:decision_number, note=:note, status=:status, updated_by=:user WHERE id=:id AND ' . $this->tenantWhere('household_poverty_records'),
-            $this->withTenant($params)
-        );
-        $after = $this->findRecord($id) ?: [];
-        $this->writeChangeLog('update', $after, $before, $after, $userId, $requestMeta);
-        if (($before['poverty_type'] ?? null) === 'MEDIUM' || ($after['poverty_type'] ?? null) === 'MEDIUM') $this->syncHealthInsuranceForRecord($after, $userId, $requestMeta);
-        return $after;
+        $this->db->beginTransaction();
+        try {
+            $this->execute(
+                'UPDATE household_poverty_records SET effective_from=:effective_from, effective_to=:effective_to, decision_number=:decision_number, note=:note, status=:status, updated_by=:user WHERE id=:id AND ' . $this->tenantWhere('household_poverty_records'),
+                $this->withTenant($params)
+            );
+            $after = $this->findRecord($id) ?: [];
+            $this->writeChangeLog('update', $after, $before, $after, $userId, $requestMeta);
+            if (($after['status'] ?? null) === 'ENDED' || (!empty($after['effective_to']) && $after['effective_to'] <= date('Y-m-d'))) {
+                $this->endHealthInsuranceForRecord($after, $userId, $requestMeta);
+            } elseif (($after['poverty_type'] ?? null) === 'MEDIUM') {
+                $this->syncHealthInsuranceForRecord($after, $userId, $requestMeta);
+            }
+            $this->db->commit();
+            return $after;
+        } catch (Throwable $e) {
+            $this->db->rollBack();
+            throw $e;
+        }
     }
 
     public function deleteRecord(int $id, int $userId, array $requestMeta = []): void
@@ -467,7 +478,7 @@ final class HouseholdPoverty extends BaseModel
         if (!$before) throw new RuntimeException('Không tìm thấy bản ghi hộ nghèo/cận nghèo');
         $this->execute('UPDATE household_poverty_records SET status="DELETED", deleted_at=NOW(), deleted_by=:user, updated_by=:user WHERE id=:id AND ' . $this->tenantWhere('household_poverty_records'), $this->withTenant(['id' => $id, 'user' => $userId]));
         $this->writeChangeLog('delete', ['id' => $id] + $before, $before, null, $userId, $requestMeta);
-        if (($before['poverty_type'] ?? null) === 'MEDIUM') $this->endHealthInsuranceMediumForRecord($before, $userId, $requestMeta);
+        $this->endHealthInsuranceForRecord($before, $userId, $requestMeta);
     }
 
     public function householdHistory(int $householdId): array
@@ -773,10 +784,12 @@ final class HouseholdPoverty extends BaseModel
         $this->healthInsuranceEligibility()->synchronizeHousehold((int) $record['household_id'], $userId, null, $requestMeta);
     }
 
-    private function endHealthInsuranceMediumForRecord(array $record, int $userId, array $requestMeta): void
+    private function endHealthInsuranceForRecord(array $record, int $userId, array $requestMeta): void
     {
-        $year = (int) substr((string) ($record['effective_from'] ?? date('Y-m-d')), 0, 4);
-        $this->healthInsuranceEligibility()->endHouseholdMedium((int) $record['household_id'], $year, $userId, $requestMeta);
+        $type = $record['poverty_type'] ?? null;
+        if (!in_array($type, ['MEDIUM', 'POOR', 'NEAR_POOR'], true)) return;
+        $year = (int) substr($record['effective_to'] ?: date('Y-m-d'), 0, 4);
+        $this->healthInsuranceEligibility()->endHouseholdCardCoverage((int) $record['household_id'], $type, $year, $userId, $requestMeta);
     }
 
     private function normalizePeriod(array $row): array

@@ -90,7 +90,7 @@ final class HealthInsuranceEligibilityService extends BaseModel
             $changed = $this->endSupersededSystemRecords($citizenId, $householdId, $year, $target['type'] ?? null, $userId, $requestMeta) > 0;
             $legacy = $this->legacyHealthInsuranceFields($citizenId);
             if (($target['type'] ?? null) !== null && !$this->hasPriorityRecord($citizenId, $year) && !$this->hasLegacyPriorityInsurance($legacy)) {
-                $effectiveTo = $target['type'] === self::TYPE_STUDENT ? $this->yearEnd($year) : null;
+                $effectiveTo = $this->yearEnd($year);
                 $changed = $this->ensureActiveRecord($citizenId, $householdId, $year, $target['type'], $target['source'], $this->yearStart($year), $effectiveTo, $userId, $requestMeta) || $changed;
             }
             if ($changed || $this->effectiveRecordForCitizen($citizenId)) $this->recalculateLegacyFields($citizenId, $userId);
@@ -121,21 +121,25 @@ final class HealthInsuranceEligibilityService extends BaseModel
         }
     }
 
-    public function endHouseholdMedium(int $householdId, int $year, int $userId, array $requestMeta = []): int
+    public function endHouseholdCardCoverage(int $householdId, string $householdType, int $year, int $userId, array $requestMeta = []): int
     {
         if (!$this->schemaAvailable()) {
-            $this->logMissingSchema('endHouseholdMedium', $householdId);
+            $this->logMissingSchema('endHouseholdCardCoverage', $householdId);
             return 0;
         }
+        $type = self::householdInsuranceType($householdType);
         $rows = $this->fetchAll(
             'SELECT * FROM citizen_health_insurance_records
-             WHERE household_id=:household_id AND insurance_year=:insurance_year
-               AND insurance_source=:source AND status=:status AND deleted_at IS NULL
+             WHERE household_id=:household_id AND insurance_year>=:insurance_year AND insurance_type=:type
+               AND insurance_source IN (:confirmed_source,:medium_source)
+               AND status=:status AND deleted_at IS NULL
                AND ' . $this->tenantWhere('citizen_health_insurance_records'),
             $this->withTenant([
                 'household_id' => $householdId,
                 'insurance_year' => $year,
-                'source' => self::SOURCE_HOUSEHOLD_MEDIUM,
+                'type' => $type,
+                'confirmed_source' => self::SOURCE_MEDIUM_PURCHASE,
+                'medium_source' => self::SOURCE_HOUSEHOLD_MEDIUM,
                 'status' => self::ACTIVE,
             ])
         );
@@ -145,9 +149,12 @@ final class HealthInsuranceEligibilityService extends BaseModel
         if ($startedTransaction) $this->db->beginTransaction();
         try {
             foreach ($rows as $row) {
-                $this->endRecord($row, $this->yearEnd($year), $userId, $requestMeta);
-                $this->recalculateLegacyFields((int) $row['citizen_id'], $userId);
-                $ended++;
+                if ((int) $row['insurance_year'] > $year) {
+                    $this->endRecord($row, $row['effective_to'] ?: $this->yearEnd((int) $row['insurance_year']), $userId, $requestMeta);
+                    $ended++;
+                } elseif ($row['effective_to'] === null || $row['effective_to'] > $this->yearEnd($year)) {
+                    $this->setCoverageEnd($row, $this->yearEnd($year), $userId, $requestMeta);
+                }
             }
             if ($startedTransaction) $this->db->commit();
         } catch (Throwable $e) {
@@ -300,12 +307,7 @@ final class HealthInsuranceEligibilityService extends BaseModel
         $year = $purchaseYear + 1;
         $from = $this->yearStart($year);
         $to = $this->yearEnd($year);
-        $type = match ($householdType) {
-            'POOR' => self::TYPE_POOR_HOUSEHOLD,
-            'NEAR_POOR' => self::TYPE_NEAR_POOR_HOUSEHOLD,
-            'MEDIUM' => self::TYPE_MEDIUM_HOUSEHOLD,
-            default => throw new \InvalidArgumentException('Diện hộ BHYT không hợp lệ.'),
-        };
+        $type = self::householdInsuranceType($householdType);
         $existing = $this->fetchOne(
             'SELECT * FROM citizen_health_insurance_records
              WHERE citizen_id=:citizen AND household_id=:household AND insurance_year=:year AND insurance_source=:source
@@ -333,6 +335,16 @@ final class HealthInsuranceEligibilityService extends BaseModel
     private function mediumPurchaseToday(): string
     {
         return (new DateTimeImmutable('today', new \DateTimeZone('Asia/Ho_Chi_Minh')))->format('Y-m-d');
+    }
+
+    private static function householdInsuranceType(string $householdType): string
+    {
+        return match ($householdType) {
+            'POOR' => self::TYPE_POOR_HOUSEHOLD,
+            'NEAR_POOR' => self::TYPE_NEAR_POOR_HOUSEHOLD,
+            'MEDIUM' => self::TYPE_MEDIUM_HOUSEHOLD,
+            default => throw new \InvalidArgumentException('Diện hộ BHYT không hợp lệ.'),
+        };
     }
 
     private function householdCardDetails(string $type, string $from, string $to): array
@@ -418,6 +430,11 @@ final class HealthInsuranceEligibilityService extends BaseModel
         $ended = 0;
         foreach ($rows as $row) {
             $recordYear = (int) $row['insurance_year'];
+            if ($recordYear === $year && $row['insurance_source'] === self::SOURCE_HOUSEHOLD_MEDIUM
+                && (int) $row['household_id'] === $householdId) {
+                if ($row['effective_to'] === null) $this->setCoverageEnd($row, $this->yearEnd($year), $userId, $requestMeta);
+                continue;
+            }
             $keep = $recordYear === $year && $row['insurance_type'] === $targetType
                 && (int) $row['household_id'] === $householdId
                 && ($targetType !== self::TYPE_MEDIUM_HOUSEHOLD || $row['insurance_source'] === self::SOURCE_HOUSEHOLD_MEDIUM)
@@ -448,13 +465,7 @@ final class HealthInsuranceEligibilityService extends BaseModel
         );
         if ($existing) {
             if ($type !== self::TYPE_STUDENT || $source !== self::SOURCE_AGE_RULE || $existing['effective_to'] !== null) return false;
-            $this->execute(
-                'UPDATE citizen_health_insurance_records SET effective_to=:effective_to, updated_by=:user
-                 WHERE id=:id AND effective_to IS NULL AND ' . $this->tenantWhere('citizen_health_insurance_records'),
-                $this->withTenant(['id' => (int) $existing['id'], 'effective_to' => $to, 'user' => $userId])
-            );
-            $after = array_replace($existing, ['effective_to' => $to, 'updated_by' => $userId]);
-            $this->writeChangeLog('update', $after, $existing, $after, $userId, $requestMeta);
+            $this->setCoverageEnd($existing, $to, $userId, $requestMeta);
             return true;
         }
 
@@ -483,6 +494,17 @@ final class HealthInsuranceEligibilityService extends BaseModel
         $after = $this->fetchOne('SELECT * FROM citizen_health_insurance_records WHERE id=:id AND ' . $this->tenantWhere('citizen_health_insurance_records'), $this->withTenant(['id' => $id]));
         $this->writeChangeLog('create', $after, null, $after, $userId, $requestMeta);
         return true;
+    }
+
+    private function setCoverageEnd(array $row, string $end, int $userId, array $requestMeta): void
+    {
+        $this->execute(
+            'UPDATE citizen_health_insurance_records SET effective_to=:end, updated_by=:user
+             WHERE id=:id AND ' . $this->tenantWhere('citizen_health_insurance_records'),
+            $this->withTenant(['id' => (int) $row['id'], 'end' => $end, 'user' => $userId])
+        );
+        $after = array_replace($row, ['effective_to' => $end, 'updated_by' => $userId]);
+        $this->writeChangeLog('update', $after, $row, $after, $userId, $requestMeta);
     }
 
     private function endRecord(array $row, string $effectiveTo, int $userId, array $requestMeta): void
@@ -516,7 +538,10 @@ final class HealthInsuranceEligibilityService extends BaseModel
         $studentRecord = ($record['insurance_type'] ?? null) === self::TYPE_STUDENT && ($record['insurance_source'] ?? null) === self::SOURCE_AGE_RULE;
         $fillStudentEndDate = $studentRecord && ($legacyStudent || $legacyGroup === '')
             && ($legacyEndDate === null || ($legacyEndDate < $record['effective_from'] && str_ends_with($legacyEndDate, '-12-31')));
-        $shouldWriteCompatibilityDetails = $shouldWriteCompatibilityDetails || $fillStudentEndDate;
+        $fillMediumEndDate = ($record['insurance_source'] ?? null) === self::SOURCE_HOUSEHOLD_MEDIUM
+            && in_array($legacyGroup, ['hộ trung bình', 'ho trung binh', ''], true)
+            && $legacyEndDate === null;
+        $shouldWriteCompatibilityDetails = $shouldWriteCompatibilityDetails || $fillStudentEndDate || $fillMediumEndDate;
         $this->execute(
             'UPDATE citizens
              SET has_health_insurance=:has_health_insurance,
@@ -599,6 +624,7 @@ final class HealthInsuranceEligibilityService extends BaseModel
             'SELECT * FROM citizen_health_insurance_records
              WHERE citizen_id=:citizen_id AND status=:status AND deleted_at IS NULL AND insurance_source<>"DISABILITY_ANNUAL"
                AND effective_from <= CURDATE() AND (effective_to IS NULL OR effective_to >= CURDATE())
+               AND (insurance_source <> "HOUSEHOLD_MEDIUM" OR insurance_year = YEAR(CURDATE()))
                AND (insurance_type <> "STUDENT" OR insurance_source <> "AGE_RULE" OR insurance_year = YEAR(CURDATE()))
                AND ' . $this->tenantWhere('citizen_health_insurance_records') . '
              ORDER BY CASE
