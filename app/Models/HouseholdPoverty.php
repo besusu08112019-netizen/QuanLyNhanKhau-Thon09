@@ -368,7 +368,7 @@ final class HouseholdPoverty extends BaseModel
         return ['year' => $year, 'years' => $years, 'historical' => $historical, 'members' => $rows, 'ready' => $ready];
     }
 
-    public function saveInsurancePurchase(int $recordId, int $citizenId, string $status, int $userId): void
+    public function saveInsurancePurchase(int $recordId, int $citizenId, string $status, int $userId): ?array
     {
         if (!in_array($status, ['PURCHASED', 'NOT_PURCHASED', 'UNKNOWN'], true)) {
             throw new \InvalidArgumentException('Trạng thái mua BHYT không hợp lệ.');
@@ -392,7 +392,9 @@ final class HouseholdPoverty extends BaseModel
                 ON DUPLICATE KEY UPDATE purchase_status=VALUES(purchase_status),updated_by=VALUES(updated_by)',
                 $this->withTenant(['household_id' => (int) $record['household_id'], 'citizen_id' => $citizenId,
                     'insurance_year' => $purchase['year'], 'purchase_status' => $status, 'user_id' => $userId]));
+            $period = $this->healthInsuranceEligibility()->recordMediumPurchase($citizenId, (int) $record['household_id'], $purchase['year'], $status === 'PURCHASED', $userId);
             $this->db->commit();
+            return $period;
         } catch (\Throwable $error) {
             $this->db->rollBack();
             throw $error;

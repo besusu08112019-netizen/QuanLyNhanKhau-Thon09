@@ -61,6 +61,20 @@ policy_test('Student BHYT keeps the graduation-year expiry and renews continuing
         policy_assert_same(['2026-12-31', '2027-12-31', '2026-11-30'], $expiryDates(), 'Only continuing students get the next default December 31.');
         $renewed = $db->query('SELECT citizen_id FROM citizen_health_insurance_records WHERE insurance_year=2027 ORDER BY citizen_id')->fetchAll(PDO::FETCH_COLUMN);
         policy_assert_same([2, 3], $renewed, 'Retry creates no duplicates, and the graduate receives no new student record.');
+        $period = $service->recordMediumPurchase(1, 1, 2026, true, 7);
+        policy_assert_same('2027-01-01', $period['health_insurance_start_date'], 'Purchase begins next January.');
+        policy_assert_same('2027-12-31', $period['health_insurance_end_date'], 'Purchase ends next December.');
+        policy_assert_same(Eligibility::MEDIUM_PURCHASE_FACILITY, $period['health_insurance_facility'], 'The purchase has the registration facility.');
+        $service->recordMediumPurchase(1, 1, 2026, true, 7);
+        $count = $db->query("SELECT COUNT(*) FROM citizen_health_insurance_records WHERE citizen_id=1 AND insurance_source='HOUSEHOLD_MEDIUM_PURCHASE'")->fetchColumn();
+        policy_assert_same(1, (int) $count, 'Retries do not duplicate the purchased period.');
+        policy_assert_same('2026-12-31', $expiryDates()[0], 'A future purchase leaves the previous card date intact.');
+        $futurePurchaseYear = (int)(new DateTimeImmutable('today'))->format('Y') + 1;
+        $futurePeriod = $service->recordMediumPurchase(2, 1, $futurePurchaseYear, true, 7);
+        policy_assert_same([$futurePeriod], $service->mediumPurchasePeriods(2), 'A purchased future period appears in the profile.');
+        $service->recordMediumPurchase(2, 1, $futurePurchaseYear, false, 7);
+        policy_assert_same([], $service->mediumPurchasePeriods(2), 'Correcting the purchase cancels only the linked future period.');
+        policy_assert_same('2027-12-31', $expiryDates()[1], 'Cancelling a future purchase leaves the previous card intact.');
     } finally {
         $database->setValue(null, $previousDatabase);
         $tenant->setValue(null, $previousTenant);

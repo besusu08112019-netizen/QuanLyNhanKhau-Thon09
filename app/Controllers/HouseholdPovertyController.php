@@ -141,12 +141,12 @@ final class HouseholdPovertyController extends BaseController
         $status = $this->input()['purchase_status'] ?? null;
         if (!is_string($status)) $this->fail('Trạng thái mua BHYT không hợp lệ.', 422);
         try {
-            $this->poverty->saveInsurancePurchase((int) $id, (int) $citizenId, $status, (int) $user['id']);
+            $period = $this->poverty->saveInsurancePurchase((int) $id, (int) $citizenId, $status, (int) $user['id']);
         } catch (\InvalidArgumentException $error) {
             $this->fail($error->getMessage(), 422);
         }
         $this->safeAudit($user, 'poverty', 'update', 'Cập nhật tình trạng mua BHYT hộ trung bình', $id, ['citizen_id' => (int) $citizenId, 'purchase_status' => $status]);
-        $this->ok(['purchase_status' => $status]);
+        $this->ok(['purchase_status' => $status, 'health_insurance_period' => $period]);
     }
 
     public function store(): void

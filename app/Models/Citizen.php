@@ -141,7 +141,9 @@ final class Citizen extends BaseModel
         $this->ensureHealthInsuranceSchema();
         $confirmedPolicy = InsurancePolicy::confirmedPolicyConditionSql('c', $this->columnExists('citizens', 'has_health_insurance'));
         $row = $this->fetchOne('SELECT c.*, h.household_code, h.address AS household_address, h.head_citizen_name, COALESCE(v.total_members,0) AS member_count_real, COALESCE(v.at_home_count,0) AS at_home_count, COALESCE(v.away_count,0) AS away_count, NULL AS birth_place, NULL AS hometown, NULL AS workplace, NULL AS note, NULL AS photo_url, NULLIF(c.father_name, "") AS father_display_name, NULLIF(c.mother_name, "") AS mother_display_name, (' . $confirmedPolicy . ') AS health_insurance_policy_confirmed, (' . $this->age70HealthInsuranceReviewScopeSql('c') . ') AS age_70_health_insurance_review_scope, (' . $this->age70HealthInsuranceReviewResultSql('c') . ') AS age_70_health_insurance_review_result, (' . $this->actualHealthInsuranceCoverageSql('c') . ') AS health_insurance_actual_record, (' . $this->ageRuleHealthInsuranceRecordSql('c') . ') AS health_insurance_age_rule_record, ((' . $this->ageRuleHealthInsuranceRecordSql('c') . ') AND NOT (' . $this->actualHealthInsuranceCoverageSql('c') . ')) AS health_insurance_age_rule_only, (' . $this->temporaryResidenceStatusSql('c') . ') AS temporary_residence_status FROM citizens c INNER JOIN households h ON h.id=c.household_id LEFT JOIN v_household_member_counts v ON v.household_id=h.id WHERE c.id=:id AND c.status <> "DELETED" AND ' . $this->tenantWhere('c', 'citizens'), $this->withTenant(['id' => $id]));
-        return $row ? $this->withHealthInsuranceExpiryWarning($row) : null;
+        if (!$row) return null;
+        $row['medium_health_insurance_periods'] = $this->healthInsuranceEligibility()->mediumPurchasePeriods($id);
+        return $this->withHealthInsuranceExpiryWarning($row);
     }
 
     public function relationshipReview(array $filters = []): array
@@ -577,7 +579,7 @@ final class Citizen extends BaseModel
     private function actualHealthInsuranceCoverageSql(string $alias): string
     {
         $record = $this->tableExists('citizen_health_insurance_records')
-            ? 'EXISTS (SELECT 1 FROM citizen_health_insurance_records hir WHERE hir.citizen_id = ' . $alias . '.id AND hir.status="ACTIVE" AND hir.deleted_at IS NULL AND hir.effective_from <= CURDATE() AND (hir.effective_to IS NULL OR hir.effective_to >= CURDATE()) AND hir.insurance_source IN ("POLICY_RECORD","MANUAL","HOUSEHOLD_MEDIUM") AND ' . $this->tenantWhere('hir', 'citizen_health_insurance_records') . ')'
+            ? 'EXISTS (SELECT 1 FROM citizen_health_insurance_records hir WHERE hir.citizen_id = ' . $alias . '.id AND hir.status="ACTIVE" AND hir.deleted_at IS NULL AND hir.effective_from <= CURDATE() AND (hir.effective_to IS NULL OR hir.effective_to >= CURDATE()) AND hir.insurance_source IN ("POLICY_RECORD","MANUAL","HOUSEHOLD_MEDIUM_PURCHASE","HOUSEHOLD_MEDIUM") AND ' . $this->tenantWhere('hir', 'citizen_health_insurance_records') . ')'
             : '0=1';
         $legacy = 'COALESCE(' . $alias . '.has_health_insurance,0)=1 AND NULLIF(TRIM(COALESCE(' . $alias . '.health_insurance_group,"")),"") IS NOT NULL'
             . ' AND LOWER(COALESCE(' . $alias . '.health_insurance_group,"")) NOT LIKE "%cao tu%"'
@@ -625,6 +627,7 @@ final class Citizen extends BaseModel
                 . 'WHEN "POLICY" THEN "Chính sách" '
                 . 'WHEN "MEDIUM_HOUSEHOLD" THEN "Hộ trung bình" '
                 . 'WHEN "HOUSEHOLD_MEDIUM" THEN "Hộ trung bình" '
+                . 'WHEN "HOUSEHOLD_MEDIUM_PURCHASE" THEN "Hộ trung bình" '
                 . 'WHEN "HOUSEHOLD" THEN "Hộ gia đình" '
                 . 'WHEN "HOUSEHOLD_FAMILY" THEN "Hộ gia đình" '
                 . 'ELSE NULLIF(TRIM(hir_cat.insurance_type),"") END'
@@ -642,9 +645,9 @@ final class Citizen extends BaseModel
             . 'AND hir_cat.status="ACTIVE" AND hir_cat.deleted_at IS NULL '
             . 'AND hir_cat.effective_from <= CURDATE() '
             . 'AND (hir_cat.effective_to IS NULL OR hir_cat.effective_to >= CURDATE()) '
-            . 'AND hir_cat.insurance_source IN ("POLICY_RECORD","MANUAL","HOUSEHOLD_MEDIUM") '
+            . 'AND hir_cat.insurance_source IN ("POLICY_RECORD","MANUAL","HOUSEHOLD_MEDIUM_PURCHASE","HOUSEHOLD_MEDIUM") '
             . 'AND ' . $tenantWhere . ' '
-            . 'ORDER BY FIELD(hir_cat.insurance_source,"POLICY_RECORD","MANUAL","HOUSEHOLD_MEDIUM"), hir_cat.effective_from DESC, hir_cat.id DESC LIMIT 1)';
+            . 'ORDER BY FIELD(hir_cat.insurance_source,"POLICY_RECORD","MANUAL","HOUSEHOLD_MEDIUM_PURCHASE","HOUSEHOLD_MEDIUM"), hir_cat.effective_from DESC, hir_cat.id DESC LIMIT 1)';
     }
 
     private function householdMediumConditionSql(string $householdAlias = 'h'): string

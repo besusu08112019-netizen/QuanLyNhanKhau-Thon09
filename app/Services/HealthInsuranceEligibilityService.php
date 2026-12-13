@@ -18,6 +18,8 @@ final class HealthInsuranceEligibilityService extends BaseModel
 
     public const SOURCE_AGE_RULE = 'AGE_RULE';
     public const SOURCE_HOUSEHOLD_MEDIUM = 'HOUSEHOLD_MEDIUM';
+    public const SOURCE_MEDIUM_PURCHASE = 'HOUSEHOLD_MEDIUM_PURCHASE';
+    public const MEDIUM_PURCHASE_FACILITY = 'Trạm Y tế xã Hồng Phong';
     public const SOURCE_POLICY_RECORD = 'POLICY_RECORD';
     public const SOURCE_MANUAL = 'MANUAL';
 
@@ -207,6 +209,51 @@ final class HealthInsuranceEligibilityService extends BaseModel
         }
     }
 
+    public function recordMediumPurchase(int $citizenId, int $householdId, int $purchaseYear, bool $purchased, int $userId): ?array
+    {
+        if (!$this->schemaAvailable()) {
+            throw new \InvalidArgumentException('Hồ sơ BHYT chưa sẵn sàng để lưu kỳ thẻ.');
+        }
+        $year = $purchaseYear + 1;
+        $from = $this->yearStart($year);
+        $to = $this->yearEnd($year);
+        if ($purchased) {
+            $this->ensureActiveRecord($citizenId, $householdId, $year, self::TYPE_MEDIUM_HOUSEHOLD, self::SOURCE_MEDIUM_PURCHASE, $from, $to, $userId, []);
+            return $this->mediumPurchaseDetails($from, $to);
+        }
+        $existing = $this->fetchOne(
+            'SELECT * FROM citizen_health_insurance_records
+             WHERE citizen_id=:citizen AND household_id=:household AND insurance_year=:year AND insurance_source=:source
+               AND status=:status AND deleted_at IS NULL AND effective_from > :today
+               AND ' . $this->tenantWhere('citizen_health_insurance_records') . ' LIMIT 1',
+            $this->withTenant(['citizen' => $citizenId, 'household' => $householdId, 'year' => $year, 'source' => self::SOURCE_MEDIUM_PURCHASE, 'status' => self::ACTIVE, 'today' => $this->mediumPurchaseToday()])
+        );
+        if ($existing) $this->endRecord($existing, $to, $userId, []);
+        return null;
+    }
+
+    public function mediumPurchasePeriods(int $citizenId): array
+    {
+        if (!$this->columnExists('citizen_health_insurance_records', 'insurance_source')) return [];
+        $records = $this->fetchAll('SELECT effective_from,effective_to FROM citizen_health_insurance_records
+            WHERE citizen_id=:citizen AND insurance_source=:source AND status=:status AND deleted_at IS NULL
+            AND effective_to >= :today AND '
+            . $this->tenantWhere('citizen_health_insurance_records') . ' ORDER BY effective_from',
+            $this->withTenant(['citizen' => $citizenId, 'source' => self::SOURCE_MEDIUM_PURCHASE, 'status' => self::ACTIVE, 'today' => $this->mediumPurchaseToday()]));
+        return array_map(fn(array $row) => $this->mediumPurchaseDetails($row['effective_from'], $row['effective_to']), $records);
+    }
+
+    private function mediumPurchaseToday(): string
+    {
+        return (new DateTimeImmutable('today', new \DateTimeZone('Asia/Ho_Chi_Minh')))->format('Y-m-d');
+    }
+
+    private function mediumPurchaseDetails(string $from, string $to): array
+    {
+        return ['health_insurance_group' => self::legacyGroupForType(self::TYPE_MEDIUM_HOUSEHOLD),
+            'health_insurance_facility' => self::MEDIUM_PURCHASE_FACILITY, 'health_insurance_start_date' => $from, 'health_insurance_end_date' => $to];
+    }
+
     private function householdHasMediumForYear(int $householdId, int $year): bool
     {
         $row = $this->fetchOne(
@@ -337,6 +384,7 @@ final class HealthInsuranceEligibilityService extends BaseModel
             'legacy_snapshot_json' => json_encode($this->legacyHealthInsuranceFields($citizenId), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
             'note' => match ($source) {
                 self::SOURCE_HOUSEHOLD_MEDIUM => 'Auto from active medium household year',
+                self::SOURCE_MEDIUM_PURCHASE => self::MEDIUM_PURCHASE_FACILITY,
                 self::SOURCE_POLICY_RECORD => 'Confirmed by age-70 BHYT review',
                 default => 'Auto from age rule',
             },

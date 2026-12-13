@@ -470,7 +470,7 @@ final class PopulationStatistics extends BaseModel
     public function actualHealthInsuranceCoverageExists(string $alias, bool $effectiveOnly = false): string
     {
         $record = $this->tableExists('citizen_health_insurance_records')
-            ? 'EXISTS (SELECT 1 FROM citizen_health_insurance_records hir WHERE hir.citizen_id = ' . $alias . '.id AND hir.status="ACTIVE" AND hir.deleted_at IS NULL AND hir.effective_from <= CURDATE() AND (hir.effective_to IS NULL OR hir.effective_to >= CURDATE()) AND hir.insurance_source IN ("POLICY_RECORD","MANUAL","HOUSEHOLD_MEDIUM") AND ' . $this->tenantLiteral('citizen_health_insurance_records', 'hir') . ')'
+            ? 'EXISTS (SELECT 1 FROM citizen_health_insurance_records hir WHERE hir.citizen_id = ' . $alias . '.id AND hir.status="ACTIVE" AND hir.deleted_at IS NULL AND hir.effective_from <= CURDATE() AND (hir.effective_to IS NULL OR hir.effective_to >= CURDATE()) AND hir.insurance_source IN ("POLICY_RECORD","MANUAL","HOUSEHOLD_MEDIUM_PURCHASE","HOUSEHOLD_MEDIUM") AND ' . $this->tenantLiteral('citizen_health_insurance_records', 'hir') . ')'
             : '0=1';
         $legacy = 'COALESCE(' . $alias . '.has_health_insurance,0)=1 AND NULLIF(TRIM(COALESCE(' . $alias . '.health_insurance_group,"")),"") IS NOT NULL'
             . ' AND LOWER(COALESCE(' . $alias . '.health_insurance_group,"")) NOT LIKE "%cao tu%"'

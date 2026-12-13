@@ -43,7 +43,7 @@
     const p = window.TenantAppPlatform;
     if (!p) return;
     registered = true;
-    p.modules?.upsert?.({ moduleKey: 'povertyManagement', screenId: 'povertyManagement', path: '/poverty', label: 'Hộ nghèo / cận nghèo', mobileLabel: 'Hộ nghèo', icon: 'fa-hand-holding-heart', permissionScope: 'poverty', loaderName: 'loadPovertyManagement', assetPath: '/assets/js/poverty-management.min.js?v=20261213-bhyt-medium-school' });
+    p.modules?.upsert?.({ moduleKey: 'povertyManagement', screenId: 'povertyManagement', path: '/poverty', label: 'Hộ nghèo / cận nghèo', mobileLabel: 'Hộ nghèo', icon: 'fa-hand-holding-heart', permissionScope: 'poverty', loaderName: 'loadPovertyManagement', assetPath: '/assets/js/poverty-management.min.js?v=20261213-bhyt-medium-period' });
     p.routes?.upsert?.({ path: '/poverty', moduleKey: 'povertyManagement', screenId: 'povertyManagement', action: 'list' });
     const population = p.menus?.get?.('population');
     if (population && !String(population.items || '').includes('povertyManagement')) {
@@ -444,7 +444,9 @@
         method: 'PUT', body: { purchase_status: select.value }
       });
       if (data?.purchase_status !== select.value) throw new Error('Chưa xác nhận được trạng thái đã lưu.');
-      toast('Đã lưu tình trạng mua BHYT.');
+      const period = data.health_insurance_period;
+      toast(period ? 'Đã ghi nhận BHYT hộ trung bình từ ' + date(period.health_insurance_start_date) + ' đến ' + date(period.health_insurance_end_date) + '.'
+        : 'Đã lưu tình trạng mua BHYT.');
     } catch (error) {
       toast(error.message, 'danger');
     } finally {

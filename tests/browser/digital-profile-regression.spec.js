@@ -15,7 +15,8 @@ async function mockApis(page) {
       date_of_birth: '1990-01-01',
       household_id: 9,
       relationship: 'Chủ hộ',
-      display_address: 'Thon mau, Xa mau'
+      display_address: 'Thon mau, Xa mau',
+      medium_health_insurance_periods: [{ health_insurance_facility: 'Trạm Y tế xã Hồng Phong', health_insurance_start_date: '2027-01-01', health_insurance_end_date: '2027-12-31' }]
     });
     if (url.includes('/api/files?')) return payload({
       items: [{
@@ -65,6 +66,9 @@ test('Digital Profile tabs are safe and keep the Vietnamese font stack', async (
   await openAuthenticatedApp(page);
   await page.evaluate(() => window.showPerson(123));
   await expect(page.locator('#detailModal')).toBeVisible();
+  const info = page.locator('[data-profile-pane="info"]');
+  await expect(info).toContainText('Trạm Y tế xã Hồng Phong');
+  await expect(info).toContainText(/0?1\/0?1\/2027.*31\/12\/2027/);
 
   await page.locator('[data-profile-tab="files"]').click();
   await expect(page.locator('[data-profile-pane="files"]')).not.toHaveClass(/d-none/);
