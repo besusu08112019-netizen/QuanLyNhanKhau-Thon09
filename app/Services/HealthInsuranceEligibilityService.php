@@ -229,9 +229,13 @@ final class HealthInsuranceEligibilityService extends BaseModel
         $to = $this->yearEnd($year);
         $current = (new \App\Models\PopulationStatistics())->currentCitizenCondition('c');
         $group = InsurancePolicy::disabilityGroupSql('c');
-        $scope = $citizenId !== null ? 'c.id=:citizen_id' : $group . '
+        $scope = $citizenId !== null ? 'c.id=:citizen_id' : '((' . $group . '
             AND c.has_health_insurance=1 AND (c.health_insurance_end_date IS NULL OR c.health_insurance_end_date=:prior_end)
-            AND (c.health_insurance_start_date IS NULL OR c.health_insurance_start_date<=:card_today)';
+            AND (c.health_insurance_start_date IS NULL OR c.health_insurance_start_date<=:card_today))
+            OR ((COALESCE(c.has_health_insurance,0)<>1 OR NOT (' . $group . '))
+                AND NOT EXISTS (SELECT 1 FROM citizen_health_insurance_records previous
+                    WHERE previous.citizen_id=c.id AND previous.village_id=c.village_id
+                    AND previous.insurance_source="DISABILITY_ANNUAL" AND previous.deleted_at IS NULL)))';
         $eligible = 'SELECT c.id, c.household_id, c.health_insurance_start_date,
             c.health_insurance_group, c.has_health_insurance
             FROM citizens c WHERE ' . $this->tenantWhere('c', 'citizens') . ' AND ' . $current . ' AND ' . $scope . '
@@ -246,7 +250,10 @@ final class HealthInsuranceEligibilityService extends BaseModel
         try {
             $rows = $this->fetchAll($eligible, $this->withTenant(['citizen_id' => $citizenId, 'prior_end' => $priorEnd, 'card_today' => $day, 'policy_today' => $day, 'policy_end_check' => $day]));
             foreach ($rows as $row) {
-                $start = (int) $row['has_health_insurance'] === 1 && InsurancePolicy::isDisabilityGroup($row['health_insurance_group'])
+                $preserveStart = (int) $row['has_health_insurance'] === 1
+                    && (InsurancePolicy::isDisabilityGroup($row['health_insurance_group']) || trim((string) $row['health_insurance_group']) === '')
+                    && !empty($row['health_insurance_start_date']);
+                $start = $preserveStart
                     ? max($from, min($day, (string) $row['health_insurance_start_date']))
                     : $day;
                 $period = $this->withTenant(['citizen' => (int) $row['id'], 'household' => $row['household_id'], 'year' => $year,

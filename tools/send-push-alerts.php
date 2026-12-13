@@ -47,7 +47,7 @@ try {
     try {
         $file = $directory . '/push-alert-digest.json';
         $today = $now->format('Y-m-d');
-        $renewalStamp = $directory . '/disability-bhyt-renewal-date';
+        $renewalStamp = $directory . '/disability-bhyt-sync-date';
         if (!is_file($renewalStamp) || trim((string) file_get_contents($renewalStamp)) !== $today) {
             try {
                 $updated = (new HealthInsuranceEligibilityService())->renewDisabilityCards($now);
