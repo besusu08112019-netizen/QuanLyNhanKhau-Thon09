@@ -885,7 +885,7 @@
   <script charset="utf-8" src="/assets/js/admin.utf8.min.js?v=20261211-person-presence-32"></script>
   <script charset="utf-8" src="/assets/js/import.min.js"></script>
   <script charset="utf-8" src="/assets/js/admin-panel.min.js"></script>
-  <script charset="utf-8" src="/assets/js/admin-panel-bridge.min.js?v=household-filter-binding-1"></script>
+  <script charset="utf-8" src="/assets/js/admin-panel-bridge.min.js?v=20261213-bhyt-issued-citizen-editor"></script>
   <script charset="utf-8" src="/assets/js/sprint8.min.js"></script>
   <script charset="utf-8" src="/assets/js/sprint9.min.js"></script>
   <script charset="utf-8" src="/assets/js/sprint10.min.js"></script>

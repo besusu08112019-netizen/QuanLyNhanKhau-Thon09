@@ -780,7 +780,15 @@ for (const [type, label] of [['POOR', 'Hộ nghèo'], ['NEAR_POOR', 'Hộ cận 
     await page.route('**/api/poverty/records?**', route => route.fulfill(payload({ items: [household], total: 1, totalPages: 1 })));
     await page.route('**/api/poverty/catalogs', route => route.fulfill(payload({})));
     await page.route('**/api/poverty/records/7', route => route.fulfill(payload({ ...household, insurance_purchase: { year: 2026, years: [2026, 2025], ready: true, members }, can_mark_insurance_purchase: true })));
-    await page.route('**/api/poverty/records/7/bhyt/101', route => route.fulfill(payload({ purchase_status: 'ISSUED', health_insurance_period: { health_insurance_group: label, health_insurance_start_date: '2027-01-01', health_insurance_end_date: '2027-12-31' } })));
+    const period = { health_insurance_group: label, health_insurance_start_date: '2027-01-01', health_insurance_end_date: '2027-12-31', health_insurance_facility: 'Trạm Y tế xã Hồng Phong' };
+    let issued = false;
+    await page.route('**/api/poverty/records/7/bhyt/101', route => {
+      issued = true;
+      return route.fulfill(payload({ purchase_status: 'ISSUED', health_insurance_period: period }));
+    });
+    await page.route('**/api/persons/101', route => route.fulfill(payload({
+      id: 101, household_id: 7, full_name: 'Nguyen A', household_health_insurance_periods: issued ? [period] : [],
+    })));
     await page.evaluate(() => window.TenantAppPlatform.navigation.navigate('povertyManagement'));
     await page.locator('[data-platform-action="poverty.detail"][data-id="7"]').filter({ visible: true }).first().click();
     const dialog = page.locator('#povertyDetailModal');
@@ -795,6 +803,13 @@ for (const [type, label] of [['POOR', 'Hộ nghèo'], ['NEAR_POOR', 'Hộ cận 
     const response = page.waitForResponse(r => r.url().endsWith('/records/7/bhyt/101') && r.request().method() === 'PUT');
     await student.getByRole('button', { name: 'Lưu' }).click();
     expect((await response).request().postDataJSON()).toEqual({ purchase_status: 'ISSUED' });
+    await dialog.locator('[data-bs-dismiss="modal"]').first().click();
+    await expect(dialog).toBeHidden();
+    await page.evaluate(() => window.openPersonForm(101));
+    const insurance = page.locator('#personModal .person-bhyt-form-section');
+    await expect(insurance).toContainText(label);
+    await expect(insurance).toContainText('01/01/2027 – 31/12/2027');
+    await expect(insurance).toContainText('Trạm Y tế xã Hồng Phong');
   });
 }
 

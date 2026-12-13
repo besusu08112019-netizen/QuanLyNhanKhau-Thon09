@@ -130,10 +130,28 @@
         await originalOpen(id);
         const targetForm = document.querySelector('#personForm');
         resetPersonProfileTabs(targetForm, id);
+        targetForm?.querySelector('[data-person-household-bhyt-periods]')?.remove();
         digitalCitizenFields.forEach(([name]) => { const el = targetForm?.elements[name]; if (el) { el.checked = false; delete el.dataset.userEditedPolicyDefault; delete el.dataset.userEditedStudentDefault; } });
         ['educationLevel', 'occupation'].forEach(name => { const el = targetForm?.elements[name]; if (el) delete el.dataset.userEditedStudentDefault; });
         if (id) {
           const row = await api('/api/persons/' + id);
+          const periods = row.household_health_insurance_periods || [];
+          if (periods.length) {
+            const summary = document.createElement('div');
+            summary.dataset.personHouseholdBhytPeriods = '1';
+            summary.className = 'small mt-2 border-top pt-2';
+            const heading = document.createElement('strong');
+            heading.textContent = 'Kỳ thẻ BHYT theo diện hộ';
+            summary.append(heading);
+            const dateText = value => String(value || '').split('-').reverse().join('/');
+            for (const period of periods) {
+              const line = document.createElement('div');
+              line.textContent = period.health_insurance_group + ' · ' + dateText(period.health_insurance_start_date)
+                + ' – ' + dateText(period.health_insurance_end_date) + ' · ' + period.health_insurance_facility;
+              summary.append(line);
+            }
+            targetForm?.querySelector('.person-bhyt-form-section')?.append(summary);
+          }
           digitalCitizenFields.forEach(([name]) => {
             const snake = name.replace(/[A-Z]/g, m => '_' + m.toLowerCase());
             const el = targetForm?.elements[name];
