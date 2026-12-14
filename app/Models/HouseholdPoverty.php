@@ -103,6 +103,7 @@ final class HouseholdPoverty extends BaseModel
     ];
 
     public const RECORD_STATUSES = [
+        'PREPARING' => 'Đang chuẩn bị',
         'ACTIVE' => 'Hiệu lực',
         'ENDED' => 'Đã kết thúc',
         'DELETED' => 'Đã xóa',
@@ -192,6 +193,7 @@ final class HouseholdPoverty extends BaseModel
                 'value' => (string) $row['id'],
                 'label' => $row['name'] . ' (' . $this->date($row['start_date']) . ' - ' . $this->date($row['end_date']) . ')',
                 'status' => $row['status'],
+                'start_date' => $row['start_date'],
             ], $this->periodList(['pageSize' => 100])['items'] ?? []),
             'areas' => $this->areaOptions(),
         ];
@@ -211,6 +213,7 @@ final class HouseholdPoverty extends BaseModel
     public function findPeriod(int $id, bool $includeDeleted = false): ?array
     {
         $this->ensureSchema();
+        $this->synchronizePeriods();
         $where = ['pp.id=:id', $this->tenantWhere('pp', 'poverty_periods')];
         if (!$includeDeleted) $where[] = 'pp.status <> "DELETED"';
         $row = $this->fetchOne('SELECT pp.* FROM poverty_periods pp WHERE ' . implode(' AND ', $where), $this->withTenant(['id' => $id]));
@@ -271,6 +274,13 @@ final class HouseholdPoverty extends BaseModel
 
     private function deactivateOtherActivePeriods(int $activeId, string $status, int $userId): void
     {
+        if ($status === 'PREPARING') {
+            $this->execute(
+                "UPDATE household_poverty_records SET status='PREPARING',updated_by=:user
+                 WHERE period_id=:id AND status='ACTIVE' AND " . $this->tenantWhere('household_poverty_records'),
+                $this->withTenant(['id' => $activeId, 'user' => $userId])
+            );
+        }
         if ($status !== 'ACTIVE') return;
         $this->execute(
             'UPDATE poverty_periods SET status="ENDED", updated_by=:user WHERE id<>:id AND status="ACTIVE" AND ' . $this->tenantWhere('poverty_periods'),
@@ -282,6 +292,22 @@ final class HouseholdPoverty extends BaseModel
     {
         $date ??= new \DateTimeImmutable('today', new \DateTimeZone('Asia/Ho_Chi_Minh'));
         $today = $date->format('Y-m-d');
+        $this->activateDuePeriods($today);
+
+        $scope = $this->tenantWhere('household_poverty_records');
+        $due = "status='PREPARING' AND effective_from<=:today
+            AND EXISTS (SELECT 1 FROM poverty_periods pp WHERE pp.id=household_poverty_records.period_id
+                AND pp.village_id=household_poverty_records.village_id AND pp.status='ACTIVE')";
+        $params = $this->withTenant(['today' => $today]);
+        if ($this->fetchOne("SELECT id FROM household_poverty_records WHERE $scope AND $due LIMIT 1", $params)) {
+            $this->execute("UPDATE household_poverty_records
+                SET status=CASE WHEN effective_to<:end_check THEN 'ENDED' ELSE 'ACTIVE' END WHERE $scope AND $due",
+                $params + ['end_check' => $today]);
+        }
+    }
+
+    private function activateDuePeriods(string $today): void
+    {
         $scope = $this->tenantWhere('poverty_periods');
         $due = "status IN ('PREPARING','ACTIVE') AND (end_date<:today OR (status='PREPARING' AND start_date<=:today))";
         $params = $this->withTenant(['today' => $today]);
@@ -339,6 +365,7 @@ final class HouseholdPoverty extends BaseModel
     {
         if (!$this->db->inTransaction()) {
             $this->ensureSchema();
+            $this->synchronizePeriods();
         }
         $where = ['hpr.id=:id', $this->tenantWhere('hpr', 'household_poverty_records'), $this->tenantWhere('pp', 'poverty_periods'), $this->tenantWhere('h', 'households')];
         if (!$includeDeleted) $where[] = 'hpr.status <> "DELETED"';
@@ -451,6 +478,7 @@ final class HouseholdPoverty extends BaseModel
         $period = $this->findPeriod((int) $params['period_id']);
         if (!$period) throw new RuntimeException('Không tìm thấy giai đoạn');
         $this->validateRecordDates($params['effective_from'], $params['effective_to'], $period);
+        $params['status'] = $this->recordStatusForPeriod($params['status'], $period);
 
         try {
             $this->db->beginTransaction();
@@ -463,11 +491,11 @@ final class HouseholdPoverty extends BaseModel
             $this->writeChangeLog('create', $row, null, $row, $userId, $requestMeta);
             foreach ($closed as $item) {
                 $this->writeChangeLog('end_active', $item['after'], $item['before'], $item['after'], $userId, $requestMeta);
-                if ($item['after']['poverty_type'] !== $params['poverty_type']) {
+                if ($item['before']['status'] === 'ACTIVE' && $item['after']['poverty_type'] !== $params['poverty_type']) {
                     $this->endHealthInsuranceForRecord($item['after'], $userId, $requestMeta);
                 }
             }
-            if (($row['poverty_type'] ?? null) === 'MEDIUM') $this->syncHealthInsuranceForRecord($row, $userId, $requestMeta);
+            if ($params['status'] === 'ACTIVE' && ($row['poverty_type'] ?? null) === 'MEDIUM') $this->syncHealthInsuranceForRecord($row, $userId, $requestMeta);
             $this->db->commit();
             return $row ?: [];
         } catch (Throwable $e) {
@@ -485,6 +513,7 @@ final class HouseholdPoverty extends BaseModel
         $period = $this->findPeriod((int) $params['period_id']);
         if (!$period) throw new RuntimeException('Không tìm thấy giai đoạn');
         $this->validateRecordDates($params['effective_from'], $params['effective_to'], $period);
+        $params['status'] = $this->recordStatusForPeriod($params['status'], $period);
         if ((int) $params['household_id'] !== (int) $before['household_id'] || (int) $params['period_id'] !== (int) $before['period_id'] || $params['poverty_type'] !== $before['poverty_type']) {
             return $this->createRecord($params, $userId, $requestMeta);
         }
@@ -497,9 +526,9 @@ final class HouseholdPoverty extends BaseModel
             );
             $after = $this->findRecord($id) ?: [];
             $this->writeChangeLog('update', $after, $before, $after, $userId, $requestMeta);
-            if (($after['status'] ?? null) === 'ENDED' || (!empty($after['effective_to']) && $after['effective_to'] <= date('Y-m-d'))) {
+            if ($before['status'] !== 'PREPARING' && (($after['status'] ?? null) === 'ENDED' || (!empty($after['effective_to']) && $after['effective_to'] <= date('Y-m-d')))) {
                 $this->endHealthInsuranceForRecord($after, $userId, $requestMeta);
-            } elseif (($after['poverty_type'] ?? null) === 'MEDIUM') {
+            } elseif ($params['status'] === 'ACTIVE' && ($after['poverty_type'] ?? null) === 'MEDIUM') {
                 $this->syncHealthInsuranceForRecord($after, $userId, $requestMeta);
             }
             $this->db->commit();
@@ -517,7 +546,7 @@ final class HouseholdPoverty extends BaseModel
         if (!$before) throw new RuntimeException('Không tìm thấy bản ghi hộ nghèo/cận nghèo');
         $this->execute('UPDATE household_poverty_records SET status="DELETED", deleted_at=NOW(), deleted_by=:user, updated_by=:user WHERE id=:id AND ' . $this->tenantWhere('household_poverty_records'), $this->withTenant(['id' => $id, 'user' => $userId]));
         $this->writeChangeLog('delete', ['id' => $id] + $before, $before, null, $userId, $requestMeta);
-        $this->endHealthInsuranceForRecord($before, $userId, $requestMeta);
+        if ($before['status'] !== 'PREPARING') $this->endHealthInsuranceForRecord($before, $userId, $requestMeta);
     }
 
     public function householdHistory(int $householdId): array
@@ -569,7 +598,7 @@ final class HouseholdPoverty extends BaseModel
                 COALESCE(SUM(CASE WHEN hpr.status='ACTIVE' AND hpr.poverty_type='POOR' THEN 1 ELSE 0 END),0) AS poor,
                 COALESCE(SUM(CASE WHEN hpr.status='ACTIVE' AND hpr.poverty_type='NEAR_POOR' THEN 1 ELSE 0 END),0) AS near_poor,
                 COALESCE(SUM(CASE WHEN hpr.status='ACTIVE' AND hpr.poverty_type='MEDIUM' THEN 1 ELSE 0 END),0) AS medium,
-                COALESCE(SUM(CASE WHEN hpr.poverty_type IN ('POOR','NEAR_POOR','MEDIUM') AND YEAR(hpr.effective_from)=:year_filter THEN 1 ELSE 0 END),0) AS new_entries,
+                COALESCE(SUM(CASE WHEN hpr.status<>'PREPARING' AND hpr.poverty_type IN ('POOR','NEAR_POOR','MEDIUM') AND YEAR(hpr.effective_from)=:year_filter THEN 1 ELSE 0 END),0) AS new_entries,
                 COALESCE(SUM(CASE WHEN hpr.poverty_type='POOR' AND hpr.status='ENDED' AND hpr.effective_to IS NOT NULL AND YEAR(hpr.effective_to)=:year_filter THEN 1 ELSE 0 END),0) AS escaped_poor,
                 COALESCE(SUM(CASE WHEN hpr.poverty_type='NEAR_POOR' AND hpr.status='ENDED' AND hpr.effective_to IS NOT NULL AND YEAR(hpr.effective_to)=:year_filter THEN 1 ELSE 0 END),0) AS escaped_near_poor
              FROM household_poverty_records hpr
@@ -741,7 +770,7 @@ final class HouseholdPoverty extends BaseModel
     private function recordSelect(): string
     {
         $headNameExpr = $this->headNameExpression('h');
-        return 'SELECT hpr.*, pp.name AS period_name, pp.start_date AS period_start_date, pp.end_date AS period_end_date, h.household_code, h.head_citizen_name, ' . $headNameExpr . ' AS head_citizen_name_fallback, h.address, h.area_code, COALESCE(hmc.total_members, 0) AS member_count_real
+        return 'SELECT hpr.*, pp.name AS period_name, pp.status AS period_status, pp.start_date AS period_start_date, pp.end_date AS period_end_date, h.household_code, h.head_citizen_name, ' . $headNameExpr . ' AS head_citizen_name_fallback, h.address, h.area_code, COALESCE(hmc.total_members, 0) AS member_count_real
             FROM household_poverty_records hpr
             INNER JOIN poverty_periods pp ON pp.id=hpr.period_id
             INNER JOIN households h ON h.id=hpr.household_id
@@ -790,7 +819,7 @@ final class HouseholdPoverty extends BaseModel
     private function closeCurrentRecord(int $householdId, int $periodId, string $newEffectiveFrom, int $userId, array $requestMeta): array
     {
         $rows = $this->fetchAll(
-            $this->recordSelect() . ' WHERE hpr.household_id=:household_id AND hpr.period_id=:period_id AND hpr.status="ACTIVE" AND ' . $this->tenantWhere('hpr', 'household_poverty_records') . ' AND ' . $this->tenantWhere('pp', 'poverty_periods') . ' AND ' . $this->tenantWhere('h', 'households') . ' ORDER BY hpr.effective_from DESC, hpr.id DESC',
+            $this->recordSelect() . ' WHERE hpr.household_id=:household_id AND hpr.period_id=:period_id AND hpr.status IN ("ACTIVE","PREPARING") AND ' . $this->tenantWhere('hpr', 'household_poverty_records') . ' AND ' . $this->tenantWhere('pp', 'poverty_periods') . ' AND ' . $this->tenantWhere('h', 'households') . ' ORDER BY hpr.effective_from DESC, hpr.id DESC',
             $this->withTenant(['household_id' => $householdId, 'period_id' => $periodId])
         );
         $closed = [];
@@ -808,6 +837,12 @@ final class HouseholdPoverty extends BaseModel
             $closed[] = ['before' => $before, 'after' => $after, 'meta' => $requestMeta];
         }
         return $closed;
+    }
+
+    private function recordStatusForPeriod(string $status, array $period): string
+    {
+        if ($status === 'ENDED') return 'ENDED';
+        return $period['status'] === 'PREPARING' ? 'PREPARING' : 'ACTIVE';
     }
 
     private function writeChangeLog(string $action, ?array $record, ?array $before, ?array $after, int $userId, array $requestMeta): void
@@ -856,6 +891,9 @@ final class HouseholdPoverty extends BaseModel
 
     private function normalizeRecord(array $row): array
     {
+        if (($row['period_status'] ?? null) === 'PREPARING' && $row['status'] === 'ACTIVE') {
+            $row['status'] = 'PREPARING';
+        }
         $row = $this->withHeadName($row);
         foreach (['id','household_id','period_id'] as $key) $row[$key] = (int) $row[$key];
         $row['member_count_real'] = (int) ($row['member_count_real'] ?? 0);

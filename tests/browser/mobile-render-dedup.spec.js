@@ -940,3 +940,20 @@ test('poverty period displays day first and sends ISO dates', async ({ page }) =
   await expect(dialog).toBeHidden();
   expect(submitted).toMatchObject({ start_date: '2027-05-04', end_date: '2027-12-31' });
 });
+
+test('adding a household to a preparing poverty period selects the preparing status', async ({ page }) => {
+  await openAuthenticatedApp(page, 'desktop');
+  await page.route('**/api/poverty/catalogs', route => route.fulfill(payload({
+    periods: [
+      { value: '6', label: 'Năm 2026', status: 'ACTIVE', start_date: '2026-01-01' },
+      { value: '7', label: 'Năm 2027', status: 'PREPARING', start_date: '2027-01-01' },
+    ],
+    record_statuses: [{ value: 'ACTIVE', label: 'Hiệu lực' }, { value: 'PREPARING', label: 'Đang chuẩn bị' }],
+  })));
+  await page.evaluate(() => window.TenantAppPlatform.navigation.navigate('povertyManagement'));
+  await page.locator('[data-platform-action="poverty.openRecord"]').click();
+  const dialog = page.locator('#povertyRecordModal');
+  await dialog.locator('[name="period_id"]').selectOption('7');
+  await expect(dialog.locator('[name="status"]')).toHaveValue('PREPARING');
+  await expect(dialog.locator('[name="effective_from"]')).toHaveValue('2027-01-01');
+});

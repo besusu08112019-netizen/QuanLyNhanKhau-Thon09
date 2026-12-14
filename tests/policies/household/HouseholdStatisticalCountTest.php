@@ -61,11 +61,12 @@ policy_test('Household totals exclude inactive households, sole deceased members
         policy_assert_same([2, 3, 4, 10, 11, 12], $query($current), 'Remove one-person and multi-person departed households while retaining households with temporary absences or pending review.');
         policy_assert_same([8, 9], $query($historical . ' AND (' . $statistics->allMembersMovedOutCondition('h') . ')'), 'The moved-out filter identifies those households in history.');
         policy_assert_same([1, 2, 3, 4, 5, 8, 9, 10, 11, 12], $query($historical), 'Retain non-deleted household history in its tenant.');
-        $db->exec("CREATE TABLE household_poverty_records (id INTEGER, household_id INTEGER, period_id INTEGER, status TEXT, poverty_type TEXT);
+        $db->exec("CREATE TABLE household_poverty_records (id INTEGER, household_id INTEGER, period_id INTEGER, status TEXT, poverty_type TEXT,
+                village_id INTEGER DEFAULT 1, effective_from TEXT, effective_to TEXT);
             CREATE TABLE poverty_periods (id INTEGER, status TEXT, village_id INTEGER, start_date TEXT, end_date TEXT);
             INSERT INTO INFORMATION_SCHEMA.COLUMNS VALUES ('household_policy_fixture','poverty_periods','village_id');
             INSERT INTO poverty_periods VALUES (1,'ACTIVE',1,'2026-01-01','2026-12-31');
-            INSERT INTO household_poverty_records VALUES
+            INSERT INTO household_poverty_records (id,household_id,period_id,status,poverty_type) VALUES
               (1,8,1,'ACTIVE','POOR'),(2,9,1,'ENDED','NEAR_POOR'),(3,10,1,'ACTIVE','MEDIUM');");
         $poverty = new \App\Models\HouseholdPoverty();
         $whereMethod = new ReflectionMethod($poverty, 'recordWhere');
@@ -80,13 +81,20 @@ policy_test('Household totals exclude inactive households, sole deceased members
         $db->exec("INSERT INTO poverty_periods VALUES
                 (2,'PREPARING',1,'2027-01-01','2027-12-31'),
                 (3,'PREPARING',1,'2028-01-01','2028-12-31'),
-                (4,'PREPARING',2,'2027-01-01','2027-12-31');");
+                (4,'PREPARING',2,'2027-01-01','2027-12-31');
+            INSERT INTO household_poverty_records VALUES
+                (4,10,2,'PREPARING','POOR',1,'2027-01-01',NULL),
+                (5,11,2,'PREPARING','POOR',1,'2027-02-01',NULL),
+                (6,10,4,'PREPARING','POOR',2,'2027-01-01',NULL);");
         $periodStatuses = static fn(): array => $db->query('SELECT status FROM poverty_periods ORDER BY id')->fetchAll(PDO::FETCH_COLUMN);
         $poverty->synchronizePeriods(new DateTimeImmutable('2026-12-31'));
         policy_assert_same(['ACTIVE','PREPARING','PREPARING','PREPARING'], $periodStatuses(), 'Preparation does not close the current period.');
+        $recordStatuses = static fn(): array => $db->query('SELECT status FROM household_poverty_records WHERE id>=4 ORDER BY id')->fetchAll(PDO::FETCH_COLUMN);
+        policy_assert_same(['PREPARING','PREPARING','PREPARING'], $recordStatuses(), 'Future households remain prepared.');
         $poverty->synchronizePeriods(new DateTimeImmutable('2027-01-01'));
         $poverty->synchronizePeriods(new DateTimeImmutable('2027-01-01'));
         policy_assert_same(['ENDED','ACTIVE','PREPARING','PREPARING'], $periodStatuses(), 'Rollover activates the new period once and respects tenant scope.');
+        policy_assert_same(['ACTIVE','PREPARING','PREPARING'], $recordStatuses(), 'Only households whose effective date has arrived in the active tenant are activated.');
     } finally {
         $connection->setValue(null, $previousConnection);
         $context->setValue(null, $previousContext);
