@@ -10,9 +10,33 @@ use App\Models\ProfileSummary;
 use App\Models\TemporaryResidenceConflictException;
 use App\Models\TemporaryResidenceHousehold;
 use App\Services\PopulationMovementService;
+use App\Services\HealthInsuranceEligibilityService;
 
 final class PersonController extends BaseController
 {
+    public function confirmSchoolInsurance(): void
+    {
+        $user = $this->requirePermission('citizen', 'update');
+        $ids = $this->input('ids');
+        $from = $this->input('start_date');
+        $to = $this->input('end_date');
+        if (!is_array($ids) || !$ids || count($ids) > 500
+            || array_filter($ids, static fn($id) => !is_int($id) || $id < 1)) {
+            $this->fail('Vui lòng chọn từ 1 đến 500 hồ sơ học sinh, sinh viên.', 422);
+        }
+        foreach ([$from, $to] as $date) {
+            if (!is_string($date) || !preg_match('/\A(\d{4})-(\d{2})-(\d{2})\z/', $date, $parts)
+                || !checkdate((int) $parts[2], (int) $parts[3], (int) $parts[1])) {
+                $this->fail('Vui lòng nhập đủ hai ngày hợp lệ của kỳ thẻ.', 422);
+            }
+        }
+        if ($from > $to || substr($from, 0, 4) !== substr($to, 0, 4)) {
+            $this->fail('Hai ngày phải cùng năm và ngày hết hạn phải từ ngày bắt đầu trở đi.', 422);
+        }
+        $updated = (new HealthInsuranceEligibilityService())->confirmSchoolCards(array_values(array_unique($ids)), $from, $to, (int) $user['id']);
+        $this->ok(['updated' => $updated]);
+    }
+
     private Citizen $citizens;
     private ProfileSummary $summary;
     private PopulationMovementService $movementService;
@@ -366,6 +390,8 @@ final class PersonController extends BaseController
             'household_type' => $this->queryAny('household_type', ['householdType', 'category']),
             'gender' => $this->query('gender', ''),
             'healthInsuranceActual' => $this->query('healthInsuranceActual', $this->query('health_insurance_actual', '')),
+            'healthInsuranceCoverage' => $this->query('healthInsuranceCoverage', ''),
+            'healthInsuranceSchool' => $this->query('healthInsuranceSchool', ''),
             'healthInsuranceCategory' => $this->query('healthInsuranceCategory', $this->query('health_insurance_category', '')),
             'area_code' => $this->queryAny('area_code', ['areaCode']),
             'ageFrom' => $this->query('ageFrom', $this->query('age_from', '')),

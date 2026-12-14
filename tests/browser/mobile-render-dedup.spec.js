@@ -881,3 +881,28 @@ test('the senior review menu opens a standalone screen with both age groups', as
   await expect(screen).toContainText('Đủ 75 tuổi ngày 10/01/2027');
   expect(requests).toEqual(['age_70', 'age_75_social_assistance_legacy_missing_record', 'upcoming_75_all']);
 });
+
+test('school BHYT is confirmed for multiple selected persons with one period', async ({ page }) => {
+  await openAuthenticatedApp(page, 'desktop');
+  const rows = [101, 102].map(id => ({
+    id, citizen_code: 'NK' + id, full_name: 'Học sinh ' + id, household_code: 'H09-001',
+    date_of_birth: '2013-01-01', health_insurance_coverage_status: 'pending', health_insurance_school_profile: 1,
+  }));
+  await page.route('**/api/persons?**', route => route.fulfill(payload({ items: rows, total: 2, page: 1, pageSize: 20 })));
+  let submitted;
+  await page.route('**/api/persons/school-bhyt', route => {
+    submitted = route.request().postDataJSON();
+    return route.fulfill(payload({ updated: 2 }));
+  });
+  await page.evaluate(() => window.TenantAppPlatform.navigation.navigate('persons'));
+  await expect(page.locator('#personsScreen')).toContainText('BHYT qua nhà trường – chờ đối soát');
+  await page.locator('#personCheckAll').check();
+  await page.getByRole('button', { name: 'Xác nhận BHYT nhà trường' }).click();
+  const dialog = page.locator('#personSchoolConfirmModal');
+  await expect(dialog).toContainText('2 hồ sơ đã chọn');
+  await dialog.locator('[name="start_date"]').fill('2026-01-01');
+  await dialog.locator('[name="end_date"]').fill('2026-12-31');
+  await dialog.getByRole('button', { name: 'Lưu xác nhận' }).click();
+  await expect(dialog).toBeHidden();
+  expect(submitted).toEqual({ ids: [101, 102], start_date: '2026-01-01', end_date: '2026-12-31' });
+});

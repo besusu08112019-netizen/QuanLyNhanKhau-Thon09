@@ -32,7 +32,7 @@
     {key:'children_count',label:'Trẻ em',value:m.children_count,unit:'người',icon:'fa-child-reaching',tone:'blue'},
     {key:'elderly_count',label:'Người cao tuổi',value:m.elderly_count,unit:'người',icon:'fa-person-cane',tone:'purple'},
     {key:'working_age_count',label:'Lao động',value:m.working_age_count,unit:'người',icon:'fa-briefcase',tone:'green'},
-    {key:'health_insurance_count',label:'Có BHYT',value:m.health_insurance_count,unit:'người',icon:'fa-notes-medical',tone:'green'},
+    {key:'health_insurance_count',label:'BHYT còn hiệu lực',value:m.health_insurance_count,unit:'người',icon:'fa-notes-medical',tone:'green'},
     {key:'temporary_residence_count',label:'Tạm trú',value:m.temporary_residence_count??m.temporary_count,unit:'người',icon:'fa-location-dot',tone:'cyan'},
     {key:'temporary_absence_count',label:'Tạm vắng',value:m.temporary_absence_count??m.away_count,unit:'người',icon:'fa-person-walking-arrow-right',tone:'purple'},
     {key:'poor_households',label:'Hộ nghèo',value:m.poor_households,unit:'hộ',icon:'fa-hand-holding-heart',tone:'orange'},

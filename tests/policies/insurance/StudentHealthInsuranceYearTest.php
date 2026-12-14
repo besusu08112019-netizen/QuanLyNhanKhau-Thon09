@@ -39,17 +39,22 @@ policy_test('Student BHYT keeps the graduation-year expiry and renews continuing
     $db = new class('sqlite::memory:', options: [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]) extends PDO {
         public function prepare(string $query, array $options = []): PDOStatement|false
         {
-            return parent::prepare(str_replace(' FOR UPDATE', '', $query), $options);
+            return parent::prepare(str_replace(
+                [' FOR UPDATE', 'DATE(UTC_TIMESTAMP() + INTERVAL 7 HOUR)', 'DATE_SUB(CURDATE(), INTERVAL 6 YEAR)'],
+                ['', 'CURDATE()', "DATE(CURDATE(), '-6 years')"], $query), $options);
         }
     };
     $clock = '2026-08-01';
     $db->sqliteCreateFunction('DATABASE', static fn() => 'fixture');
     $db->sqliteCreateFunction('CURDATE', static function () use (&$clock) { return $clock; });
     $db->sqliteCreateFunction('YEAR', static fn($date) => (int) substr($date, 0, 4));
+    $db->sqliteCreateFunction('MONTH', static fn($date) => (int) substr($date, 5, 2));
     $db->sqliteCreateFunction('regexp', static fn($pattern, $value) => preg_match('~' . $pattern . '~D', (string) $value) === 1);
     $db->exec("
         ATTACH DATABASE ':memory:' AS INFORMATION_SCHEMA;
         CREATE TABLE INFORMATION_SCHEMA.COLUMNS (TABLE_SCHEMA TEXT, TABLE_NAME TEXT, COLUMN_NAME TEXT);
+        CREATE TABLE INFORMATION_SCHEMA.TABLES (TABLE_SCHEMA TEXT, TABLE_NAME TEXT);
+        INSERT INTO INFORMATION_SCHEMA.TABLES VALUES ('fixture','citizen_health_insurance_records');
         CREATE TABLE households (id INTEGER PRIMARY KEY, village_id INTEGER, status TEXT);
         CREATE TABLE policy_subject_types (id INT, village_id INT, code TEXT, is_active INT, deleted_at TEXT);
         CREATE TABLE citizen_policy_records (id INT, village_id INT, citizen_id INT, policy_type_id INT, status TEXT, deleted_at TEXT, benefit_start_date TEXT, benefit_end_date TEXT);
@@ -228,6 +233,30 @@ policy_test('Student BHYT keeps the graduation-year expiry and renews continuing
             $db->query('SELECT effective_from,effective_to FROM citizen_health_insurance_records WHERE citizen_id=20')->fetch(), 'The review period retains both original dates.');
         $service->renewDisabilityCards($date);
         policy_assert_same('2027-12-31', $db->query('SELECT health_insurance_end_date FROM citizens WHERE id=21')->fetchColumn(), 'An eligible disability card catches up after a missed year.');
+        $db->exec("INSERT INTO citizens (id,village_id,household_id,date_of_birth,status,has_health_insurance,occupation,
+            health_insurance_group,health_insurance_start_date,health_insurance_end_date)
+            VALUES (30,1,1,'2013-01-01','ACTIVE',0,'hoc sinh',NULL,NULL,NULL),
+                   (31,1,1,'2013-01-01','ACTIVE',1,'hoc sinh','Học sinh - Sinh viên','2027-01-01','2027-12-31'),
+                   (32,1,1,'1980-01-01','ACTIVE',1,'Worker','Hộ gia đình','2026-01-01','2026-12-31'),
+                   (33,1,1,'1980-01-01','ACTIVE',0,'Worker',NULL,NULL,NULL),
+                   (34,1,1,'1980-01-01','ACTIVE',0,'Worker',NULL,NULL,NULL)");
+        $service->recordHouseholdCard(34, 1, 2027, 'NEAR_POOR', true, 7);
+        $stats = new \App\Models\PopulationStatistics();
+        $statuses = static function () use ($db, $stats): array {
+            $statement = $db->prepare('SELECT ' . $stats->healthInsuranceCoverageStatusSql('c')
+                . ' FROM citizens c WHERE c.id>=30 ORDER BY c.id');
+            $statement->execute();
+            return $statement->fetchAll(PDO::FETCH_COLUMN);
+        };
+        policy_assert_same(['pending', 'pending', 'expired', 'not_recorded', 'pending'], $statuses(), 'School suggestions and future periods are excluded from effective coverage.');
+        $service->confirmSchoolCards([30, 31], '2027-01-01', '2027-12-31', 7);
+        $service->confirmSchoolCards([30, 31], '2027-01-01', '2027-12-31', 7);
+        policy_assert_same(['effective', 'effective', 'expired', 'not_recorded', 'pending'], $statuses(), 'A batch confirms both students and preserves the other classes.');
+        policy_assert_same(2, (int) $db->query("SELECT COUNT(*) FROM citizen_health_insurance_records WHERE insurance_source='SCHOOL_CONFIRMED'")->fetchColumn(), 'Retried school confirmation does not duplicate periods.');
+        $service->recordHouseholdCard(31, 1, 2027, 'NEAR_POOR', true, 7);
+        $statement = $db->prepare('SELECT (' . $stats->healthInsuranceFutureSql('c') . ') FROM citizens c WHERE c.id=31');
+        $statement->execute();
+        policy_assert_same(1, (int) $statement->fetchColumn(), 'A person may have a separate future period while retaining effective coverage.');
     } finally {
         $database->setValue(null, $previousDatabase);
         $tenant->setValue(null, $previousTenant);

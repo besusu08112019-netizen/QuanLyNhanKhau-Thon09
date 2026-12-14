@@ -83,7 +83,8 @@ final class Dashboard extends BaseModel
             'profileProgress' => $this->safeWidget('charts.profileProgress', fn() => $this->profileProgressChart($filters), [], $errors),
             'healthInsurance' => $this->safeWidget('charts.healthInsurance', fn() => isset($errors['metrics'])
                 ? $this->healthInsuranceChart($filters)
-                : $this->healthInsuranceChartRows($metrics['health_insurance_count'], $metrics['health_insurance_uninsured_count']), [], $errors),
+                : $this->healthInsuranceChartRows($metrics['health_insurance_count'], $metrics['health_insurance_coverage_expired_count'],
+                    $metrics['health_insurance_pending_count'], $metrics['health_insurance_not_recorded_count']), [], $errors),
             'businessTypes' => $businessCharts['types'] ?? [],
             'businessSectors' => $businessCharts['sectors'] ?? [],
             'businessStatuses' => $businessCharts['statuses'] ?? [],
@@ -225,14 +226,16 @@ final class Dashboard extends BaseModel
     public function healthInsuranceChart(array $filters = []): array
     {
         $stats = $this->healthInsuranceStats($filters);
-        return $this->healthInsuranceChartRows($stats['insured'], $stats['uninsured']);
+        return $this->healthInsuranceChartRows($stats['effective'], $stats['coverage_expired'], $stats['pending'], $stats['not_recorded']);
     }
 
-    private function healthInsuranceChartRows(int $insured, int $uninsured): array
+    private function healthInsuranceChartRows(int $insured, int $expired, int $pending, int $missing): array
     {
         return [
-            ['label' => 'Có BHYT', 'value' => $insured],
-            ['label' => 'Chưa có BHYT', 'value' => $uninsured],
+            ['label' => 'Còn hiệu lực', 'value' => $insured],
+            ['label' => 'Đã hết hạn', 'value' => $expired],
+            ['label' => 'Chờ xác minh', 'value' => $pending],
+            ['label' => 'Chưa ghi nhận thẻ', 'value' => $missing],
         ];
     }
 
@@ -654,7 +657,7 @@ final class Dashboard extends BaseModel
             $this->kpi('Tổng số hộ chăn nuôi', $livestock['livestock_households'] ?? 0, 'hộ', 'fa-warehouse', 'green'),
             $this->kpi('Tổng số vật nuôi', $livestock['livestock_total'] ?? 0, 'con', 'fa-paw', 'orange'),
             $this->kpi('Tổng khu vực GIS', $gis['totalAreas'] ?? 0, 'khu', 'fa-map-location-dot', 'cyan'),
-            $this->kpi('Tỷ lệ BHYT', $metrics['health_insurance_coverage_percent'] ?? 0, '%', 'fa-notes-medical', 'green'),
+            $this->kpi('Tỷ lệ BHYT còn hiệu lực', $metrics['health_insurance_coverage_percent'] ?? 0, '%', 'fa-notes-medical', 'green'),
             $this->kpi('Đảng viên', $metrics['party_member_count'] ?? 0, 'người', 'fa-star', 'orange'),
         ], 'charts' => [
             'households' => $this->safeWidget('overview.households', fn() => $this->householdChart($filters), [], $errors),
@@ -717,9 +720,12 @@ final class Dashboard extends BaseModel
             $this->populationPersonKpi('temporary_residence_expiring', 'Tạm trú sắp hết hạn', $m['temporary_residence_expiring_count'] ?? 0, 'fa-calendar-check', 'warning', ['residencyStatus' => 'TEMPORARY', 'temporaryResidenceStatus' => 'EXPIRING']),
             $this->populationPersonKpi('temporary_residence_expired', 'Tạm trú đã hết hạn', $m['temporary_residence_expired_count'] ?? 0, 'fa-calendar-xmark', 'danger', ['residencyStatus' => 'TEMPORARY', 'temporaryResidenceStatus' => 'EXPIRED']),
             $this->populationPersonKpi('temporary_absence', 'Tạm vắng', $m['temporary_absence_count'] ?? $m['away_count'] ?? 0, 'fa-person-walking-arrow-right', 'pink', ['presenceStatus' => 'AWAY']),
-            $this->populationPersonKpi('health_insurance_actual', 'BHYT', $m['health_insurance_count'] ?? 0, 'fa-notes-medical', 'green', ['healthInsuranceActual' => 1]),
+            $this->populationPersonKpi('health_insurance_actual', 'BHYT còn hiệu lực', $m['health_insurance_count'] ?? 0, 'fa-notes-medical', 'green', ['healthInsuranceActual' => 1]),
+            $this->populationPersonKpi('bhyt_pending', 'BHYT chờ xác minh', $m['health_insurance_pending_count'] ?? 0, 'fa-clock', 'orange', ['healthInsuranceCoverage' => 'pending']),
+            $this->populationPersonKpi('bhyt_not_recorded', 'Chưa ghi nhận thẻ BHYT', $m['health_insurance_not_recorded_count'] ?? 0, 'fa-id-card', 'gray', ['healthInsuranceCoverage' => 'not_recorded']),
+            $this->populationPersonKpi('bhyt_future', 'Có kỳ BHYT chờ hiệu lực', $m['health_insurance_future_count'] ?? 0, 'fa-calendar-days', 'cyan', ['healthInsuranceCoverage' => 'future']),
             $this->populationPersonKpi('health_insurance_expiring_30', 'BHYT sắp hết hạn', $m['health_insurance_expiring_30_count'] ?? 0, 'fa-clock', 'warning', ['healthInsuranceExpiry' => 'expiring_30']),
-            $this->populationPersonKpi('health_insurance_expired', 'BHYT đã hết hạn', $m['health_insurance_expired_count'] ?? 0, 'fa-triangle-exclamation', 'danger', ['healthInsuranceExpiry' => 'expired']),
+            $this->populationPersonKpi('health_insurance_expired', 'BHYT đã hết hạn', $m['health_insurance_coverage_expired_count'] ?? 0, 'fa-triangle-exclamation', 'danger', ['healthInsuranceCoverage' => 'expired']),
             $this->populationPersonKpi('health_insurance_missing_expiry', 'Thiếu ngày hết hạn', $m['health_insurance_missing_expiry_count'] ?? $m['health_insurance_unknown_expiry_count'] ?? 0, 'fa-calendar-xmark', 'warning', ['healthInsuranceExpiry' => 'missing_expiry']),
             $this->populationPersonKpi('age_70_receiving_health_insurance', '70+ đang hưởng BHYT', $m['age_70_plus_receiving_health_insurance_count'] ?? 0, 'fa-shield-heart', 'green', ['ageFrom' => AgePolicy::BHYT_DEFAULT_AGE, 'policyReviewAlert' => 'age_70', 'policyReviewResult' => 'RECEIVING_HEALTH_INSURANCE']),
             $this->populationPersonKpi('age_75_receiving_social_assistance', '75+ hưởng BTXH', $m['age_75_plus_social_assistance_count'] ?? $m['elderly_social_assistance_count'] ?? 0, 'fa-hand-holding-heart', 'orange', ['ageFrom' => AgePolicy::SOCIAL_ALLOWANCE_DEFAULT_AGE, 'socialAssistanceReceiving' => 1]),

@@ -108,6 +108,8 @@ final class Citizen extends BaseModel
         $baseColumns[] = '(' . $this->age70HealthInsuranceReviewScopeSql('c') . ') AS age_70_health_insurance_review_scope';
         $baseColumns[] = '(' . $this->age70HealthInsuranceReviewResultSql('c') . ') AS age_70_health_insurance_review_result';
         $baseColumns[] = '(' . $this->actualHealthInsuranceCoverageSql('c') . ') AS health_insurance_actual_record';
+        $baseColumns[] = $this->statistics()->healthInsuranceCoverageStatusSql('c') . ' AS health_insurance_coverage_status';
+        $baseColumns[] = '(' . $this->statistics()->schoolInsuranceProfileSql('c') . ') AS health_insurance_school_profile';
         $baseColumns[] = '(' . $this->ageRuleHealthInsuranceRecordSql('c') . ') AS health_insurance_age_rule_record';
         $baseColumns[] = '((' . $this->ageRuleHealthInsuranceRecordSql('c') . ') AND NOT (' . $this->actualHealthInsuranceCoverageSql('c') . ')) AS health_insurance_age_rule_only';
         $baseColumns[] = '(' . $healthInsuranceCategorySql . ') AS health_insurance_category_label';
@@ -484,6 +486,16 @@ final class Citizen extends BaseModel
         if ($this->boolValue($filters['healthInsuranceActual'] ?? $filters['health_insurance_actual'] ?? 0) === 1) {
             $where[] = '(' . $this->actualHealthInsuranceCoverageSql('c') . ')';
         }
+        $coverage = (string) ($filters['healthInsuranceCoverage'] ?? '');
+        if (in_array($coverage, ['effective', 'expired', 'pending', 'not_recorded'], true)) {
+            $where[] = $this->statistics()->healthInsuranceCoverageStatusSql('c') . ' = :coverage_status';
+            $params['coverage_status'] = $coverage;
+        } elseif ($coverage === 'future') {
+            $where[] = $this->statistics()->healthInsuranceFutureSql('c');
+        }
+        if ($this->boolValue($filters['healthInsuranceSchool'] ?? 0) === 1) {
+            $where[] = $this->statistics()->schoolInsuranceProfileSql('c');
+        }
         $healthInsuranceCategory = trim((string) ($filters['healthInsuranceCategory'] ?? $filters['health_insurance_category'] ?? ''));
         if ($healthInsuranceCategory !== '') {
             $where[] = '(' . $this->actualHealthInsuranceCoverageSql('c') . ')';
@@ -601,16 +613,7 @@ final class Citizen extends BaseModel
 
     private function actualHealthInsuranceCoverageSql(string $alias): string
     {
-        $record = $this->tableExists('citizen_health_insurance_records')
-            ? 'EXISTS (SELECT 1 FROM citizen_health_insurance_records hir WHERE hir.citizen_id = ' . $alias . '.id AND hir.status="ACTIVE" AND hir.deleted_at IS NULL AND hir.effective_from <= CURDATE() AND (hir.effective_to IS NULL OR hir.effective_to >= CURDATE()) AND hir.insurance_source IN ("POLICY_RECORD","MANUAL","HOUSEHOLD_MEDIUM_PURCHASE","HOUSEHOLD_MEDIUM") AND ' . $this->tenantWhere('hir', 'citizen_health_insurance_records') . ')'
-            : '0=1';
-        $legacy = 'COALESCE(' . $alias . '.has_health_insurance,0)=1 AND NULLIF(TRIM(COALESCE(' . $alias . '.health_insurance_group,"")),"") IS NOT NULL'
-            . ' AND LOWER(COALESCE(' . $alias . '.health_insurance_group,"")) NOT LIKE "%cao tu%"'
-            . ' AND LOWER(COALESCE(' . $alias . '.health_insurance_group,"")) NOT LIKE "%70%"'
-            . ' AND LOWER(COALESCE(' . $alias . '.health_insurance_group,"")) NOT LIKE "%hoc sinh%"'
-            . ' AND LOWER(COALESCE(' . $alias . '.health_insurance_group,"")) NOT LIKE "%học sinh%"'
-            . ' AND LOWER(COALESCE(' . $alias . '.health_insurance_group,"")) NOT LIKE "%trung b%"';
-        return '(' . $record . ' OR (' . $legacy . '))';
+        return $this->statistics()->effectiveHealthInsuranceSql($alias);
     }
 
     private function healthInsuranceCategoryBreakdown(array $filters): array
@@ -649,6 +652,8 @@ final class Citizen extends BaseModel
         $typeLabel = $this->columnExists('citizen_health_insurance_records', 'insurance_type')
             ? 'CASE hir_cat.insurance_type '
                 . 'WHEN "POLICY" THEN "Chính sách" '
+                . 'WHEN "STUDENT" THEN "Học sinh - Sinh viên" '
+                . 'WHEN "DISABLED_PERSON" THEN "Người khuyết tật" '
                 . 'WHEN "MEDIUM_HOUSEHOLD" THEN "Hộ trung bình" '
                 . 'WHEN "POOR_HOUSEHOLD" THEN "Hộ nghèo" '
                 . 'WHEN "NEAR_POOR_HOUSEHOLD" THEN "Hộ cận nghèo" '
@@ -671,9 +676,9 @@ final class Citizen extends BaseModel
             . 'AND hir_cat.status="ACTIVE" AND hir_cat.deleted_at IS NULL '
             . 'AND hir_cat.effective_from <= CURDATE() '
             . 'AND (hir_cat.effective_to IS NULL OR hir_cat.effective_to >= CURDATE()) '
-            . 'AND hir_cat.insurance_source IN ("POLICY_RECORD","MANUAL","HOUSEHOLD_MEDIUM_PURCHASE","HOUSEHOLD_MEDIUM") '
+            . 'AND hir_cat.insurance_source IN ("POLICY_RECORD","MANUAL","HOUSEHOLD_MEDIUM_PURCHASE","DISABILITY_ANNUAL","SCHOOL_CONFIRMED") '
             . 'AND ' . $tenantWhere . ' '
-            . 'ORDER BY FIELD(hir_cat.insurance_source,"POLICY_RECORD","MANUAL","HOUSEHOLD_MEDIUM_PURCHASE","HOUSEHOLD_MEDIUM"), hir_cat.effective_from DESC, hir_cat.id DESC LIMIT 1)';
+            . 'ORDER BY FIELD(hir_cat.insurance_source,"SCHOOL_CONFIRMED","DISABILITY_ANNUAL","POLICY_RECORD","MANUAL","HOUSEHOLD_MEDIUM_PURCHASE"), hir_cat.effective_from DESC, hir_cat.id DESC LIMIT 1)';
     }
 
     private function householdMediumConditionSql(string $householdAlias = 'h'): string

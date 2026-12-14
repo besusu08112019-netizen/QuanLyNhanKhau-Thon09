@@ -10,6 +10,8 @@ use App\Services\StudentStatusService;
 
 final class PopulationStatistics extends BaseModel
 {
+    private array $tableAvailability = [];
+
     private const AGE_70_BHYT_REVIEW_ALERT_KEYS = [
         'age_70',
         'age_70_health_insurance_missing',
@@ -290,6 +292,10 @@ final class PopulationStatistics extends BaseModel
         $metrics['health_insurance_covered_count'] = $healthInsurance['insured'];
         $metrics['health_insurance_missing_count'] = $healthInsurance['uninsured'];
         $metrics['health_insurance_uninsured_count'] = $healthInsurance['uninsured'];
+        $metrics['health_insurance_coverage_expired_count'] = $healthInsurance['coverage_expired'];
+        $metrics['health_insurance_pending_count'] = $healthInsurance['pending'];
+        $metrics['health_insurance_not_recorded_count'] = $healthInsurance['not_recorded'];
+        $metrics['health_insurance_future_count'] = $healthInsurance['future'];
         $metrics['health_insurance_coverage_percent'] = $healthInsurance['coverage_percent'];
         $metrics['health_insurance_percent'] = $healthInsurance['coverage_percent'];
         $metrics['health_insurance_expiring_30_count'] = $healthInsuranceExpiry['expiring_30'];
@@ -329,18 +335,89 @@ final class PopulationStatistics extends BaseModel
     public function healthInsuranceStats(array $filters = []): array
     {
         [$where, $params] = $this->citizenWhere($filters);
-        $actualExpr = $this->actualHealthInsuranceCoverageExists('c');
-        $row = $this->fetchOne("SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN $actualExpr THEN 1 ELSE 0 END),0) AS actual FROM citizens c INNER JOIN households h ON h.id = c.household_id $where", $params) ?: [];
-        $total = (int) ($row['total'] ?? 0);
-        $actual = (int) ($row['actual'] ?? 0);
+        $status = $this->healthInsuranceCoverageStatusSql('c');
+        $future = $this->healthInsuranceFutureSql('c');
+        $rows = $this->fetchAll("SELECT $status AS coverage_status, COUNT(*) AS total,
+            SUM(CASE WHEN $future THEN 1 ELSE 0 END) AS future
+            FROM citizens c INNER JOIN households h ON h.id = c.household_id $where GROUP BY coverage_status", $params);
+        $counts = [];
+        foreach ($rows as $row) $counts[$row['coverage_status']] = (int) $row['total'];
+        $total = array_sum($counts);
+        $actual = $counts['effective'] ?? 0;
         return [
             'total' => $total,
             'insured' => $actual,
             'enrolled' => $actual,
             'effective' => $actual,
             'uninsured' => max(0, $total - $actual),
+            'coverage_expired' => $counts['expired'] ?? 0,
+            'pending' => $counts['pending'] ?? 0,
+            'not_recorded' => $counts['not_recorded'] ?? 0,
+            'future' => array_sum(array_column($rows, 'future')),
             'coverage_percent' => $total > 0 ? round($actual * 100 / $total, 2) : 0,
         ];
+    }
+
+    public function healthInsuranceCoverageStatusSql(string $alias): string
+    {
+        $date = InsurancePolicy::businessDateSql();
+        $enrolled = "COALESCE($alias.has_health_insurance,0)=1";
+        $group = "LOWER(TRIM(COALESCE($alias.health_insurance_group,'')))";
+        $schoolGroup = "$group IN ('học sinh','hoc sinh','sinh viên','sinh vien','học sinh - sinh viên','hoc sinh - sinh vien')";
+        $schoolPending = $this->schoolInsuranceProfileSql($alias);
+        $legacy = $this->legacyDatedInsuranceSql($alias);
+        $valid = $this->effectiveHealthInsuranceSql($alias);
+        $expired = $this->confirmedInsuranceRecordExists($alias, "r.effective_to<$date");
+        $future = $this->healthInsuranceFutureSql($alias);
+        return "(CASE WHEN $valid THEN 'effective'
+            WHEN $expired OR ($legacy AND $alias.health_insurance_end_date<$date) THEN 'expired'
+            WHEN $enrolled OR $schoolGroup OR $schoolPending OR $future THEN 'pending'
+            ELSE 'not_recorded' END)";
+    }
+
+    public function effectiveHealthInsuranceSql(string $alias): string
+    {
+        $date = InsurancePolicy::businessDateSql();
+        $group = "LOWER(TRIM(COALESCE($alias.health_insurance_group,'')))";
+        $indefiniteGroup = "($group LIKE '%cao tu%' OR $group IN ('chính sách','chinh sach','đối tượng chính sách','doi tuong chinh sach','người có công','nguoi co cong'))";
+        $valid = $this->confirmedInsuranceRecordExists($alias,
+            "r.effective_from<=$date AND (r.effective_to>=$date
+                OR (r.effective_to IS NULL AND $indefiniteGroup AND r.insurance_source IN ('POLICY_RECORD','MANUAL')))");
+        return "($valid OR (" . $this->legacyDatedInsuranceSql($alias)
+            . " AND ($alias.health_insurance_start_date IS NULL OR $alias.health_insurance_start_date<=$date) AND $alias.health_insurance_end_date>=$date))";
+    }
+
+    private function legacyDatedInsuranceSql(string $alias): string
+    {
+        $group = "LOWER(TRIM(COALESCE($alias.health_insurance_group,'')))";
+        return "COALESCE($alias.has_health_insurance,0)=1 AND $group<>'' AND $group NOT IN
+            ('học sinh','hoc sinh','sinh viên','sinh vien','học sinh - sinh viên','hoc sinh - sinh vien') AND $group NOT LIKE '%trung b%'";
+    }
+
+    public function schoolInsuranceProfileSql(string $alias): string
+    {
+        $occupation = "LOWER(TRIM(COALESCE($alias.occupation,'')))";
+        $pupil = $this->columnExists('citizens', 'pupil') ? " OR $alias.pupil=1" : '';
+        $student = $this->columnExists('citizens', 'student') ? " OR $alias.student=1" : '';
+        return "(LOWER(TRIM(COALESCE($alias.health_insurance_group,''))) IN ('học sinh','hoc sinh','sinh viên','sinh vien','học sinh - sinh viên','hoc sinh - sinh vien')
+            OR ($occupation IN ('học sinh','hoc sinh')$pupil) AND " . AgePolicy::studentConditionSql($alias)
+            . " OR $occupation IN ('sinh viên','sinh vien')$student)";
+    }
+
+    public function healthInsuranceFutureSql(string $alias): string
+    {
+        return $this->confirmedInsuranceRecordExists($alias, 'r.effective_from>' . InsurancePolicy::businessDateSql()
+            . ' AND r.effective_to>=r.effective_from');
+    }
+
+    private function confirmedInsuranceRecordExists(string $alias, string $dateCondition): string
+    {
+        if (!$this->tableExists('citizen_health_insurance_records')) return '0=1';
+        return "EXISTS (SELECT 1 FROM citizen_health_insurance_records r WHERE r.citizen_id=$alias.id
+            AND r.status='ACTIVE' AND r.deleted_at IS NULL
+            AND ((r.insurance_source IN ('POLICY_RECORD','MANUAL','HOUSEHOLD_MEDIUM_PURCHASE','DISABILITY_ANNUAL') AND r.insurance_type<>'STUDENT')
+                OR r.insurance_source='SCHOOL_CONFIRMED')
+            AND ($dateCondition) AND " . $this->tenantLiteral('citizen_health_insurance_records', 'r') . ')';
     }
     public function healthInsuranceExpiryStats(array $filters = []): array
     {
@@ -756,8 +833,9 @@ final class PopulationStatistics extends BaseModel
 
     private function tableExists(string $table): bool
     {
+        if (array_key_exists($table, $this->tableAvailability)) return $this->tableAvailability[$table];
         $row = $this->fetchOne('SELECT COUNT(*) AS total FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :table', ['table' => $table]);
-        return (int) ($row['total'] ?? 0) > 0;
+        return $this->tableAvailability[$table] = (int) ($row['total'] ?? 0) > 0;
     }
     private function tenantLiteral(string $table, string $alias = ''): string
     {

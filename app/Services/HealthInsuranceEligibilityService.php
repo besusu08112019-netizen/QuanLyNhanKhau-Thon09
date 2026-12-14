@@ -25,10 +25,58 @@ final class HealthInsuranceEligibilityService extends BaseModel
     public const MEDIUM_PURCHASE_FACILITY = 'Trạm Y tế xã Hồng Phong';
     public const SOURCE_POLICY_RECORD = 'POLICY_RECORD';
     public const SOURCE_MANUAL = 'MANUAL';
+    public const SOURCE_SCHOOL_CONFIRMED = 'SCHOOL_CONFIRMED';
 
     private const ACTIVE = 'ACTIVE';
     private const ENDED = 'ENDED';
     private ?bool $schemaAvailable = null;
+
+    public function confirmSchoolCards(array $ids, string $from, string $to, int $userId): int
+    {
+        if (!$this->schemaAvailable()) throw new RuntimeException('Hồ sơ BHYT chưa sẵn sàng.');
+        $year = (int) substr($from, 0, 4);
+        $statistics = new \App\Models\PopulationStatistics();
+        $placeholders = [];
+        $params = [];
+        foreach ($ids as $index => $id) {
+            $placeholders[] = ':id' . $index;
+            $params['id' . $index] = $id;
+        }
+        $this->db->beginTransaction();
+        try {
+            $rows = $this->fetchAll('SELECT c.id,c.household_id,c.health_insurance_group,c.has_health_insurance,
+                c.health_insurance_end_date FROM citizens c INNER JOIN households h ON h.id=c.household_id
+                WHERE c.id IN (' . implode(',', $placeholders) . ') AND c.date_of_birth<=:min_birth_date
+                AND ' . $statistics->currentCitizenCondition('c') . ' AND ' . $statistics->schoolInsuranceProfileSql('c')
+                . ' AND ' . $statistics->openHouseholdCondition('h') . ' ORDER BY c.id FOR UPDATE',
+                $params + ['min_birth_date' => (new DateTimeImmutable($from))->modify('-' . AgePolicy::STUDENT_MIN_AGE . ' years')->format('Y-m-d')]);
+            if (count($rows) !== count($ids)) {
+                throw new \InvalidArgumentException('Danh sách có hồ sơ chuyển đi hoặc chưa được ghi nhận là học sinh, sinh viên.');
+            }
+            $today = $this->mediumPurchaseToday();
+            foreach ($rows as $row) {
+                $id = (int) $row['id'];
+                $this->ensureActiveRecord($id, (int) $row['household_id'], $year, self::TYPE_STUDENT, self::SOURCE_SCHOOL_CONFIRMED, $from, $to, $userId, []);
+                $oldGroup = trim((string) $row['health_insurance_group']);
+                if ($from <= $today && $to >= $today && ((int) $row['has_health_insurance'] !== 1
+                    || $oldGroup === '' || InsurancePolicy::isStudentGroup($oldGroup)
+                    || (!empty($row['health_insurance_end_date']) && $row['health_insurance_end_date'] < $today))) {
+                    $this->execute('UPDATE citizens SET has_health_insurance=1,health_insurance_group=:school_group,
+                        health_insurance_start_date=:from_date,health_insurance_end_date=:to_date,
+                        health_insurance_number=CASE WHEN LENGTH(TRIM(identity_number))=12 AND TRIM(identity_number) REGEXP \'^[0-9]{12}$\'
+                            THEN TRIM(identity_number) ELSE health_insurance_number END, updated_by=:user
+                        WHERE id=:citizen AND ' . $this->tenantWhere('citizens'),
+                        $this->withTenant(['citizen' => $id, 'school_group' => InsurancePolicy::STUDENT_GROUP,
+                            'from_date' => $from, 'to_date' => $to, 'user' => $userId]));
+                }
+            }
+            $this->db->commit();
+            return count($rows);
+        } catch (Throwable $error) {
+            if ($this->db->inTransaction()) $this->db->rollBack();
+            throw $error;
+        }
+    }
 
     public static function classify(?string $dateOfBirth, bool $householdMedium, ?DateTimeInterface $referenceDate = null): ?array
     {
@@ -560,9 +608,10 @@ final class HealthInsuranceEligibilityService extends BaseModel
 
     private function ensureActiveRecord(int $citizenId, int $householdId, int $year, string $type, string $source, string $from, ?string $to, ?int $userId, array $requestMeta): bool
     {
+        $householdCondition = $source === self::SOURCE_SCHOOL_CONFIRMED ? '' : ' AND household_id=:household_id';
         $existing = $this->fetchOne(
             'SELECT * FROM citizen_health_insurance_records
-             WHERE citizen_id=:citizen_id AND household_id=:household_id AND insurance_year=:insurance_year
+             WHERE citizen_id=:citizen_id AND insurance_year=:insurance_year' . $householdCondition . '
                AND insurance_type=:insurance_type AND insurance_source=:insurance_source
                AND status=:status AND deleted_at IS NULL AND ' . $this->tenantWhere('citizen_health_insurance_records') . ' LIMIT 1',
             $this->withTenant([
@@ -575,6 +624,11 @@ final class HealthInsuranceEligibilityService extends BaseModel
             ])
         );
         if ($existing) {
+            if ($source === self::SOURCE_SCHOOL_CONFIRMED && $to !== null
+                && ($existing['effective_from'] !== $from || $existing['effective_to'] !== $to)) {
+                $this->setCoverageEnd($existing, $to, $userId, $requestMeta, $from);
+                return true;
+            }
             if ($source === self::SOURCE_POLICY_RECORD && $to !== null && $existing['effective_to'] !== $to) {
                 $this->setCoverageEnd($existing, $to, $userId, $requestMeta, $from);
                 return true;
@@ -599,6 +653,7 @@ final class HealthInsuranceEligibilityService extends BaseModel
                 self::SOURCE_HOUSEHOLD_MEDIUM => 'Auto from active medium household year',
                 self::SOURCE_MEDIUM_PURCHASE => self::MEDIUM_PURCHASE_FACILITY,
                 self::SOURCE_POLICY_RECORD => 'Confirmed by age-70 BHYT review',
+                self::SOURCE_SCHOOL_CONFIRMED => 'Đã xác nhận BHYT do nhà trường cấp',
                 default => 'Auto from age rule',
             },
             'created_by' => $userId,

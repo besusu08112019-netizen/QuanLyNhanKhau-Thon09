@@ -378,8 +378,10 @@ final class Report extends BaseModel
             ['Nữ', (int) ($citizens['female'] ?? 0)],
             ['Tạm trú', (int) ($citizens['temporary'] ?? 0)],
             ['Tạm vắng', (int) ($citizens['away'] ?? 0)],
-            ['Có BHYT', $this->healthInsuranceCoveredText($healthInsurance)],
-            ['Chưa có BHYT', $healthInsurance['uninsured'] . ' nhân khẩu'],
+            ['BHYT còn hiệu lực', $this->healthInsuranceCoveredText($healthInsurance)],
+            ['BHYT hết hạn', $healthInsurance['coverage_expired']],
+            ['BHYT chờ xác minh', $healthInsurance['pending']],
+            ['Chưa ghi nhận thẻ BHYT', $healthInsurance['not_recorded']],
             ['Tỷ lệ bao phủ BHYT', $this->percentValue($healthInsurance['coverage_percent'])],
             ['Đảng viên', $this->countPercent($citizens, 'party_member', $total)],
             ['Đoàn viên', $this->countPercent($citizens, 'youth_union_member', $total)],
@@ -530,9 +532,12 @@ final class Report extends BaseModel
         $stats = (new Dashboard())->healthInsuranceStats($filters);
         $rows = [
             ['Tổng số nhân khẩu', $stats['total']],
-            ['Có BHYT', $this->healthInsuranceCoveredText($stats)],
-            ['Chưa có BHYT', $stats['uninsured'] . ' nhân khẩu'],
-            ['Tỷ lệ bao phủ', $this->percentValue($stats['coverage_percent'])],
+            ['Còn hiệu lực', $this->healthInsuranceCoveredText($stats)],
+            ['Đã hết hạn', $stats['coverage_expired']],
+            ['Chờ xác minh', $stats['pending']],
+            ['Chưa ghi nhận thẻ', $stats['not_recorded']],
+            ['Có kỳ chờ hiệu lực', $stats['future']],
+            ['Tỷ lệ còn hiệu lực', $this->percentValue($stats['coverage_percent'])],
         ];
         return $this->table('Báo cáo Bảo hiểm y tế', ['Chỉ tiêu', 'Số lượng / Tỷ lệ'], $rows, $filters);
     }
@@ -543,12 +548,12 @@ final class Report extends BaseModel
         [$where, $params] = $this->citizenWhere($filters);
         $hasColumn = $this->columnExists('citizens', 'has_health_insurance');
         $endColumn = $this->columnExists('citizens', 'health_insurance_end_date');
-        if ($mode === 'missing') $where .= ' AND NOT ' . $this->statistics()->actualHealthInsuranceCoverageExists('c');
-        if ($mode === 'expired') $where .= ' AND ' . InsurancePolicy::expiredConditionSql('c', $hasColumn, $endColumn);
+        if ($mode === 'missing') $where .= ' AND ' . $this->statistics()->healthInsuranceCoverageStatusSql('c') . " = 'not_recorded'";
+        if ($mode === 'expired') $where .= ' AND ' . $this->statistics()->healthInsuranceCoverageStatusSql('c') . " = 'expired'";
         if ($mode === 'expiring') $where .= ' AND ' . InsurancePolicy::expiringConditionSql('c', $hasColumn, $endColumn);
         $rows = $this->fetchAll("SELECT h.household_code, h.area_code, c.citizen_code, c.full_name, c.gender, c.date_of_birth, c.identity_number, c.health_insurance_number, c.health_insurance_group, c.health_insurance_end_date, c.health_insurance_facility FROM citizens c INNER JOIN households h ON h.id=c.household_id $where ORDER BY h.household_code, c.full_name", $params);
         $title = [
-            'missing' => 'Danh sách chưa tham gia BHYT',
+            'missing' => 'Danh sách chưa ghi nhận thẻ BHYT',
             'expired' => 'Danh sách BHYT đã hết hạn',
             'expiring' => 'Danh sách BHYT sắp hết hạn 30 ngày',
         ][$mode] ?? 'Danh sách BHYT';
@@ -557,24 +562,36 @@ final class Report extends BaseModel
 
     public function healthInsuranceHouseholdReport(array $filters = []): array
     {
-        (new Citizen())->ensureHealthInsuranceSchema();
-        [$where, $params] = $this->citizenWhere($filters);
-        $enrolled = $this->statistics()->actualHealthInsuranceCoverageExists('c');
-        $missing = 'NOT ' . $enrolled;
-        $effective = $this->statistics()->actualHealthInsuranceCoverageExists('c', true);
-        $rows = $this->fetchAll("SELECT h.household_code, h.head_citizen_name, h.area_code, COUNT(c.id) AS total, SUM($enrolled) AS enrolled, SUM($missing) AS missing, SUM($effective) AS effective FROM citizens c INNER JOIN households h ON h.id=c.household_id $where GROUP BY h.id, h.household_code, h.head_citizen_name, h.area_code ORDER BY h.household_code", $params);
-        return $this->table('Thống kê BHYT theo hộ', ['Mã hộ','Chủ hộ','Khu vực','Tổng nhân khẩu','Có BHYT','Còn hiệu lực','Chưa tham gia','Tỷ lệ bao phủ'], array_map(fn($r) => [$r['household_code'], $r['head_citizen_name'], $r['area_code'], (int) $r['total'], (int) $r['enrolled'], (int) $r['effective'], (int) $r['missing'], $this->percent((int) $r['enrolled'], max(1, (int) $r['total']))], $rows), $filters);
+        return $this->healthInsuranceGroupedReport($filters, false);
     }
 
     public function healthInsuranceAreaReport(array $filters = []): array
     {
+        return $this->healthInsuranceGroupedReport($filters, true);
+    }
+
+    private function healthInsuranceGroupedReport(array $filters, bool $byArea): array
+    {
         (new Citizen())->ensureHealthInsuranceSchema();
         [$where, $params] = $this->citizenWhere($filters);
-        $enrolled = $this->statistics()->actualHealthInsuranceCoverageExists('c');
-        $missing = 'NOT ' . $enrolled;
-        $effective = $this->statistics()->actualHealthInsuranceCoverageExists('c', true);
-        $rows = $this->fetchAll("SELECT COALESCE(NULLIF(h.area_code,''),'Chưa phân khu') AS area, COUNT(c.id) AS total, SUM($enrolled) AS enrolled, SUM($missing) AS missing, SUM($effective) AS effective FROM citizens c INNER JOIN households h ON h.id=c.household_id $where GROUP BY area ORDER BY area", $params);
-        return $this->table('Thống kê BHYT theo khu vực', ['Khu vực','Tổng nhân khẩu','Có BHYT','Còn hiệu lực','Chưa tham gia','Tỷ lệ bao phủ'], array_map(fn($r) => [$r['area'], (int) $r['total'], (int) $r['enrolled'], (int) $r['effective'], (int) $r['missing'], $this->percent((int) $r['enrolled'], max(1, (int) $r['total']))], $rows), $filters);
+        $status = $this->statistics()->healthInsuranceCoverageStatusSql('c');
+        $future = $this->statistics()->healthInsuranceFutureSql('c');
+        $fields = $byArea ? 'area' : 'household_id, household_code, head_citizen_name, area';
+        $rows = $this->fetchAll("SELECT $fields, COUNT(*) AS total, SUM(coverage='effective') AS effective,
+            SUM(coverage='expired') AS expired, SUM(coverage='pending') AS pending,
+            SUM(coverage='not_recorded') AS not_recorded, SUM(future_period) AS future
+            FROM (SELECT h.id AS household_id,h.household_code,h.head_citizen_name,
+                COALESCE(NULLIF(h.area_code,''),'Chưa phân khu') AS area,$status AS coverage,
+                CASE WHEN $future THEN 1 ELSE 0 END AS future_period
+                FROM citizens c INNER JOIN households h ON h.id=c.household_id $where) coverage_rows
+            GROUP BY $fields ORDER BY " . ($byArea ? 'area' : 'household_code'), $params);
+        $titles = $byArea ? ['Khu vực'] : ['Mã hộ', 'Chủ hộ', 'Khu vực'];
+        $body = array_map(fn($r) => array_merge($byArea ? [$r['area']] : [$r['household_code'], $r['head_citizen_name'], $r['area']],
+            [(int) $r['total'], (int) $r['effective'], (int) $r['expired'], (int) $r['pending'], (int) $r['not_recorded'],
+             (int) $r['future'], $this->percent((int) $r['effective'], max(1, (int) $r['total']))]), $rows);
+        return $this->table($byArea ? 'Thống kê BHYT theo khu vực' : 'Thống kê BHYT theo hộ',
+            array_merge($titles, ['Tổng nhân khẩu','Còn hiệu lực','Đã hết hạn','Chờ xác minh','Chưa ghi nhận thẻ','Có kỳ chờ hiệu lực','Tỷ lệ còn hiệu lực']),
+            $body, $filters);
     }
 
     public function laborReport(array $filters = []): array
