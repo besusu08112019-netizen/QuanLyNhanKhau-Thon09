@@ -478,7 +478,7 @@
     return '<form class="d-flex flex-wrap justify-content-end gap-2 mb-2" data-insurance-quick-edit="' + Number(id) + '">' +
       '<select name="coverage" class="form-select form-select-sm w-auto" aria-label="Tình trạng BHYT" required>' +
       '<option value="">Chọn BHYT</option><option value="1">Có</option><option value="0">Không</option></select>' +
-      '<input name="expiry" type="date" class="form-control form-control-sm w-auto" aria-label="Ngày hết hạn BHYT" title="Ngày hết hạn BHYT" disabled>' +
+      '<input name="expiry" type="text" inputmode="numeric" placeholder="dd/mm/yyyy" data-vn-date="1" maxlength="10" class="form-control form-control-sm w-auto" aria-label="Ngày hết hạn BHYT" title="Ngày hết hạn BHYT" disabled>' +
       '<button type="submit" class="btn btn-sm btn-primary">Lưu BHYT</button>' +
       '<div class="text-danger small w-100" data-quick-edit-error role="status" hidden></div></form>';
   }
@@ -519,7 +519,7 @@
     const { coverage, expiry } = form.elements;
     if (!id || !['0', '1'].includes(coverage.value) || !form.reportValidity()) return;
     const body = { has_health_insurance: Number(coverage.value) };
-    if (body.has_health_insurance && expiry.value) body.health_insurance_end_date = expiry.value;
+    if (body.has_health_insurance && expiry.value) body.health_insurance_end_date = dateInputIso(expiry.value);
     await saveRecordField(form, id, 'health-insurance', body,
       body.has_health_insurance ? 'Đã cập nhật BHYT.' : 'Đã lưu tình trạng không có BHYT.',
       body.has_health_insurance ? MISSING_INSURANCE : '');

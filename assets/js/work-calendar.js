@@ -7,7 +7,7 @@
   const safe = value => String(value ?? '').replace(/[&<>'"]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#039;', '"': '&quot;' }[char]));
   const text = (value, empty = '--') => String(value ?? '').trim() || empty;
   const number = value => new Intl.NumberFormat('vi-VN').format(Number(value || 0));
-  const date = value => value ? new Date(String(value).replace(' ', 'T')).toLocaleDateString('vi-VN') : '--';
+  const date = value => value ? new Date(String(value).replace(' ', 'T')).toLocaleDateString('vi-VN', {day:'2-digit',month:'2-digit',year:'numeric'}) : '--';
   const dateTime = value => value ? new Date(String(value).replace(' ', 'T')).toLocaleString('vi-VN') : '--';
   const toast = (message, type = 'info') => typeof window.showToast === 'function' ? window.showToast(message, type) : console[type === 'danger' ? 'error' : 'log'](message);
   const run = fn => Promise.resolve().then(fn).catch(error => toast(error.message || 'Thao tác không thành công', 'danger'));

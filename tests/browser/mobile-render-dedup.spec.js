@@ -918,8 +918,8 @@ test('school BHYT is confirmed for multiple selected persons with one period', a
   await page.getByRole('button', { name: 'Xác nhận BHYT nhà trường' }).click();
   const dialog = page.locator('#personSchoolConfirmModal');
   await expect(dialog).toContainText('2 hồ sơ đã chọn');
-  await dialog.locator('[name="start_date"]').fill('2026-01-01');
-  await dialog.locator('[name="end_date"]').fill('2026-12-31');
+  await dialog.locator('[name="start_date"]').fill('01/01/2026');
+  await dialog.locator('[name="end_date"]').fill('31/12/2026');
   await dialog.getByRole('button', { name: 'Lưu xác nhận' }).click();
   await expect(dialog).toBeHidden();
   expect(submitted).toEqual({ ids: [101, 102], start_date: '2026-01-01', end_date: '2026-12-31' });
@@ -961,5 +961,6 @@ test('adding a household to a preparing poverty period selects the preparing sta
   const dialog = page.locator('#povertyRecordModal');
   await dialog.locator('[name="period_id"]').selectOption('7');
   await expect(dialog.locator('[name="status"]')).toHaveValue('PREPARING');
-  await expect(dialog.locator('[name="effective_from"]')).toHaveValue('2027-01-01');
+  await expect(dialog.locator('[name="effective_from"]')).toHaveValue('01/01/2027');
+  await expect(dialog.locator('[name="effective_to"]')).toHaveAttribute('placeholder', 'dd/mm/yyyy');
 });

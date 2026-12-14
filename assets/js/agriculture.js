@@ -8,7 +8,7 @@
   function esc(v){return String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[c]));}
   function num(v){return new Intl.NumberFormat('vi-VN',{maximumFractionDigits:2}).format(Number(v||0));}
   function money(v){return new Intl.NumberFormat('vi-VN',{maximumFractionDigits:0}).format(Number(v||0));}
-  function date(v){if(!v)return labels.unknown; const d=new Date(v); return Number.isNaN(d.getTime())?String(v):new Intl.DateTimeFormat('vi-VN').format(d);}
+  function date(v){if(!v)return labels.unknown; const d=new Date(v); return Number.isNaN(d.getTime())?String(v):new Intl.DateTimeFormat('vi-VN', {day:'2-digit',month:'2-digit',year:'numeric'}).format(d);}
   function toast(msg,type='success'){if(typeof showToast==='function')showToast(msg,type);else console[type==='danger'?'error':'log'](msg);}
   function can(action){const role=(window.App?.user?.role||'').toUpperCase(); if(['SUPER_ADMIN','ADMIN'].includes(role))return true; if(role==='OFFICER')return ['read','create','update'].includes(action); if(role==='VIEWER'||role==='GUEST')return action==='read'; return true;}
   function registerModal(id){const modal=$('#'+id),service=window.TenantAppPlatform?.modals; if(modal&&service?.registerBootstrap)service.registerBootstrap(id,'#'+id); return modal;}

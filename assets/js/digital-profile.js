@@ -73,7 +73,7 @@
     if (!hasValue(value)) return '';
     const raw = String(value);
     const date = new Date(raw.replace(' ', 'T'));
-    return Number.isNaN(date.getTime()) ? raw : date.toLocaleDateString('vi-VN');
+    return Number.isNaN(date.getTime()) ? raw : date.toLocaleDateString('vi-VN', {day:'2-digit',month:'2-digit',year:'numeric'});
   }
   function memberStatusText(row) {
     if (row.life_status === 'DECEASED') return 'Đã mất';
