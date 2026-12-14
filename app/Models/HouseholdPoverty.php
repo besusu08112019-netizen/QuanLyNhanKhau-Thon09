@@ -90,6 +90,7 @@ final class HouseholdPoverty extends BaseModel
     ];
 
     public const PERIOD_STATUSES = [
+        'PREPARING' => 'Đang chuẩn bị',
         'ACTIVE' => 'Đang áp dụng',
         'ENDED' => 'Đã kết thúc',
     ];
@@ -199,6 +200,7 @@ final class HouseholdPoverty extends BaseModel
     public function periodList(array $filters): array
     {
         $this->ensureSchema();
+        $this->synchronizePeriods();
         [$page, $pageSize, $offset] = $this->page((int) ($filters['page'] ?? 1), (int) ($filters['pageSize'] ?? 20));
         [$where, $params, $order] = $this->periodWhere($filters);
         $total = (int) (($this->fetchOne("SELECT COUNT(*) AS total FROM poverty_periods pp $where", $params) ?: [])['total'] ?? 0);
@@ -276,6 +278,42 @@ final class HouseholdPoverty extends BaseModel
         );
     }
 
+    public function synchronizePeriods(?\DateTimeInterface $date = null): void
+    {
+        $date ??= new \DateTimeImmutable('today', new \DateTimeZone('Asia/Ho_Chi_Minh'));
+        $today = $date->format('Y-m-d');
+        $scope = $this->tenantWhere('poverty_periods');
+        $due = "status IN ('PREPARING','ACTIVE') AND (end_date<:today OR (status='PREPARING' AND start_date<=:today))";
+        $params = $this->withTenant(['today' => $today]);
+        if (!$this->fetchOne("SELECT id FROM poverty_periods WHERE $scope AND $due LIMIT 1", $params)) return;
+
+        $this->db->beginTransaction();
+        try {
+            $periods = $this->fetchAll(
+                "SELECT id,status,start_date,end_date FROM poverty_periods WHERE $scope
+                 AND status IN ('PREPARING','ACTIVE') AND start_date<=:today
+                 ORDER BY start_date DESC,id DESC FOR UPDATE",
+                $params
+            );
+            $current = null;
+            foreach ($periods as $period) {
+                if ($current === null && $period['end_date'] >= $today) {
+                    $current = (int) $period['id'];
+                    $status = 'ACTIVE';
+                } else {
+                    $status = 'ENDED';
+                }
+                if ($status === $period['status']) continue;
+                $this->execute("UPDATE poverty_periods SET status=:status WHERE $scope AND id=:id",
+                    $this->withTenant(['id' => (int) $period['id'], 'status' => $status]));
+            }
+            $this->db->commit();
+        } catch (Throwable $error) {
+            $this->db->rollBack();
+            throw $error;
+        }
+    }
+
     public function deletePeriod(int $id, int $userId): void
     {
         $this->ensureSchema();
@@ -289,6 +327,7 @@ final class HouseholdPoverty extends BaseModel
     public function recordList(array $filters): array
     {
         $this->ensureSchema();
+        $this->synchronizePeriods();
         [$page, $pageSize, $offset] = $this->page((int) ($filters['page'] ?? 1), (int) ($filters['pageSize'] ?? 20));
         [$where, $params, $order] = $this->recordWhere($filters);
         $total = (int) (($this->fetchOne("SELECT COUNT(*) AS total FROM household_poverty_records hpr INNER JOIN poverty_periods pp ON pp.id=hpr.period_id INNER JOIN households h ON h.id=hpr.household_id $where", $params) ?: [])['total'] ?? 0);
@@ -523,6 +562,7 @@ final class HouseholdPoverty extends BaseModel
     public function dashboard(array $filters): array
     {
         $this->ensureSchema();
+        $this->synchronizePeriods();
         [$where, $params] = $this->recordWhere($filters, false);
         $metrics = $this->fetchOne(
             "SELECT
@@ -539,6 +579,7 @@ final class HouseholdPoverty extends BaseModel
         ) ?: [];
         $currentHouseholds = (new PopulationStatistics())->currentHouseholdCondition('h');
         $households = (int) ($this->fetchOne('SELECT COUNT(*) AS total FROM households h WHERE ' . $currentHouseholds)['total'] ?? 0);
+        [$trendWhere, $trendParams] = $this->recordWhere($filters, false, false);
         $trend = $this->fetchAll(
             "SELECT YEAR(hpr.effective_from) AS year,
                 COALESCE(SUM(CASE WHEN hpr.poverty_type='POOR' THEN 1 ELSE 0 END),0) AS poor,
@@ -547,10 +588,10 @@ final class HouseholdPoverty extends BaseModel
                 COALESCE(SUM(CASE WHEN hpr.poverty_type='NONE' THEN 1 ELSE 0 END),0) AS none_count
              FROM household_poverty_records hpr
              INNER JOIN poverty_periods pp ON pp.id=hpr.period_id
-             INNER JOIN households h ON h.id=hpr.household_id $where
+             INNER JOIN households h ON h.id=hpr.household_id $trendWhere
              GROUP BY YEAR(hpr.effective_from)
              ORDER BY year ASC",
-            $params
+            $trendParams
         );
         return [
             'metrics' => [
@@ -581,6 +622,7 @@ final class HouseholdPoverty extends BaseModel
     public function report(array $filters): array
     {
         $this->ensureSchema();
+        $this->synchronizePeriods();
         [$where, $params, $order] = $this->recordWhere($filters);
         $items = array_map(fn(array $row) => $this->normalizeRecord($row), $this->fetchAll($this->recordSelect() . " $where $order", $params));
         $dashboard = $this->dashboard($filters);
@@ -643,7 +685,7 @@ final class HouseholdPoverty extends BaseModel
         return ['WHERE ' . implode(' AND ', $where), $params, $this->listOrder($filters, ['name' => 'pp.name', 'start_date' => 'pp.start_date', 'end_date' => 'pp.end_date', 'status' => 'pp.status'], 'start_date', 'DESC', ['pp.id DESC'])];
     }
 
-    private function recordWhere(array $filters, bool $withOrder = true): array
+    private function recordWhere(array $filters, bool $withOrder = true, bool $currentPeriodByDefault = true): array
     {
         $where = ['hpr.status <> "DELETED"', 'pp.status <> "DELETED"', 'h.status NOT IN ("DELETED","ENDED","MERGED","TRANSFERRED_OUT","MOVED_OUT","INACTIVE")', $this->tenantWhere('hpr', 'household_poverty_records'), $this->tenantWhere('pp', 'poverty_periods'), $this->tenantWhere('h', 'households')];
         $where[] = '(hpr.status <> "ACTIVE" OR (' . (new PopulationStatistics())->currentHouseholdCondition('h') . '))';
@@ -677,7 +719,12 @@ final class HouseholdPoverty extends BaseModel
         $year = trim((string) ($filters['year'] ?? ''));
         if ($year !== '' && preg_match('/^\d{4}$/', $year)) {
             $where[] = 'YEAR(hpr.effective_from) <= :year AND (hpr.effective_to IS NULL OR YEAR(hpr.effective_to) >= :year)';
+            $where[] = 'YEAR(pp.start_date) <= :year AND YEAR(pp.end_date) >= :year';
             $params['year'] = (int) $year;
+        } elseif (!$periodId && $currentPeriodByDefault) {
+            $where[] = "pp.status='ACTIVE'";
+        } elseif (!$periodId) {
+            $where[] = "pp.status<>'PREPARING'";
         }
         $list = trim((string) ($filters['list'] ?? ''));
         if ($list === 'poor') $where[] = 'hpr.poverty_type="POOR" AND hpr.status="ACTIVE"';
@@ -703,12 +750,18 @@ final class HouseholdPoverty extends BaseModel
 
     private function periodParams(array $data, int $userId): array
     {
+        $start = $this->dateOrFail($data['start_date'] ?? $data['startDate'] ?? null, 'Ngày bắt đầu');
+        $end = $this->dateOrFail($data['end_date'] ?? $data['endDate'] ?? null, 'Ngày kết thúc');
+        $today = (new \DateTimeImmutable('today', new \DateTimeZone('Asia/Ho_Chi_Minh')))->format('Y-m-d');
         $status = strtoupper(trim((string) ($data['status'] ?? 'ACTIVE')));
         if (!isset(self::PERIOD_STATUSES[$status])) $status = 'ACTIVE';
+        if ($status !== 'ENDED') {
+            $status = $end < $today ? 'ENDED' : ($start > $today ? 'PREPARING' : 'ACTIVE');
+        }
         return [
             'name' => $this->required($data['name'] ?? null, 'Tên giai đoạn'),
-            'start_date' => $this->dateOrFail($data['start_date'] ?? $data['startDate'] ?? null, 'Ngày bắt đầu'),
-            'end_date' => $this->dateOrFail($data['end_date'] ?? $data['endDate'] ?? null, 'Ngày kết thúc'),
+            'start_date' => $start,
+            'end_date' => $end,
             'note' => $this->nullable($data['note'] ?? null),
             'status' => $status,
             'user' => $userId,

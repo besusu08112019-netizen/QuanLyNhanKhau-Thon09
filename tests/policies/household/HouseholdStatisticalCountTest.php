@@ -5,7 +5,12 @@ use App\Core\TenantContext;
 use App\Models\PopulationStatistics;
 
 policy_test('Household totals exclude inactive households, sole deceased members, and households that moved out', function (): void {
-    $db = new PDO('sqlite::memory:', options: [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+    $db = new class('sqlite::memory:', options: [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]) extends PDO {
+        public function prepare(string $query, array $options = []): PDOStatement|false
+        {
+            return parent::prepare(str_replace(' FOR UPDATE', '', $query), $options);
+        }
+    };
     $db->sqliteCreateFunction('DATABASE', static fn() => 'household_policy_fixture');
     $db->exec("
         ATTACH DATABASE ':memory:' AS INFORMATION_SCHEMA;
@@ -57,8 +62,9 @@ policy_test('Household totals exclude inactive households, sole deceased members
         policy_assert_same([8, 9], $query($historical . ' AND (' . $statistics->allMembersMovedOutCondition('h') . ')'), 'The moved-out filter identifies those households in history.');
         policy_assert_same([1, 2, 3, 4, 5, 8, 9, 10, 11, 12], $query($historical), 'Retain non-deleted household history in its tenant.');
         $db->exec("CREATE TABLE household_poverty_records (id INTEGER, household_id INTEGER, period_id INTEGER, status TEXT, poverty_type TEXT);
-            CREATE TABLE poverty_periods (id INTEGER, status TEXT);
-            INSERT INTO poverty_periods VALUES (1,'ACTIVE');
+            CREATE TABLE poverty_periods (id INTEGER, status TEXT, village_id INTEGER, start_date TEXT, end_date TEXT);
+            INSERT INTO INFORMATION_SCHEMA.COLUMNS VALUES ('household_policy_fixture','poverty_periods','village_id');
+            INSERT INTO poverty_periods VALUES (1,'ACTIVE',1,'2026-01-01','2026-12-31');
             INSERT INTO household_poverty_records VALUES
               (1,8,1,'ACTIVE','POOR'),(2,9,1,'ENDED','NEAR_POOR'),(3,10,1,'ACTIVE','MEDIUM');");
         $poverty = new \App\Models\HouseholdPoverty();
@@ -71,6 +77,16 @@ policy_test('Household totals exclude inactive households, sole deceased members
         policy_assert_same([2, 3], array_map('intval', $ids), 'Poverty lists and KPI counts omit active records for fully departed households and retain ended history.');
         $db->exec("UPDATE citizens SET presence_status='AT_HOME' WHERE id=11");
         policy_assert_same([2, 3, 4, 9, 10, 11, 12], $query($current), 'A returning resident restores the household to the current count.');
+        $db->exec("INSERT INTO poverty_periods VALUES
+                (2,'PREPARING',1,'2027-01-01','2027-12-31'),
+                (3,'PREPARING',1,'2028-01-01','2028-12-31'),
+                (4,'PREPARING',2,'2027-01-01','2027-12-31');");
+        $periodStatuses = static fn(): array => $db->query('SELECT status FROM poverty_periods ORDER BY id')->fetchAll(PDO::FETCH_COLUMN);
+        $poverty->synchronizePeriods(new DateTimeImmutable('2026-12-31'));
+        policy_assert_same(['ACTIVE','PREPARING','PREPARING','PREPARING'], $periodStatuses(), 'Preparation does not close the current period.');
+        $poverty->synchronizePeriods(new DateTimeImmutable('2027-01-01'));
+        $poverty->synchronizePeriods(new DateTimeImmutable('2027-01-01'));
+        policy_assert_same(['ENDED','ACTIVE','PREPARING','PREPARING'], $periodStatuses(), 'Rollover activates the new period once and respects tenant scope.');
     } finally {
         $connection->setValue(null, $previousConnection);
         $context->setValue(null, $previousContext);
