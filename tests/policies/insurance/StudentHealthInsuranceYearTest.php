@@ -4,6 +4,25 @@ use App\Core\Database;
 use App\Core\TenantContext;
 use App\Services\HealthInsuranceEligibilityService as Eligibility;
 
+policy_test('The citizen form accepts Vietnamese and ISO insurance dates', function (): void {
+    $model = new ReflectionClass(\App\Models\Citizen::class);
+    $parse = $model->getMethod('nullableDate');
+    $citizen = $model->newInstanceWithoutConstructor();
+    foreach (['01/01/2026' => '2026-01-01', '31/12/2026' => '2026-12-31',
+        '29/2/2028' => '2028-02-29', '2026-12-31' => '2026-12-31', '' => null] as $input => $expected) {
+        policy_assert_same($expected, $parse->invoke($citizen, $input), $input);
+    }
+    foreach (['31/02/2026', '2026-02-29'] as $invalid) {
+        $rejected = false;
+        try {
+            $parse->invoke($citizen, $invalid);
+        } catch (\RuntimeException) {
+            $rejected = true;
+        }
+        policy_assert_same(true, $rejected, $invalid);
+    }
+});
+
 policy_test('Student BHYT uses the school year at January 1 for the full insurance year', function (): void {
     $birthday = '2008-02-15';
     foreach (['2026-01-01', '2026-08-01', '2026-12-31'] as $day) {

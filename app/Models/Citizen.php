@@ -1002,8 +1002,17 @@ final class Citizen extends BaseModel
     {
         $text = trim((string) ($value ?? ''));
         if ($text === '') return null;
-        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $text)) throw new \RuntimeException('Ngày BHYT không hợp lệ');
-        return $text;
+        if (preg_match('/\A(\d{1,2})\/(\d{1,2})\/(\d{4})\z/', $text, $parts)) {
+            [, $day, $month, $year] = $parts;
+        } elseif (preg_match('/\A(\d{4})-(\d{2})-(\d{2})\z/', $text, $parts)) {
+            [, $year, $month, $day] = $parts;
+        } else {
+            throw new \RuntimeException('Ngày BHYT không hợp lệ');
+        }
+        if (!checkdate((int) $month, (int) $day, (int) $year)) {
+            throw new \RuntimeException('Ngày BHYT không hợp lệ');
+        }
+        return sprintf('%04d-%02d-%02d', $year, $month, $day);
     }
 
     private function nullableDateWithMessage(mixed $value, string $message): ?string
