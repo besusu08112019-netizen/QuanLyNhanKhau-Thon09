@@ -68,6 +68,18 @@ return [
             'purpose' => "S\u{1EAF}p \u{0111}\u{1EBF}n tu\u{1ED5}i r\u{00E0} so\u{00E1}t BHYT",
             'message' => "C\u{00F3} %d ng\u{01B0}\u{1EDD}i s\u{1EBD} \u{0111}\u{1EE7} " . \App\Policies\InsurancePolicy::DEFAULT_AGE . " tu\u{1ED5}i trong v\u{00F2}ng " . \App\Policies\AgePolicy::UPCOMING_POLICY_LOOKAHEAD_DAYS . " ng\u{00E0}y.",
         ],
+        'social_assistance_70_poverty' => [
+            'label' => 'Rà soát trợ cấp hưu trí xã hội từ 70 đến dưới 75 tuổi',
+            'age' => 70,
+            'type' => 'reached',
+            'summary' => false,
+        ],
+        'upcoming_social_assistance_70_poverty' => [
+            'label' => 'Hộ nghèo, cận nghèo có người sắp đủ 70 tuổi',
+            'age' => 70,
+            'type' => 'upcoming',
+            'summary' => false,
+        ],
         'upcoming_75_all' => [
             'label' => 'Sắp đủ 75 tuổi',
             'age' => \App\Policies\AgePolicy::SOCIAL_ALLOWANCE_DEFAULT_AGE,

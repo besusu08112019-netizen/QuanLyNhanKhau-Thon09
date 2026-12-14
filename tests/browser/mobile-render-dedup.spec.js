@@ -858,11 +858,12 @@ test('the senior review menu opens a standalone screen with both age groups', as
   await page.route('**/api/policy-alerts?**', route => {
     const type = new URL(route.request().url()).searchParams.get('type');
     requests.push(type);
-    const full_name = type === 'age_70' ? 'Người rà soát BHYT' : type === 'upcoming_75_all' ? 'Người sắp đủ tuổi' : 'Người rà soát BTXH';
+    const full_name = type === 'age_70' ? 'Người rà soát BHYT' : type === 'upcoming_75_all' ? 'Người sắp đủ tuổi'
+      : type === 'social_assistance_70_poverty' ? 'Người thuộc hộ cận nghèo' : 'Người rà soát BTXH';
     const date_of_birth = type === 'upcoming_75_all' ? '1952-01-10' : '1950-02-15';
     const insurance = type === 'age_70' ? { has_health_insurance: true, health_insurance_end_date: '2025-12-31',
       health_insurance_group: 'Hộ gia đình', health_insurance_expiry_status: 'EXPIRED' } : {};
-    return route.fulfill(payload({ items: [{ id: 101, full_name, date_of_birth, age_75_date: '2027-01-10', ...insurance }], page: 1, total: 1, totalPages: 1 }));
+    return route.fulfill(payload({ items: [{ id: 101, full_name, date_of_birth, age_70_date: '2026-09-15', age_75_date: '2027-01-10', ...insurance }], page: 1, total: 1, totalPages: 1 }));
   });
   const menu = page.locator('.gov-nav > button[data-screen="seniorReview"]');
   await expect(menu).toHaveText('Rà soát người cao tuổi');
@@ -879,7 +880,12 @@ test('the senior review menu opens a standalone screen with both age groups', as
   await screen.getByLabel('Mốc tuổi').selectOption('upcoming');
   await expect(screen).toContainText('Người sắp đủ tuổi');
   await expect(screen).toContainText('Đủ 75 tuổi ngày 10/01/2027');
-  expect(requests).toEqual(['age_70', 'age_75_social_assistance_legacy_missing_record', 'upcoming_75_all']);
+  await screen.getByLabel('Mốc tuổi').selectOption('reached');
+  await screen.getByRole('button', { name: 'Trợ cấp 70–74 tuổi' }).click();
+  await expect(screen).toContainText('Người thuộc hộ cận nghèo');
+  await expect(screen).toContainText('Đủ 70 tuổi ngày 15/09/2026');
+  expect(requests).toEqual(['age_70', 'age_75_social_assistance_legacy_missing_record', 'upcoming_75_all',
+    'age_75_social_assistance_legacy_missing_record', 'social_assistance_70_poverty']);
 });
 
 test('school BHYT is confirmed for multiple selected persons with one period', async ({ page }) => {

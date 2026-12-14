@@ -12,6 +12,8 @@ use App\Core\TenantConfig;
 final class PolicyAlert extends BaseModel
 {
     private const ALERT_75_BTXH = 'age_75_social_assistance_legacy_missing_record';
+    private const ALERT_70_POVERTY_BTXH = 'social_assistance_70_poverty';
+    private const UPCOMING_70_POVERTY_BTXH = 'upcoming_social_assistance_70_poverty';
     private const BTXH_RECEIVING = 'RECEIVING_SOCIAL_ASSISTANCE';
     private const BTXH_ELIGIBLE_NOT_RECEIVING = 'ELIGIBLE_NOT_RECEIVING';
     private const BTXH_NOT_ELIGIBLE = 'NOT_ELIGIBLE';
@@ -40,6 +42,19 @@ final class PolicyAlert extends BaseModel
         $targetDate = AgePolicy::targetDateSql($alias, (int) $alert['age']);
         $reached = AgePolicy::reachedAgeConditionSql($alias, (int) $alert['age']);
         $excludeCondition = self::excludeCondition($alert, $alias);
+        if (in_array($key, [self::ALERT_70_POVERTY_BTXH, self::UPCOMING_70_POVERTY_BTXH], true)) {
+            $date = InsurancePolicy::businessDateSql();
+            $age = $key === self::ALERT_70_POVERTY_BTXH
+                ? "$targetDate <= $date AND " . AgePolicy::targetDateSql($alias, AgePolicy::SOCIAL_ALLOWANCE_DEFAULT_AGE) . " > $date"
+                : "DATEDIFF($targetDate,$date) BETWEEN 1 AND " . (int) $config['lookahead_days'];
+            return "$age AND (SELECT hpr.poverty_type FROM household_poverty_records hpr
+                INNER JOIN poverty_periods pp ON pp.id=hpr.period_id AND pp.village_id=hpr.village_id
+                WHERE hpr.household_id=$alias.household_id AND hpr.village_id=$alias.village_id
+                AND hpr.status IN ('ACTIVE','PREPARING') AND hpr.deleted_at IS NULL
+                AND pp.status IN ('ACTIVE','PREPARING') AND pp.start_date<=$date AND pp.end_date>=$date
+                AND hpr.effective_from<=$date AND (hpr.effective_to IS NULL OR hpr.effective_to>=$date)
+                ORDER BY pp.start_date DESC,hpr.effective_from DESC,hpr.id DESC LIMIT 1) IN ('POOR','NEAR_POOR')";
+        }
         if ($key === 'age_70_health_insurance_effective') {
             return "$reached AND " . InsurancePolicy::effectiveConditionSql($alias, true, true);
         }
@@ -148,7 +163,7 @@ final class PolicyAlert extends BaseModel
             $existing = $this->fetchOne('SELECT * FROM policy_alert_reviews WHERE citizen_id=:citizen_id AND alert_key=:alert_key AND ' . $this->tenantWhere('policy_alert_reviews') . ' FOR UPDATE', $this->withTenant(['citizen_id' => $citizenId, 'alert_key' => $alertKey]));
             $payload = [];
             $resultStatus = trim($resultStatus);
-            if ($alertKey === self::ALERT_75_BTXH) {
+            if (in_array($alertKey, [self::ALERT_75_BTXH, self::ALERT_70_POVERTY_BTXH], true)) {
                 $resultStatus = $this->normalizeBtxhResult($resultStatus !== '' ? $resultStatus : $status);
                 if ($resultStatus === '') throw new \RuntimeException('Ket qua ra soat BTXH khong hop le');
                 $status = $this->isBtxhCompletedResult($resultStatus) ? 'processed' : 'reviewed';
@@ -409,7 +424,7 @@ final class PolicyAlert extends BaseModel
 
     private function isBtxhReviewAlert(string $type): bool
     {
-        return $type === self::ALERT_75_BTXH || $type === 'age_75';
+        return in_array($type, [self::ALERT_75_BTXH, self::ALERT_70_POVERTY_BTXH, 'age_75'], true);
     }
 
     private function isBtxhPolicyAlert(string $type): bool
@@ -484,7 +499,7 @@ final class PolicyAlert extends BaseModel
             self::filterCondition($type, 'c') ?? '1=1',
         ];
         $status = (string) ($filters['status'] ?? '');
-        if ($type === self::ALERT_75_BTXH) {
+        if (in_array($type, [self::ALERT_75_BTXH, self::ALERT_70_POVERTY_BTXH], true)) {
             $where[] = 'COALESCE(c.status,"ACTIVE") <> "INACTIVE"';
             $this->addBtxhStatusWhere($where, $status);
         }

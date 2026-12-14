@@ -941,7 +941,7 @@
   <script defer charset="utf-8" src="/assets/js/public-assets.min.js"></script>
   <script defer charset="utf-8" src="/assets/js/complaints.min.js"></script>
   <script defer charset="utf-8" src="/assets/js/work-tasks.min.js"></script>
-  <script defer charset="utf-8" src="/assets/js/policy-alerts.min.js?v=20261214-policy-audit-fixes"></script>
+  <script defer charset="utf-8" src="/assets/js/policy-alerts.min.js?v=20261214-pension-poverty"></script>
   <script defer charset="utf-8" src="/assets/js/policy-subjects.min.js?v=20261213-disability-bhyt-citizen-link"></script>
   <script defer charset="utf-8" src="/assets/js/module-dashboards.min.js?v=20261214-bhyt-coverage"></script>
   <dialog id="dataQualityRecordsDialog" class="border-0 rounded-4 p-3 shadow" style="width:min(950px, calc(100% - 2rem));max-height:85vh" aria-labelledby="dataQualityRecordsTitle">

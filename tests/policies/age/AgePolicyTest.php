@@ -81,6 +81,33 @@ policy_test('AgePolicy golden dataset remains stable', function (): void {
     }
 });
 
+policy_test('Age 70 poverty pension review uses exact birthdays and the current household classification', function (): void {
+    $db = new PDO('sqlite::memory:');
+    $db->exec("CREATE TABLE citizens (id INTEGER, household_id INTEGER, village_id INTEGER, date_of_birth TEXT);
+        CREATE TABLE poverty_periods (id INTEGER, village_id INTEGER, status TEXT, start_date TEXT, end_date TEXT);
+        CREATE TABLE household_poverty_records (id INTEGER, household_id INTEGER, village_id INTEGER, period_id INTEGER,
+            status TEXT, deleted_at TEXT, effective_from TEXT, effective_to TEXT, poverty_type TEXT);
+        INSERT INTO poverty_periods VALUES (1,1,'ACTIVE','2026-01-01','2026-12-31'),(2,1,'PREPARING','2027-01-01','2027-12-31');
+        INSERT INTO citizens VALUES (1,1,1,'1956-12-14'),(2,1,1,'1951-12-14'),(3,2,1,'1953-12-14'),
+            (4,3,1,'1956-12-15'),(5,4,1,'1953-12-14'),(6,2,1,'1954-01-01'),(7,1,2,'1955-01-01');
+        INSERT INTO household_poverty_records VALUES
+            (1,1,1,1,'ACTIVE',NULL,'2026-01-01',NULL,'POOR'),
+            (2,2,1,1,'ACTIVE',NULL,'2026-01-01',NULL,'POOR'),
+            (3,2,1,1,'ACTIVE',NULL,'2026-06-01',NULL,'MEDIUM'),
+            (4,3,1,1,'ACTIVE',NULL,'2026-01-01',NULL,'NEAR_POOR'),
+            (5,4,1,2,'PREPARING',NULL,'2027-01-01',NULL,'POOR'),
+            (6,3,1,1,'ACTIVE',NULL,'2026-01-01',NULL,'NEAR_POOR');
+        INSERT INTO citizens VALUES (8,3,1,'1954-12-14');");
+    $db->sqliteCreateFunction('DATEDIFF', static fn($a, $b) => (int) (new DateTimeImmutable($b))->diff(new DateTimeImmutable($a))->format('%r%a'));
+    $select = static function (string $key) use ($db): array {
+        $condition = str_replace(\App\Policies\InsurancePolicy::businessDateSql(), "'2026-12-14'", PolicyAlert::filterCondition($key, 'c'));
+        $condition = preg_replace('/DATE_ADD\(c\.date_of_birth, INTERVAL (\d+) YEAR\)/', "date(c.date_of_birth,'+$1 years')", $condition);
+        return $db->query("SELECT id FROM citizens c WHERE $condition ORDER BY id")->fetchAll(PDO::FETCH_COLUMN);
+    };
+    policy_assert_same([1, 8], $select('social_assistance_70_poverty'), 'Eligible-age candidates use either poverty class and only current tenant records.');
+    policy_assert_same([4], $select('upcoming_social_assistance_70_poverty'), 'The upcoming list excludes the actual birthday.');
+});
+
 policy_test('Turning 70 triggers review without assigning an occupation', function (): void {
     $today = new DateTimeImmutable(PolicyTestMatrix::BASE_DATE);
 
