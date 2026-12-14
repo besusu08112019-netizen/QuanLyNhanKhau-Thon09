@@ -56,8 +56,10 @@ policy_test('AgePolicy warning thresholds remain stable', function (): void {
     $age70Condition = PolicyAlert::filterCondition('age_70', 'c');
     $upcoming70Condition = PolicyAlert::filterCondition('upcoming_70', 'c');
 
-    policy_assert_true(is_string($age70Condition) && str_contains($age70Condition, '>= 70'), 'Age 70 policy alert must keep reached age condition.');
-    policy_assert_true(is_string($upcoming70Condition) && str_contains($upcoming70Condition, 'BETWEEN 0 AND 90'), 'Upcoming age policy alert must keep 90-day lookahead.');
+    policy_assert_same('DATE_ADD(c.date_of_birth, INTERVAL 70 YEAR) <= CURDATE()', $age70Condition, 'Reached uses the same anniversary date as the list.');
+    policy_assert_true(is_string($upcoming70Condition) && str_contains($upcoming70Condition, 'BETWEEN 1 AND 90'), 'The date of the milestone belongs only to the reached group.');
+    policy_assert_same('DATE_ADD(c.date_of_birth, INTERVAL 75 YEAR) <= CURDATE()',
+        PolicyAlert::filterCondition('age_75_social_assistance_legacy_missing_record', 'c'), 'BTXH uses the same anniversary boundary.');
 });
 
 policy_test('AgePolicy golden dataset remains stable', function (): void {

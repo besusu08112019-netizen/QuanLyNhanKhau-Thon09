@@ -64,6 +64,17 @@ final class AgePolicy
         return "DATE_ADD($alias.date_of_birth, INTERVAL $age YEAR)";
     }
 
+    public static function reachedAgeConditionSql(string $alias, int $age): string
+    {
+        return self::targetDateSql($alias, $age) . ' <= CURDATE()';
+    }
+
+    public static function anniversaryAgeSql(string $alias): string
+    {
+        $years = "(YEAR(CURDATE()) - YEAR($alias.date_of_birth))";
+        return "($years - (DATE_ADD($alias.date_of_birth, INTERVAL $years YEAR) > CURDATE()))";
+    }
+
     public static function yearsSinceSql(string $dateExpression): string
     {
         return "TIMESTAMPDIFF(YEAR,$dateExpression,CURDATE())";

@@ -860,7 +860,9 @@ test('the senior review menu opens a standalone screen with both age groups', as
     requests.push(type);
     const full_name = type === 'age_70' ? 'Người rà soát BHYT' : type === 'upcoming_75_all' ? 'Người sắp đủ tuổi' : 'Người rà soát BTXH';
     const date_of_birth = type === 'upcoming_75_all' ? '1952-01-10' : '1950-02-15';
-    return route.fulfill(payload({ items: [{ id: 101, full_name, date_of_birth }], page: 1, total: 1, totalPages: 1 }));
+    const insurance = type === 'age_70' ? { has_health_insurance: true, health_insurance_end_date: '2025-12-31',
+      health_insurance_group: 'Hộ gia đình', health_insurance_expiry_status: 'EXPIRED' } : {};
+    return route.fulfill(payload({ items: [{ id: 101, full_name, date_of_birth, age_75_date: '2027-01-10', ...insurance }], page: 1, total: 1, totalPages: 1 }));
   });
   const menu = page.locator('.gov-nav > button[data-screen="seniorReview"]');
   await expect(menu).toHaveText('Rà soát người cao tuổi');
@@ -869,6 +871,8 @@ test('the senior review menu opens a standalone screen with both age groups', as
   const screen = page.locator('#seniorReviewScreen');
   await expect(screen).toBeVisible();
   await expect(screen).toContainText('Người rà soát BHYT');
+  await expect(screen).toContainText('BHYT đã hết hạn');
+  await expect(screen).toContainText('Hạn thẻ 31/12/2025');
   await expect(page.locator('#policyAlertModal')).toBeHidden();
   await screen.getByRole('button', { name: 'BTXH từ 75 tuổi' }).click();
   await expect(screen).toContainText('Người rà soát BTXH');

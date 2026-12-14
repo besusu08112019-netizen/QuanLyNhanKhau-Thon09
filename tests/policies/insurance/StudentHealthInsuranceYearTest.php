@@ -214,6 +214,20 @@ policy_test('Student BHYT keeps the graduation-year expiry and renews continuing
             $reversed = str_contains($ex->getMessage(), 'không được trước');
         }
         policy_assert_true($reversed, 'The form rejects a reversed insurance period.');
+        $db->exec("INSERT INTO citizens (id,village_id,household_id,date_of_birth,status,has_health_insurance,
+            health_insurance_group,health_insurance_start_date,health_insurance_end_date)
+            VALUES (20,1,1,'1950-01-01','ACTIVE',1,'Hộ gia đình','2027-01-01','2027-12-31'),
+                   (21,1,1,'1990-01-01','ACTIVE',1,'Người khuyết tật','2025-01-01','2025-12-31')");
+        $db->exec("INSERT INTO citizen_policy_records VALUES (21,1,21,1,'ACTIVE',NULL,'2023-01-01',NULL)");
+        $date = new DateTimeImmutable('2027-01-03');
+        $clock = '2027-01-03';
+        $service->confirmPolicyHealthInsurance(20, 7, 'Hộ gia đình', $date);
+        $service->confirmPolicyHealthInsurance(20, 7, 'Hộ gia đình', $date);
+        policy_assert_same('2027-12-31', $db->query('SELECT health_insurance_end_date FROM citizens WHERE id=20')->fetchColumn(), 'Review keeps the original expiration.');
+        policy_assert_same(['effective_from' => '2027-01-01', 'effective_to' => '2027-12-31'],
+            $db->query('SELECT effective_from,effective_to FROM citizen_health_insurance_records WHERE citizen_id=20')->fetch(), 'The review period retains both original dates.');
+        $service->renewDisabilityCards($date);
+        policy_assert_same('2027-12-31', $db->query('SELECT health_insurance_end_date FROM citizens WHERE id=21')->fetchColumn(), 'An eligible disability card catches up after a missed year.');
     } finally {
         $database->setValue(null, $previousDatabase);
         $tenant->setValue(null, $previousTenant);

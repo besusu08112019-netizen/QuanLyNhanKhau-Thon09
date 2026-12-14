@@ -308,16 +308,22 @@ final class HealthInsuranceEligibilityService extends BaseModel
         if ($startedTransaction) $this->db->beginTransaction();
         try {
             $householdId = (int) $citizen['household_id'];
-            $changed = $this->endSupersededSystemRecords($citizenId, $householdId, $year, null, $userId, $requestMeta) > 0;
-            $changed = $this->ensureActiveRecord($citizenId, $householdId, $year, self::TYPE_POLICY, self::SOURCE_POLICY_RECORD, $this->dateString($referenceDate), null, $userId, $requestMeta) || $changed;
-            $this->recalculateLegacyFields($citizenId, $userId);
+            $legacy = $this->legacyHealthInsuranceFields($citizenId);
+            $day = $this->dateString($referenceDate);
+            $end = $legacy['health_insurance_end_date'];
+            $start = $legacy['health_insurance_start_date'] ?? $day;
+            if ($end !== null) $start = min($start, $end);
+            $this->endSupersededSystemRecords($citizenId, $householdId, $year, null, $userId, $requestMeta);
+            $this->ensureActiveRecord($citizenId, $householdId, $year, self::TYPE_POLICY, self::SOURCE_POLICY_RECORD, $start, $end, $userId, $requestMeta);
             $groupName = trim((string) ($groupName ?? ''));
-            if ($groupName !== '') {
-                $this->execute(
-                    'UPDATE citizens SET health_insurance_group=:group_name, health_insurance_end_date=NULL, updated_by=:user WHERE id=:id AND ' . $this->tenantWhere('citizens'),
-                    $this->withTenant(['id' => $citizenId, 'group_name' => mb_substr($groupName, 0, 100), 'user' => $userId])
-                );
-            }
+            $this->execute(
+                'UPDATE citizens SET has_health_insurance=1,health_insurance_group=:group_name,
+                    health_insurance_start_date=COALESCE(health_insurance_start_date,:start_date),updated_by=:user
+                 WHERE id=:id AND ' . $this->tenantWhere('citizens'),
+                $this->withTenant(['id' => $citizenId, 'group_name' => $groupName !== '' ? mb_substr($groupName, 0, 100)
+                    : ($legacy['health_insurance_group'] ?? self::legacyGroupForType(self::TYPE_POLICY)),
+                    'start_date' => $start, 'user' => $userId])
+            );
             if ($startedTransaction) $this->db->commit();
         } catch (Throwable $e) {
             if ($startedTransaction && $this->db->inTransaction()) $this->db->rollBack();
@@ -341,7 +347,8 @@ final class HealthInsuranceEligibilityService extends BaseModel
         $current = (new \App\Models\PopulationStatistics())->currentCitizenCondition('c');
         $group = InsurancePolicy::disabilityGroupSql('c');
         $scope = $citizenId !== null ? 'c.id=:citizen_id' : '((' . $group . '
-            AND c.has_health_insurance=1 AND (c.health_insurance_end_date IS NULL OR c.health_insurance_end_date=:prior_end)
+            AND c.has_health_insurance=1 AND (c.health_insurance_end_date IS NULL
+                OR (c.health_insurance_end_date<=:prior_end AND SUBSTR(c.health_insurance_end_date,6)="12-31"))
             AND (c.health_insurance_start_date IS NULL OR c.health_insurance_start_date<=:card_today))
             OR ((COALESCE(c.has_health_insurance,0)<>1 OR NOT (' . $group . '))
                 AND NOT EXISTS (SELECT 1 FROM citizen_health_insurance_records previous
@@ -568,6 +575,10 @@ final class HealthInsuranceEligibilityService extends BaseModel
             ])
         );
         if ($existing) {
+            if ($source === self::SOURCE_POLICY_RECORD && $to !== null && $existing['effective_to'] !== $to) {
+                $this->setCoverageEnd($existing, $to, $userId, $requestMeta, $from);
+                return true;
+            }
             if ($type !== self::TYPE_STUDENT || $source !== self::SOURCE_AGE_RULE || $existing['effective_to'] !== null) return false;
             $this->setCoverageEnd($existing, $to, $userId, $requestMeta);
             return true;
@@ -600,14 +611,16 @@ final class HealthInsuranceEligibilityService extends BaseModel
         return true;
     }
 
-    private function setCoverageEnd(array $row, string $end, ?int $userId, array $requestMeta): void
+    private function setCoverageEnd(array $row, string $end, ?int $userId, array $requestMeta, ?string $start = null): void
     {
         $this->execute(
-            'UPDATE citizen_health_insurance_records SET effective_to=:end, updated_by=COALESCE(:user,updated_by)
+            'UPDATE citizen_health_insurance_records SET effective_from=COALESCE(:start,effective_from),
+                effective_to=:end, updated_by=COALESCE(:user,updated_by)
              WHERE id=:id AND ' . $this->tenantWhere('citizen_health_insurance_records'),
-            $this->withTenant(['id' => (int) $row['id'], 'end' => $end, 'user' => $userId])
+            $this->withTenant(['id' => (int) $row['id'], 'start' => $start, 'end' => $end, 'user' => $userId])
         );
-        $after = array_replace($row, ['effective_to' => $end, 'updated_by' => $userId ?? $row['updated_by']]);
+        $after = array_replace($row, ['effective_from' => $start ?? $row['effective_from'],
+            'effective_to' => $end, 'updated_by' => $userId ?? $row['updated_by']]);
         $this->writeChangeLog('update', $after, $row, $after, $userId, $requestMeta);
     }
 

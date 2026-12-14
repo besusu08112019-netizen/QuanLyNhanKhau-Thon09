@@ -646,6 +646,7 @@ final class HouseholdPoverty extends BaseModel
     private function recordWhere(array $filters, bool $withOrder = true): array
     {
         $where = ['hpr.status <> "DELETED"', 'pp.status <> "DELETED"', 'h.status NOT IN ("DELETED","ENDED","MERGED","TRANSFERRED_OUT","MOVED_OUT","INACTIVE")', $this->tenantWhere('hpr', 'household_poverty_records'), $this->tenantWhere('pp', 'poverty_periods'), $this->tenantWhere('h', 'households')];
+        $where[] = '(hpr.status <> "ACTIVE" OR (' . (new PopulationStatistics())->currentHouseholdCondition('h') . '))';
         $params = $this->withTenant();
         $search = trim((string) ($filters['search'] ?? $filters['q'] ?? ''));
         if ($search !== '') {

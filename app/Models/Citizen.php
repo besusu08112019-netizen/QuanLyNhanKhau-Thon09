@@ -590,7 +590,7 @@ final class Citizen extends BaseModel
 
     private function age70HealthInsuranceReviewScopeSql(string $alias): string
     {
-        return AgePolicy::ageSql($alias) . ' >= ' . AgePolicy::BHYT_DEFAULT_AGE;
+        return AgePolicy::reachedAgeConditionSql($alias, AgePolicy::BHYT_DEFAULT_AGE);
     }
 
     private function age70HealthInsuranceReviewResultSql(string $alias): string

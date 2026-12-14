@@ -56,6 +56,19 @@ policy_test('Household totals exclude inactive households, sole deceased members
         policy_assert_same([2, 3, 4, 10, 11, 12], $query($current), 'Remove one-person and multi-person departed households while retaining households with temporary absences or pending review.');
         policy_assert_same([8, 9], $query($historical . ' AND (' . $statistics->allMembersMovedOutCondition('h') . ')'), 'The moved-out filter identifies those households in history.');
         policy_assert_same([1, 2, 3, 4, 5, 8, 9, 10, 11, 12], $query($historical), 'Retain non-deleted household history in its tenant.');
+        $db->exec("CREATE TABLE household_poverty_records (id INTEGER, household_id INTEGER, period_id INTEGER, status TEXT, poverty_type TEXT);
+            CREATE TABLE poverty_periods (id INTEGER, status TEXT);
+            INSERT INTO poverty_periods VALUES (1,'ACTIVE');
+            INSERT INTO household_poverty_records VALUES
+              (1,8,1,'ACTIVE','POOR'),(2,9,1,'ENDED','NEAR_POOR'),(3,10,1,'ACTIVE','MEDIUM');");
+        $poverty = new \App\Models\HouseholdPoverty();
+        $whereMethod = new ReflectionMethod($poverty, 'recordWhere');
+        [$povertyWhere, $povertyParams] = $whereMethod->invoke($poverty, [], false);
+        $queryPoverty = $db->prepare("SELECT hpr.id FROM household_poverty_records hpr JOIN households h ON h.id=hpr.household_id
+            JOIN poverty_periods pp ON pp.id=hpr.period_id $povertyWhere ORDER BY hpr.id");
+        $queryPoverty->execute($povertyParams);
+        $ids = $queryPoverty->fetchAll(PDO::FETCH_COLUMN);
+        policy_assert_same([2, 3], array_map('intval', $ids), 'Poverty lists and KPI counts omit active records for fully departed households and retain ended history.');
         $db->exec("UPDATE citizens SET presence_status='AT_HOME' WHERE id=11");
         policy_assert_same([2, 3, 4, 9, 10, 11, 12], $query($current), 'A returning resident restores the household to the current count.');
     } finally {

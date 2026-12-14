@@ -382,7 +382,7 @@ final class PopulationStatistics extends BaseModel
         [$where, $params] = $this->citizenWhere($filters);
         $hasColumn = $this->columnExists('citizens', 'has_health_insurance');
         $endColumn = $this->columnExists('citizens', 'health_insurance_end_date');
-        $ageExpr = AgePolicy::ageSql('c') . ' >= ' . AgePolicy::BHYT_DEFAULT_AGE;
+        $ageExpr = AgePolicy::reachedAgeConditionSql('c', AgePolicy::BHYT_DEFAULT_AGE);
         $effectiveExpr = InsurancePolicy::effectiveConditionSql('c', $hasColumn, $endColumn);
         $completedReview = $this->tableExists('policy_alert_reviews') && $this->columnExists('policy_alert_reviews', 'result_status')
             ? 'EXISTS (SELECT 1 FROM policy_alert_reviews par WHERE par.citizen_id=c.id AND par.alert_key="age_70" AND par.result_status IN ("RECEIVING_HEALTH_INSURANCE","NOT_RECEIVING_HEALTH_INSURANCE") AND ' . $this->tenantLiteral('policy_alert_reviews', 'par') . ')'
@@ -402,7 +402,7 @@ final class PopulationStatistics extends BaseModel
     public function age70HealthInsuranceReviewStats(array $filters = []): array
     {
         [$where, $params] = $this->citizenWhere($filters);
-        $ageExpr = AgePolicy::ageSql('c') . ' >= ' . AgePolicy::BHYT_DEFAULT_AGE;
+        $ageExpr = AgePolicy::reachedAgeConditionSql('c', AgePolicy::BHYT_DEFAULT_AGE);
         $receivingExpr = $this->healthInsuranceReviewResultExists('c', ['RECEIVING_HEALTH_INSURANCE']);
         $notReceivingExpr = $this->healthInsuranceReviewResultExists('c', ['NOT_RECEIVING_HEALTH_INSURANCE']);
         $completedExpr = $this->healthInsuranceReviewResultExists('c', ['RECEIVING_HEALTH_INSURANCE', 'NOT_RECEIVING_HEALTH_INSURANCE']);
@@ -441,7 +441,7 @@ final class PopulationStatistics extends BaseModel
     public function age75SocialAssistanceStats(array $filters = []): array
     {
         [$where, $params] = $this->citizenWhere($filters);
-        $ageExpr = AgePolicy::ageSql('c') . ' >= ' . AgePolicy::SOCIAL_ALLOWANCE_DEFAULT_AGE;
+        $ageExpr = AgePolicy::reachedAgeConditionSql('c', AgePolicy::SOCIAL_ALLOWANCE_DEFAULT_AGE);
         $activeStatusExpr = $this->columnExists('citizens', 'status') ? ' AND COALESCE(c.status,"ACTIVE") <> "INACTIVE"' : '';
         $policyRecordExpr = $this->socialAssistanceRecordExists('c');
         $reviewReceivingExpr = $this->btxhReviewReceivingExists('c');

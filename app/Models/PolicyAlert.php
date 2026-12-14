@@ -37,30 +37,30 @@ final class PolicyAlert extends BaseModel
         $config = self::configData();
         $alert = $config['alerts'][$key] ?? null;
         if (!$alert) return null;
-        $ageExpr = AgePolicy::ageSql($alias);
+        $targetDate = AgePolicy::targetDateSql($alias, (int) $alert['age']);
+        $reached = AgePolicy::reachedAgeConditionSql($alias, (int) $alert['age']);
         $excludeCondition = self::excludeCondition($alert, $alias);
         if ($key === 'age_70_health_insurance_effective') {
-            return "$ageExpr >= " . InsurancePolicy::DEFAULT_AGE . ' AND ' . InsurancePolicy::effectiveConditionSql($alias, true, true);
+            return "$reached AND " . InsurancePolicy::effectiveConditionSql($alias, true, true);
         }
         if ($key === 'age_70_health_insurance_missing') {
-            return "$ageExpr >= " . InsurancePolicy::DEFAULT_AGE . ' AND NOT (' . InsurancePolicy::effectiveConditionSql($alias, true, true) . ')';
+            return "$reached AND NOT (" . InsurancePolicy::effectiveConditionSql($alias, true, true) . ')';
         }
         if ($key === self::ALERT_75_BTXH) {
-            return "$ageExpr >= " . AgePolicy::SOCIAL_ALLOWANCE_DEFAULT_AGE;
+            return $reached;
         }
         if ($key === 'age_75_social_assistance_no_legacy_no_record') {
-            return "$ageExpr >= " . AgePolicy::SOCIAL_ALLOWANCE_DEFAULT_AGE . " AND COALESCE($alias.social_assistance,0)=0 AND NOT (" . self::socialAssistanceRecordExistsSql($alias, false) . ')';
+            return "$reached AND COALESCE($alias.social_assistance,0)=0 AND NOT (" . self::socialAssistanceRecordExistsSql($alias, false) . ')';
         }
         if ($key === 'age_75_social_assistance_inactive_record') {
-            return "$ageExpr >= " . AgePolicy::SOCIAL_ALLOWANCE_DEFAULT_AGE . ' AND NOT (' . self::socialAssistanceRecordExistsSql($alias, true) . ') AND ' . self::socialAssistanceRecordExistsSql($alias, false);
+            return "$reached AND NOT (" . self::socialAssistanceRecordExistsSql($alias, true) . ') AND ' . self::socialAssistanceRecordExistsSql($alias, false);
         }
         if (($alert['type'] ?? '') === 'upcoming') {
-            $targetDate = AgePolicy::targetDateSql($alias, (int) $alert['age']);
-            $condition = "$ageExpr < " . (int) $alert['age'] . " AND DATEDIFF($targetDate,CURDATE()) BETWEEN 0 AND " . (int) ($config['lookahead_days'] ?? AgePolicy::UPCOMING_POLICY_LOOKAHEAD_DAYS);
+            $condition = "DATEDIFF($targetDate,CURDATE()) BETWEEN 1 AND " . (int) ($config['lookahead_days'] ?? AgePolicy::UPCOMING_POLICY_LOOKAHEAD_DAYS);
             if (!empty($alert['exclude_if_flag'])) $condition .= ' AND ' . self::flagExclusionCondition((string) $alert['exclude_if_flag'], $alias);
             return $excludeCondition !== '' ? $condition . ' AND ' . $excludeCondition : $condition;
         }
-        $condition = "$ageExpr >= " . (int) $alert['age'];
+        $condition = $reached;
         if (!empty($alert['exclude_if_flag'])) $condition .= " AND COALESCE($alias." . preg_replace('/[^a-z_]/', '', $alert['exclude_if_flag']) . ',0)=0';
         if ($excludeCondition !== '') $condition .= ' AND ' . $excludeCondition;
         return $condition;
@@ -505,7 +505,7 @@ final class PolicyAlert extends BaseModel
         $currentSocialAssistance = self::socialAssistanceRecordExistsSql('c', true);
         $anySocialAssistance = self::socialAssistanceRecordExistsSql('c', false);
         $recordStatus = self::socialAssistanceRecordStatusSql('c');
-        return 'SELECT c.id, c.citizen_code, c.full_name, c.identity_number, c.date_of_birth, ' . AgePolicy::ageSql('c') . ' AS age, c.gender, c.phone, c.has_health_insurance, c.health_insurance_group, c.social_assistance, c.residency_status, c.presence_status, h.household_code, (SELECT hc.full_name FROM citizens hc WHERE hc.id=h.head_citizen_id AND hc.status <> "DELETED" AND COALESCE(hc.life_status,"ALIVE") <> "DECEASED" AND COALESCE(hc.residency_status,"PERMANENT") <> "TRANSFERRED_OUT" AND COALESCE(hc.presence_status,"AT_HOME") <> "MOVED_OUT" AND hc.village_id = c.village_id LIMIT 1) AS head_citizen_name, h.area_code, COALESCE(NULLIF(c.current_address,""),h.address) AS address, r.alert_key AS review_alert_key, r.reviewed_at, r.processed_at, r.result_status AS review_result_status, r.result_payload_json AS review_result_payload_json, r.note AS review_note, (' . $currentSocialAssistance . ') AS has_social_assistance_record, (' . $anySocialAssistance . ') AS has_any_social_assistance_record, (' . $recordStatus . ') AS social_assistance_record_status';
+        return 'SELECT c.id, c.citizen_code, c.full_name, c.identity_number, c.date_of_birth, ' . AgePolicy::anniversaryAgeSql('c') . ' AS age, ' . AgePolicy::targetDateSql('c', AgePolicy::BHYT_DEFAULT_AGE) . ' AS age_70_date, ' . AgePolicy::targetDateSql('c', AgePolicy::SOCIAL_ALLOWANCE_DEFAULT_AGE) . ' AS age_75_date, c.gender, c.phone, c.has_health_insurance, c.health_insurance_group, c.health_insurance_start_date, c.health_insurance_end_date, c.social_assistance, c.residency_status, c.presence_status, h.household_code, (SELECT hc.full_name FROM citizens hc WHERE hc.id=h.head_citizen_id AND hc.status <> "DELETED" AND COALESCE(hc.life_status,"ALIVE") <> "DECEASED" AND COALESCE(hc.residency_status,"PERMANENT") <> "TRANSFERRED_OUT" AND COALESCE(hc.presence_status,"AT_HOME") <> "MOVED_OUT" AND hc.village_id = c.village_id LIMIT 1) AS head_citizen_name, h.area_code, COALESCE(NULLIF(c.current_address,""),h.address) AS address, r.alert_key AS review_alert_key, r.reviewed_at, r.processed_at, r.result_status AS review_result_status, r.result_payload_json AS review_result_payload_json, r.note AS review_note, (' . $currentSocialAssistance . ') AS has_social_assistance_record, (' . $anySocialAssistance . ') AS has_any_social_assistance_record, (' . $recordStatus . ') AS social_assistance_record_status';
     }
 
     private function normalize(array $row): array
@@ -522,6 +522,9 @@ final class PolicyAlert extends BaseModel
         $row['review_result_payload'] = $this->decodeResultPayload($row['review_result_payload_json'] ?? null);
         $row['review_has_structured_result'] = in_array($row['review_result_status'], self::BHYT_COMPLETED_RESULTS, true) || $this->isBtxhCompletedResult($row['review_result_status']);
         $row['health_insurance_group'] = $row['health_insurance_group'] ?? null;
+        $expiry = InsurancePolicy::expiryWarningForCitizen($row);
+        $row['health_insurance_expiry_status'] = $expiry['expiry_status'];
+        $row['health_insurance_expiry_label'] = $expiry['expiry_label'];
         $row['health_insurance_review_group'] = $row['review_result_payload']['health_insurance_group'] ?? null;
         $row['review_completed'] = $this->isBtxhCompletedResult($row['review_result_status']) || in_array($row['review_result_status'], self::BHYT_COMPLETED_RESULTS, true);
         $row['receiving_social_assistance'] = $row['review_result_status'] === self::BTXH_RECEIVING || $row['has_social_assistance_record'];
