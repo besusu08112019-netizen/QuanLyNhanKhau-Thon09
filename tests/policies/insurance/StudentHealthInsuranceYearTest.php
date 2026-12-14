@@ -273,6 +273,15 @@ policy_test('Student BHYT keeps the graduation-year expiry and renews continuing
         $service->confirmSchoolCards([35], '2027-01-01', '2027-12-31', 7);
         policy_assert_same(['effective', 'effective'], array_slice($statuses(), -2),
             'The school card is effective after confirmation and the young child keeps their coverage.');
+        $newChild = ['dob' => (new DateTimeImmutable('today'))->modify('-2 years')->format('Y-m-d')];
+        $parseInsurance->invokeArgs($model->newInstance(), [&$newChild, ['hasHealthInsurance' => 0], null, null]);
+        policy_assert_same(1, $newChild['has_health_insurance'], 'The form automatically records the eligible child card.');
+        policy_assert_same('Trẻ em dưới 6 tuổi', $newChild['health_insurance_group'], 'The form assigns the child group.');
+        $service->synchronizeYoungChildCards(new DateTimeImmutable('2027-01-03'));
+        policy_assert_same('Trẻ em dưới 6 tuổi', $db->query('SELECT health_insurance_group FROM citizens WHERE id=8')->fetchColumn(),
+            'Existing children without a recorded group receive the child card.');
+        policy_assert_same(0, $service->synchronizeYoungChildCards(new DateTimeImmutable('2027-01-03')),
+            'Rerunning the update does not rewrite complete child cards.');
     } finally {
         $database->setValue(null, $previousDatabase);
         $tenant->setValue(null, $previousTenant);

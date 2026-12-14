@@ -924,8 +924,17 @@ final class Citizen extends BaseModel
     {
         $active = $this->activeHealthInsuranceColumns();
         if (!$active) return;
+        $value = fn(string $column) => $this->providedValue($data, $column, $fallback);
+        $group = $this->healthInsuranceGroup($value('health_insurance_group'));
+        $birthDate = array_key_exists('dob', $params) ? $params['dob'] : ($fallback['date_of_birth'] ?? null);
+        $today = new \DateTimeImmutable('today', new \DateTimeZone('Asia/Ho_Chi_Minh'));
+        $age = AgePolicy::ageFromDate($birthDate, $today);
+        $assignChildCard = $birthDate && $birthDate <= $today->format('Y-m-d')
+            && $age !== null && $age < 6 && ($group === null || InsurancePolicy::isYoungChildGroup($group));
         $occupationDefault = InsurancePolicy::defaultForLaborOccupation($occupation);
-        if ($this->fieldProvided($data, 'has_health_insurance')) {
+        if ($assignChildCard) {
+            $has = 1;
+        } elseif ($this->fieldProvided($data, 'has_health_insurance')) {
             $has = $this->boolValue($data['has_health_insurance'] ?? $data['hasHealthInsurance'] ?? $data['health_insurance'] ?? $data['healthInsurance'] ?? 0);
         } elseif ($fallback === null) {
             $has = $this->boolValue($occupationDefault ?? 0);
@@ -935,14 +944,13 @@ final class Citizen extends BaseModel
             $has = $this->boolValue($fallback['has_health_insurance'] ?? $fallback['health_insurance'] ?? 0);
         }
         $params['has_health_insurance'] = $has;
-        $value = fn(string $column) => $this->providedValue($data, $column, $fallback);
         $identity = array_key_exists('identity', $params) ? $params['identity'] : ($fallback['identity_number'] ?? null);
         $params['health_insurance_number'] = $has ? (InsurancePolicy::personalIdentifier($identity)
             ?? $this->nullableString($value('health_insurance_number'), 20)) : null;
-        $params['health_insurance_group'] = $has ? $this->healthInsuranceGroup($value('health_insurance_group')) : null;
-        $start = $has ? $this->nullableDateWithMessage($value('health_insurance_start_date'), 'Ngày bắt đầu BHYT không hợp lệ') : null;
-        $end = $has ? $this->nullableDateWithMessage($value('health_insurance_end_date'), 'Ngày hết hạn BHYT không hợp lệ') : null;
-        $birthDate = $params['dob'] ?? $fallback['date_of_birth'] ?? null;
+        $params['health_insurance_group'] = $assignChildCard ? InsurancePolicy::YOUNG_CHILD_GROUP : ($has ? $group : null);
+        $useRecordedDates = $has && (!$assignChildCard || $group !== null);
+        $start = $useRecordedDates ? $this->nullableDateWithMessage($value('health_insurance_start_date'), 'Ngày bắt đầu BHYT không hợp lệ') : null;
+        $end = $useRecordedDates ? $this->nullableDateWithMessage($value('health_insurance_end_date'), 'Ngày hết hạn BHYT không hợp lệ') : null;
         if ($birthDate && InsurancePolicy::isYoungChildGroup($params['health_insurance_group'])) {
             $start ??= $birthDate;
             $end ??= InsurancePolicy::youngChildCardEndDate($birthDate);

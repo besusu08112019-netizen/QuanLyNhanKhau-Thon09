@@ -31,6 +31,53 @@ final class HealthInsuranceEligibilityService extends BaseModel
     private const ENDED = 'ENDED';
     private ?bool $schemaAvailable = null;
 
+    public function synchronizeYoungChildCards(DateTimeInterface $today): int
+    {
+        $statistics = new \App\Models\PopulationStatistics();
+        $childGroup = InsurancePolicy::youngChildGroupSql('c');
+        $params = $this->withTenant([
+            'today' => $today->format('Y-m-d'),
+            'six_years_ago' => DateTimeImmutable::createFromInterface($today)->modify('-6 years')->format('Y-m-d'),
+        ]);
+        $this->db->beginTransaction();
+        try {
+            $rows = $this->fetchAll(
+                "SELECT c.id,c.date_of_birth,c.identity_number,c.has_health_insurance,c.health_insurance_group,
+                    c.health_insurance_number,c.health_insurance_start_date,c.health_insurance_end_date
+                 FROM citizens c INNER JOIN households h ON h.id=c.household_id
+                 WHERE c.date_of_birth>:six_years_ago AND c.date_of_birth<=:today
+                   AND (TRIM(COALESCE(c.health_insurance_group,''))='' OR $childGroup)
+                   AND " . $this->tenantWhere('c', 'citizens') . ' AND ' . $statistics->currentCitizenCondition('c') . ' AND ' . $statistics->openHouseholdCondition('h')
+                      . ' ORDER BY c.id FOR UPDATE',
+                $params
+            );
+            $count = 0;
+            foreach ($rows as $row) {
+                $birth = $row['date_of_birth'];
+                $alreadyChild = InsurancePolicy::isYoungChildGroup($row['health_insurance_group']);
+                $start = ($alreadyChild ? $row['health_insurance_start_date'] : null) ?: $birth;
+                $end = ($alreadyChild ? $row['health_insurance_end_date'] : null) ?: InsurancePolicy::youngChildCardEndDate($birth);
+                $number = InsurancePolicy::personalIdentifier($row['identity_number']) ?? $row['health_insurance_number'];
+                if ($end < $start || ((int) $row['has_health_insurance'] === 1 && $row['health_insurance_group'] === InsurancePolicy::YOUNG_CHILD_GROUP
+                    && $start === $row['health_insurance_start_date'] && $end === $row['health_insurance_end_date']
+                    && $number === $row['health_insurance_number'])) continue;
+
+                $count += $this->execute(
+                    'UPDATE citizens SET has_health_insurance=1,health_insurance_group=:child_group,
+                        health_insurance_number=:number,health_insurance_start_date=:start_date,health_insurance_end_date=:end_date
+                     WHERE id=:id AND ' . $this->tenantWhere('citizens'),
+                    $this->withTenant(['id' => $row['id'], 'child_group' => InsurancePolicy::YOUNG_CHILD_GROUP,
+                        'number' => $number, 'start_date' => $start, 'end_date' => $end])
+                );
+            }
+            $this->db->commit();
+            return $count;
+        } catch (Throwable $error) {
+            $this->db->rollBack();
+            throw $error;
+        }
+    }
+
     public function confirmSchoolCards(array $ids, string $from, string $to, int $userId): int
     {
         if (!$this->schemaAvailable()) throw new RuntimeException('Hồ sơ BHYT chưa sẵn sàng.');
