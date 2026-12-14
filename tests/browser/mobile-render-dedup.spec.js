@@ -888,7 +888,13 @@ test('school BHYT is confirmed for multiple selected persons with one period', a
     id, citizen_code: 'NK' + id, full_name: 'Học sinh ' + id, household_code: 'H09-001',
     date_of_birth: '2013-01-01', health_insurance_coverage_status: 'pending', health_insurance_school_profile: 1,
   }));
-  await page.route('**/api/persons?**', route => route.fulfill(payload({ items: rows, total: 2, page: 1, pageSize: 20 })));
+  const adult = { id: 103, full_name: 'Adult resident', household_code: 'H09-001', date_of_birth: '1990-01-01' };
+  await page.route('**/api/persons?**', route => {
+    const filters = new URL(route.request().url()).searchParams;
+    const items = filters.get('healthInsuranceSchool') === '1' && filters.get('healthInsuranceCoverage') === 'pending'
+      ? rows : [...rows, adult];
+    return route.fulfill(payload({ items, total: items.length, page: 1, pageSize: 20 }));
+  });
   let submitted;
   await page.route('**/api/persons/school-bhyt', route => {
     submitted = route.request().postDataJSON();
@@ -896,6 +902,12 @@ test('school BHYT is confirmed for multiple selected persons with one period', a
   });
   await page.evaluate(() => window.TenantAppPlatform.navigation.navigate('persons'));
   await expect(page.locator('#personsScreen')).toContainText('BHYT qua nhà trường – chờ đối soát');
+  await expect(page.locator('#personRows')).toContainText('Adult resident');
+  await page.locator('#personCoverageFilter').selectOption('pending');
+  await page.locator('#personSchoolFilter').selectOption('1');
+  await expect(page.locator('#personRows .person-check')).toHaveCount(2);
+  await expect(page.locator('#personRows')).not.toContainText('Adult resident');
+  await expect(page.locator('#personRows')).toContainText('101');
   await page.locator('#personCheckAll').check();
   await page.getByRole('button', { name: 'Xác nhận BHYT nhà trường' }).click();
   const dialog = page.locator('#personSchoolConfirmModal');
