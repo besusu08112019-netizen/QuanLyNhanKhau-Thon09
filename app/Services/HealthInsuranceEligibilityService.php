@@ -697,6 +697,8 @@ final class HealthInsuranceEligibilityService extends BaseModel
         $record = $this->effectiveRecordForCitizen($citizenId);
         $legacy = $this->legacyHealthInsuranceFields($citizenId);
         if ($this->legacyCurrentlyInsured($legacy) && InsurancePolicy::isDisabilityGroup($legacy['health_insurance_group'])) return;
+        if (InsurancePolicy::isYoungChildGroup($legacy['health_insurance_group'] ?? null)
+            && (!$record || $record['insurance_source'] === self::SOURCE_AGE_RULE)) return;
         $legacyEndDate = $legacy['health_insurance_end_date'] ?? null;
         $legacyGroup = mb_strtolower(trim((string) ($legacy['health_insurance_group'] ?? '')));
         $legacyStudent = InsurancePolicy::isStudentGroup($legacy['health_insurance_group'] ?? null);

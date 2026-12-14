@@ -369,7 +369,9 @@ final class PopulationStatistics extends BaseModel
         $valid = $this->effectiveHealthInsuranceSql($alias);
         $expired = $this->confirmedInsuranceRecordExists($alias, "r.effective_to<$date");
         $future = $this->healthInsuranceFutureSql($alias);
+        $transitioningChild = InsurancePolicy::youngChildGroupSql($alias);
         return "(CASE WHEN $valid THEN 'effective'
+            WHEN $transitioningChild AND $schoolPending THEN 'pending'
             WHEN $expired OR ($legacy AND $alias.health_insurance_end_date<$date) THEN 'expired'
             WHEN $enrolled OR $schoolGroup OR $schoolPending OR $future THEN 'pending'
             ELSE 'not_recorded' END)";
@@ -399,9 +401,14 @@ final class PopulationStatistics extends BaseModel
         $occupation = "LOWER(TRIM(COALESCE($alias.occupation,'')))";
         $pupil = $this->columnExists('citizens', 'pupil') ? " OR $alias.pupil=1" : '';
         $student = $this->columnExists('citizens', 'student') ? " OR $alias.student=1" : '';
-        return "(LOWER(TRIM(COALESCE($alias.health_insurance_group,''))) IN ('học sinh','hoc sinh','sinh viên','sinh vien','học sinh - sinh viên','hoc sinh - sinh vien')
-            OR ($occupation IN ('học sinh','hoc sinh')$pupil) AND " . AgePolicy::studentConditionSql($alias)
-            . " OR $occupation IN ('sinh viên','sinh vien')$student)";
+        $childGroup = InsurancePolicy::youngChildGroupSql($alias);
+        $date = InsurancePolicy::businessDateSql();
+        $academicAge = AgePolicy::studentConditionSql($alias);
+        return "((NOT $childGroup OR $alias.health_insurance_end_date < $date)
+            AND (LOWER(TRIM(COALESCE($alias.health_insurance_group,''))) IN ('học sinh','hoc sinh','sinh viên','sinh vien','học sinh - sinh viên','hoc sinh - sinh vien')
+            OR (($occupation IN ('học sinh','hoc sinh')$pupil) AND $academicAge)
+            OR $occupation IN ('sinh viên','sinh vien')$student
+            OR ($childGroup AND $academicAge)))";
     }
 
     public function healthInsuranceFutureSql(string $alias): string

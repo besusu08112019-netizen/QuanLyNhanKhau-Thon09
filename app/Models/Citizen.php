@@ -50,7 +50,7 @@ final class Citizen extends BaseModel
     private const TEMPORARY_RESIDENCE_COLUMNS = ['temporary_residence_start_date','temporary_residence_end_date'];
 
     private const HEALTH_INSURANCE_GROUPS = [
-        'Hộ gia đình', 'Hộ trung bình', 'Hộ nghèo', 'Hộ cận nghèo', 'Người nghèo', 'Cận nghèo', 'Trẻ em dưới 6 tuổi', InsurancePolicy::STUDENT_GROUP,
+        'Hộ gia đình', 'Hộ trung bình', 'Hộ nghèo', 'Hộ cận nghèo', 'Người nghèo', 'Cận nghèo', InsurancePolicy::YOUNG_CHILD_GROUP, InsurancePolicy::STUDENT_GROUP,
         'Người lao động', 'Người hưởng lương hưu', 'Người có công', 'Người cao tuổi', InsurancePolicy::DISABILITY_GROUP, 'Khác',
     ];
 
@@ -942,6 +942,11 @@ final class Citizen extends BaseModel
         $params['health_insurance_group'] = $has ? $this->healthInsuranceGroup($value('health_insurance_group')) : null;
         $start = $has ? $this->nullableDateWithMessage($value('health_insurance_start_date'), 'Ngày bắt đầu BHYT không hợp lệ') : null;
         $end = $has ? $this->nullableDateWithMessage($value('health_insurance_end_date'), 'Ngày hết hạn BHYT không hợp lệ') : null;
+        $birthDate = $params['dob'] ?? $fallback['date_of_birth'] ?? null;
+        if ($birthDate && InsurancePolicy::isYoungChildGroup($params['health_insurance_group'])) {
+            $start ??= $birthDate;
+            $end ??= InsurancePolicy::youngChildCardEndDate($birthDate);
+        }
         if ($start !== null && $end !== null && $end < $start) {
             throw new \RuntimeException('Ngày hết hạn BHYT không được trước ngày bắt đầu.');
         }

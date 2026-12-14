@@ -211,6 +211,13 @@ policy_test('Student BHYT keeps the graduation-year expiry and renews continuing
             ['healthInsuranceEndDate' => null, 'healthInsuranceFacility' => null], $legacy, null]);
         policy_assert_same(null, $parsed['health_insurance_end_date'], 'An explicitly cleared expiration stays empty.');
         policy_assert_same(null, $parsed['health_insurance_facility'], 'An explicitly cleared facility stays empty.');
+        foreach (['2021-09-30' => '2027-09-30', '2021-10-01' => '2027-10-31'] as $birth => $end) {
+            $child = ['dob' => $birth];
+            $parseInsurance->invokeArgs($model->newInstance(), [&$child,
+                ['hasHealthInsurance' => 1, 'healthInsuranceGroup' => 'Trẻ em dưới 6 tuổi'], null, null]);
+            policy_assert_same($birth, $child['health_insurance_start_date'], 'The child card starts at birth.');
+            policy_assert_same($end, $child['health_insurance_end_date'], 'The child card uses the statutory expiration.');
+        }
         $reversed = false;
         try {
             $parseInsurance->invokeArgs($model->newInstance(), [&$parsed,
@@ -257,6 +264,15 @@ policy_test('Student BHYT keeps the graduation-year expiry and renews continuing
         $statement = $db->prepare('SELECT (' . $stats->healthInsuranceFutureSql('c') . ') FROM citizens c WHERE c.id=31');
         $statement->execute();
         policy_assert_same(1, (int) $statement->fetchColumn(), 'A person may have a separate future period while retaining effective coverage.');
+        $db->exec("INSERT INTO citizens (id,village_id,household_id,date_of_birth,status,has_health_insurance,
+            health_insurance_group,health_insurance_start_date,health_insurance_end_date)
+            VALUES (35,1,1,'2020-02-29','ACTIVE',1,'Trẻ em dưới 6 tuổi','2020-02-29','2026-09-30'),
+                   (36,1,1,'2021-11-20','ACTIVE',1,'Trẻ em dưới 6 tuổi','2021-11-20','2027-11-30')");
+        policy_assert_same(['pending', 'effective'], array_slice($statuses(), -2),
+            'An expired young child card transitions to school review while a valid one remains effective.');
+        $service->confirmSchoolCards([35], '2027-01-01', '2027-12-31', 7);
+        policy_assert_same(['effective', 'effective'], array_slice($statuses(), -2),
+            'The school card is effective after confirmation and the young child keeps their coverage.');
     } finally {
         $database->setValue(null, $previousDatabase);
         $tenant->setValue(null, $previousTenant);

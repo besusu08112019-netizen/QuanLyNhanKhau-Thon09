@@ -14,6 +14,27 @@ final class InsurancePolicy
     public const EXPIRY_UNKNOWN = 'UNKNOWN';
     public const EXPIRY_INDEFINITE = 'INDEFINITE';
     public const DISABILITY_GROUP = 'Người khuyết tật';
+    public const YOUNG_CHILD_GROUP = 'Trẻ em dưới 6 tuổi';
+
+    public static function isYoungChildGroup(?string $group): bool
+    {
+        return self::normalize($group) === 'tre em duoi 6 tuoi';
+    }
+
+    public static function youngChildCardEndDate(string $birthDate): string
+    {
+        $birth = new \DateTimeImmutable($birthDate);
+        $year = (int) $birth->format('Y') + 6;
+        if ($birth->format('m-d') <= '09-30') return $year . '-09-30';
+
+        return (new \DateTimeImmutable($year . '-' . $birth->format('m') . '-01'))
+            ->modify('last day of this month')->format('Y-m-d');
+    }
+
+    public static function youngChildGroupSql(string $alias): string
+    {
+        return "LOWER(TRIM(COALESCE($alias.health_insurance_group,''))) IN ('trẻ em dưới 6 tuổi','tre em duoi 6 tuoi')";
+    }
 
     public const STUDENT_OCCUPATION = StudentStatusService::STUDENT_LABEL;
     public const ELDERLY_OCCUPATION = 'Người cao tuổi (' . AgePolicy::ELDERLY_OCCUPATION_DEFAULT_AGE . '+)';
