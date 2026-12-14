@@ -80,12 +80,23 @@ final class Household extends BaseModel
 
     public function create(array $data, int $userId): array
     {
-        $params = $this->params($data, $userId);
-        $this->ensureUniqueCode($params['code']);
-        $columns = ['household_code', 'head_citizen_name', 'address', 'phone', 'area_code', 'poor_household', 'near_poor_household', 'note', 'residence_status', 'residence_status_mode', 'current_residence_place', 'residence_started_at', 'residence_expected_return_at', 'residence_note', 'member_residence_json', 'status', 'created_by'];
-        $this->addTenantInsert('households', $columns, $params);
-        $id = $this->insert('INSERT INTO households (' . implode(',', $columns) . ') VALUES (:code,:head,:address,:phone,:area,:poor,:near_poor,:note,:residence_status,:residence_status_mode,:current_residence_place,:residence_started_at,:residence_expected_return_at,:residence_note,:member_residence_json,:status,:user' . (in_array('village_id', $columns, true) ? ',:village_id' : '') . ')', $params);
-        return $this->find($id);
+        $ownsTransaction = !$this->db->inTransaction();
+        if ($ownsTransaction) $this->db->beginTransaction();
+        try {
+            $code = trim((string) ($data['householdCode'] ?? $data['household_code'] ?? ''));
+            $data['householdCode'] = $code !== '' ? $code : (new \App\Services\PopulationCodeSequence())->nextHouseholdCode();
+            $params = $this->params($data, $userId);
+            $this->ensureUniqueCode($params['code']);
+            $columns = ['household_code', 'head_citizen_name', 'address', 'phone', 'area_code', 'poor_household', 'near_poor_household', 'note', 'residence_status', 'residence_status_mode', 'current_residence_place', 'residence_started_at', 'residence_expected_return_at', 'residence_note', 'member_residence_json', 'status', 'created_by'];
+            $this->addTenantInsert('households', $columns, $params);
+            $id = $this->insert('INSERT INTO households (' . implode(',', $columns) . ') VALUES (:code,:head,:address,:phone,:area,:poor,:near_poor,:note,:residence_status,:residence_status_mode,:current_residence_place,:residence_started_at,:residence_expected_return_at,:residence_note,:member_residence_json,:status,:user' . (in_array('village_id', $columns, true) ? ',:village_id' : '') . ')', $params);
+            $row = $this->find($id);
+            if ($ownsTransaction) $this->db->commit();
+            return $row;
+        } catch (\Throwable $e) {
+            if ($ownsTransaction && $this->db->inTransaction()) $this->db->rollBack();
+            throw $e;
+        }
     }
 
     public function update(int $id, array $data, int $userId): array

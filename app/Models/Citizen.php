@@ -227,8 +227,22 @@ final class Citizen extends BaseModel
     public function create(array $data, int $userId): array
     {
         $this->ensureHealthInsuranceSchema();
+        $ownsTransaction = !$this->db->inTransaction();
+        if ($ownsTransaction) $this->db->beginTransaction();
+        try {
+            $row = $this->createWithCode($data, $userId);
+            if ($ownsTransaction) $this->db->commit();
+            return $row;
+        } catch (\Throwable $e) {
+            if ($ownsTransaction && $this->db->inTransaction()) $this->db->rollBack();
+            throw $e;
+        }
+    }
+
+    private function createWithCode(array $data, int $userId): array
+    {
         $params = $this->params($data, $userId);
-        $params['code'] = $this->nextCode((int) $params['household_id']);
+        $params['code'] = (new \App\Services\PopulationCodeSequence())->nextCitizenCode();
         $this->ensureUniqueIdentity($params['identity']);
         $this->ensureSingleHead((int) $params['household_id'], null, $params['relationship']);
         $columns = ['citizen_code','household_id','full_name','gender','date_of_birth','identity_number','identity_issue_date','identity_issue_place','relationship','ethnicity','religion','occupation','father_name','mother_name','phone','residency_status','current_address','education_level','marital_status','life_status','presence_status','status','created_by'];
@@ -1206,16 +1220,6 @@ final class Citizen extends BaseModel
         $sql = 'SELECT id FROM citizens WHERE identity_number=:identity AND status <> "DELETED" AND ' . $this->tenantWhere('citizens');
         if ($ignoreId) { $sql .= ' AND id <> :id'; $params['id'] = $ignoreId; }
         if ($this->fetchOne($sql, $params)) throw new \RuntimeException('CCCD đã tồn tại');
-    }
-
-    private function nextCode(int $householdId): string
-    {
-        $prefix = strtoupper(preg_replace('/[^A-Z0-9]/', '', (string) \App\Core\TenantContext::current()['code'])) ?: 'TENANT';
-        $prefix .= '-NK';
-        $count = (int) ($this->fetchOne('SELECT COUNT(*) AS total FROM citizens WHERE citizen_code LIKE :prefix AND ' . $this->tenantWhere('citizens'), $this->withTenant(['prefix' => $prefix . '%']))['total'] ?? 0) + 1;
-        do { $code = $prefix . str_pad((string) $count++, 5, '0', STR_PAD_LEFT); }
-        while ($this->fetchOne('SELECT id FROM citizens WHERE citizen_code=:code AND ' . $this->tenantWhere('citizens'), $this->withTenant(['code' => $code])));
-        return $code;
     }
 
     private function syncHouseholdHead(int $householdId): void

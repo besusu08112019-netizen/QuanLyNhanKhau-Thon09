@@ -56,9 +56,10 @@ test('household photo is uploaded, read back and replaced from library/camera in
     }
     if (url.pathname === '/api/households' && request.method() === 'POST') {
       const body = JSON.parse(request.postData() || '{}');
+      expect(body.householdCode || '').toBe('');
       savedHousehold = {
         id: 123,
-        household_code: body.householdCode,
+        household_code: 'H09-0785',
         head_citizen_name: body.headCitizenName,
         address: body.address,
         phone: body.phone || '',
@@ -152,7 +153,7 @@ test('household photo is uploaded, read back and replaced from library/camera in
     window.TenantAppPlatform.actions.dispatch('householdPhoto.capture', { target: document.createElement('button') });
   });
   await expect.poll(() => page.evaluate(() => window.__photoGpsRequestCount || 0)).toBe(0);
-  await page.locator('#householdModal input[name="householdCode"]').fill('QA-PHOTO-001');
+  await expect(page.locator('#householdModal input[name="householdCode"]')).toHaveValue('');
   await page.locator('#householdModal input[name="headCitizenName"]').fill('Nguyễn Văn Test');
   await page.locator('#householdModal input[name="address"]').fill('Thon mau');
   await page.locator('#householdModal input[name="householdPhoto"]').setInputFiles(pngFile('tenant-app-library.png'));
