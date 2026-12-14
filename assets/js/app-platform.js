@@ -5568,6 +5568,11 @@
       bindSidebarAccordion(nav);
       nav.textContent = '';
       menuRegistry.list().forEach(function (menu) {
+        if (menu.direct && menu.items.length === 1) {
+          var module = moduleRegistry.get(menu.items[0]);
+          if (module) nav.appendChild(buttonFor(module));
+          return;
+        }
         nav.appendChild(renderSection(menu));
       });
       nav.dataset.platformMenu = 'true';
@@ -5770,6 +5775,7 @@
       { moduleKey: 'photoGallery', screenId: 'photoGallery', path: '/photo-gallery', label: 'Kho ảnh', mobileLabel: 'Ảnh', icon: 'fa-images', permissionScope: 'photo_gallery', loaderName: 'loadPhotoGallery' },
       { moduleKey: 'households', screenId: 'households', path: '/households', label: 'Hộ gia đình', mobileLabel: 'Hộ', icon: 'fa-house-chimney', permissionScope: 'households', loaderName: 'loadHouseholds' },
       { moduleKey: 'persons', screenId: 'persons', path: '/persons', label: 'Nhân khẩu', mobileLabel: 'Nhân khẩu', icon: 'fa-users', permissionScope: 'persons', loaderName: 'loadPersons' },
+      { moduleKey: 'seniorReview', screenId: 'seniorReview', path: '/senior-review', label: 'Rà soát người cao tuổi', icon: 'fa-person-cane', permissionScope: 'citizen', loaderName: 'loadSeniorReview' },
       { moduleKey: 'temporaryResidence', screenId: 'temporaryResidence', path: '/temporary-residence', label: 'Tạm trú', mobileLabel: 'Tạm trú', icon: 'fa-location-dot', permissionScope: 'temporaryResidence', loaderName: 'loadTemporaryResidence' },
       { moduleKey: 'temporaryAbsence', screenId: 'temporaryAbsence', path: '/temporary-absence', label: 'Tạm vắng', mobileLabel: 'Tạm vắng', icon: 'fa-person-walking-arrow-right', permissionScope: 'temporaryAbsence', loaderName: 'loadTemporaryAbsence' },
       { moduleKey: 'movements', screenId: 'movements', path: '/movements', label: 'Biến động nhân khẩu', mobileLabel: 'Biến động', icon: 'fa-right-left', permissionScope: 'movements', loaderName: 'loadMovements', assetPath: '/assets/js/admin-panel.min.js' },
@@ -5824,6 +5830,7 @@
       { path: '/households/:id', moduleKey: 'households', screenId: 'households', action: 'detail' },
       { path: '/households/:id/edit', moduleKey: 'households', screenId: 'households', action: 'edit' },
       { path: '/persons', moduleKey: 'persons', screenId: 'persons', action: 'list' },
+      { path: '/senior-review', moduleKey: 'seniorReview', screenId: 'seniorReview', action: 'list' },
       { path: '/party-members', moduleKey: 'partyMembers', screenId: 'partyMembers', action: 'list' },
       { path: '/poverty', moduleKey: 'povertyManagement', screenId: 'povertyManagement', action: 'list' },
       { path: '/poverty/create', moduleKey: 'povertyManagement', screenId: 'povertyManagement', action: 'create' },
@@ -6178,6 +6185,7 @@
       { key: 'dashboard', label: 'Dashboard', icon: 'fa-gauge-high', items: ['dashboard', 'dashboardHouseholds', 'dashboardPopulation', 'dashboardBusiness', 'dashboardVehicles', 'dashboardLivestock', 'dashboardGis', 'dashboardReports'] },
       { key: 'overview', label: 'Tổng quan', icon: 'fa-tower-broadcast', items: ['operationCenter', 'workTasks', 'workCalendar', 'documents'] },
       { key: 'population', label: 'Quản lý dân cư', icon: 'fa-users', items: ['households', 'persons', 'partyMembers', 'povertyManagement', 'temporaryResidence', 'temporaryAbsence', 'movements'] },
+      { key: 'seniorReview', label: 'Rà soát người cao tuổi', direct: true, items: ['seniorReview'] },
       { key: 'defense', label: 'Qu\u1ed1c ph\u00f2ng - An ninh', icon: 'fa-shield-halved', items: ['defenseSecurity'] },
       { key: 'assets', label: 'Quản lý tài sản', icon: 'fa-building-columns', items: ['publicAssets', 'photoGallery', 'houses', 'complaints'] },
       { key: 'production', label: 'Quản lý sản xuất', icon: 'fa-seedling', items: ['businessHouseholds', 'agriculturalLand', 'agriculture', 'livestock', 'ruralCleanWater'] },

@@ -107,9 +107,9 @@ async function mockApis(page) {
   });
 }
 
-async function openAuthenticatedApp(page) {
-  await useDeviceLayout(page, 'mobile');
-  await page.setViewportSize({ width: 390, height: 844 });
+async function openAuthenticatedApp(page, layout = 'mobile') {
+  await useDeviceLayout(page, layout);
+  await page.setViewportSize(layout === 'desktop' ? { width: 1366, height: 768 } : { width: 390, height: 844 });
   await mockApis(page);
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await page.evaluate(() => {
@@ -849,4 +849,31 @@ test('disability policy compares the recorded citizen health insurance group', a
   await expect(editor.locator('input[name="id"]')).toHaveValue('101');
   await expect(group).toHaveValue('Người khuyết tật');
   await expect(group).toBeInViewport();
+});
+
+test('the senior review menu opens a standalone screen with both age groups', async ({ page }, testInfo) => {
+  const desktop = testInfo.project.name.startsWith('desktop');
+  await openAuthenticatedApp(page, desktop ? 'desktop' : 'mobile');
+  const requests = [];
+  await page.route('**/api/policy-alerts?**', route => {
+    const type = new URL(route.request().url()).searchParams.get('type');
+    requests.push(type);
+    const full_name = type === 'age_70' ? 'Người rà soát BHYT' : type === 'upcoming_75_all' ? 'Người sắp đủ tuổi' : 'Người rà soát BTXH';
+    const date_of_birth = type === 'upcoming_75_all' ? '1952-01-10' : '1950-02-15';
+    return route.fulfill(payload({ items: [{ id: 101, full_name, date_of_birth }], page: 1, total: 1, totalPages: 1 }));
+  });
+  const menu = page.locator('.gov-nav > button[data-screen="seniorReview"]');
+  await expect(menu).toHaveText('Rà soát người cao tuổi');
+  if (!desktop) await page.locator('#sidebarToggle').click();
+  await menu.click();
+  const screen = page.locator('#seniorReviewScreen');
+  await expect(screen).toBeVisible();
+  await expect(screen).toContainText('Người rà soát BHYT');
+  await expect(page.locator('#policyAlertModal')).toBeHidden();
+  await screen.getByRole('button', { name: 'BTXH từ 75 tuổi' }).click();
+  await expect(screen).toContainText('Người rà soát BTXH');
+  await screen.getByLabel('Mốc tuổi').selectOption('upcoming');
+  await expect(screen).toContainText('Người sắp đủ tuổi');
+  await expect(screen).toContainText('Đủ 75 tuổi ngày 10/01/2027');
+  expect(requests).toEqual(['age_70', 'age_75_social_assistance_legacy_missing_record', 'upcoming_75_all']);
 });
