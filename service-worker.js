@@ -1,4 +1,4 @@
-const PWA_VERSION = 'tenant-pwa-v20261214-bhyt-filter';
+const PWA_VERSION = 'tenant-pwa-v20261214-poverty-period-date';
 const APP_BASE_PATH = new URL('./', self.location.href).pathname;
 const TENANT_NAMESPACE = `${self.location.host}${APP_BASE_PATH}`.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'tenant';
 const CACHE_PREFIX = `${TENANT_NAMESPACE}-${PWA_VERSION}`;

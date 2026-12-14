@@ -918,3 +918,25 @@ test('school BHYT is confirmed for multiple selected persons with one period', a
   await expect(dialog).toBeHidden();
   expect(submitted).toEqual({ ids: [101, 102], start_date: '2026-01-01', end_date: '2026-12-31' });
 });
+
+test('poverty period displays day first and sends ISO dates', async ({ page }) => {
+  await openAuthenticatedApp(page, 'desktop');
+  const period = { id: 7, name: 'Giai đoạn năm 2027', start_date: '2027-02-03', end_date: '2027-12-31', status: 'ACTIVE' };
+  await page.route('**/api/poverty/catalogs', route => route.fulfill(payload({ period_statuses: [{ value: 'ACTIVE', label: 'Đang áp dụng' }] })));
+  await page.route('**/api/poverty/periods?**', route => route.fulfill(payload({ items: [period], total: 1 })));
+  let submitted;
+  await page.route('**/api/poverty/periods/7', route => {
+    if (route.request().method() === 'PUT') submitted = route.request().postDataJSON();
+    return route.fulfill(payload(period));
+  });
+  await page.evaluate(() => window.TenantAppPlatform.navigation.navigate('povertyManagement'));
+  await page.locator('[data-platform-action="poverty.periods"]').click();
+  await page.locator('[data-platform-action="poverty.editPeriod"][data-id="7"]').click();
+  const dialog = page.locator('#povertyPeriodModal');
+  await expect(dialog.getByPlaceholder('dd/mm/yyyy').first()).toHaveValue('03/02/2027');
+  await expect(dialog.locator('[name="end_date"]')).toHaveValue('31/12/2027');
+  await dialog.locator('[name="start_date"]').fill('04/05/2027');
+  await dialog.getByRole('button', { name: 'Lưu' }).click();
+  await expect(dialog).toBeHidden();
+  expect(submitted).toMatchObject({ start_date: '2027-05-04', end_date: '2027-12-31' });
+});

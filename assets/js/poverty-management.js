@@ -43,7 +43,7 @@
     const p = window.TenantAppPlatform;
     if (!p) return;
     registered = true;
-    p.modules?.upsert?.({ moduleKey: 'povertyManagement', screenId: 'povertyManagement', path: '/poverty', label: 'Hộ nghèo / cận nghèo', mobileLabel: 'Hộ nghèo', icon: 'fa-hand-holding-heart', permissionScope: 'poverty', loaderName: 'loadPovertyManagement', assetPath: '/assets/js/poverty-management.min.js?v=20261213-bhyt-poverty-issued' });
+    p.modules?.upsert?.({ moduleKey: 'povertyManagement', screenId: 'povertyManagement', path: '/poverty', label: 'Hộ nghèo / cận nghèo', mobileLabel: 'Hộ nghèo', icon: 'fa-hand-holding-heart', permissionScope: 'poverty', loaderName: 'loadPovertyManagement', assetPath: '/assets/js/poverty-management.min.js?v=20261214-poverty-period-date' });
     p.routes?.upsert?.({ path: '/poverty', moduleKey: 'povertyManagement', screenId: 'povertyManagement', action: 'list' });
     const population = p.menus?.get?.('population');
     if (population && !String(population.items || '').includes('povertyManagement')) {
@@ -327,7 +327,11 @@
     form.reset();
     form.elements.id.value = '';
     if (form.elements.status && !id) form.elements.status.value = 'ACTIVE';
-    if (id) setForm(form, await request(API + '/periods/' + encodeURIComponent(id), { cacheTtl: 0 }));
+    if (id) {
+      const period = await request(API + '/periods/' + encodeURIComponent(id), { cacheTtl: 0 });
+      const displayDate = value => String(value || '').replace(/^(\d{4})-(\d{2})-(\d{2})$/, '$3/$2/$1');
+      setForm(form, { ...period, start_date: displayDate(period.start_date), end_date: displayDate(period.end_date) });
+    }
     openModal('povertyPeriodModal');
   }
 
@@ -585,7 +589,7 @@
   }
 
   function periodModalHtml() {
-    return '<div class="modal fade" id="povertyPeriodModal" tabindex="-1" aria-hidden="true"><div class="modal-dialog"><form id="povertyPeriodForm" class="modal-content"><div class="modal-header"><h5 class="modal-title">Giai đoạn hộ nghèo / cận nghèo</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button></div><div class="modal-body"><input type="hidden" name="id"><div class="mb-3"><label class="form-label">Tên giai đoạn</label><input name="name" class="form-control" placeholder="2026-2030" required></div><div class="row g-3"><div class="col-md-6"><label class="form-label">Ngày bắt đầu</label><input name="start_date" type="date" class="form-control" required></div><div class="col-md-6"><label class="form-label">Ngày kết thúc</label><input name="end_date" type="date" class="form-control" required></div></div><div class="mt-3"><label class="form-label">Trạng thái</label><select id="povertyPeriodStatus" name="status" class="form-select"></select></div><div class="mt-3"><label class="form-label">Ghi chú</label><textarea name="note" rows="3" class="form-control"></textarea></div></div><div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Hủy</button><button class="btn btn-primary" type="submit">Lưu</button></div></form></div></div>';
+    return '<div class="modal fade" id="povertyPeriodModal" tabindex="-1" aria-hidden="true"><div class="modal-dialog"><form id="povertyPeriodForm" class="modal-content"><div class="modal-header"><h5 class="modal-title">Giai đoạn hộ nghèo / cận nghèo</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button></div><div class="modal-body"><input type="hidden" name="id"><div class="mb-3"><label class="form-label">Tên giai đoạn</label><input name="name" class="form-control" placeholder="2026-2030" required></div><div class="row g-3"><div class="col-md-6"><label class="form-label">Ngày bắt đầu</label><input name="start_date" type="text" inputmode="numeric" placeholder="dd/mm/yyyy" maxlength="10" class="form-control" required></div><div class="col-md-6"><label class="form-label">Ngày kết thúc</label><input name="end_date" type="text" inputmode="numeric" placeholder="dd/mm/yyyy" maxlength="10" class="form-control" required></div></div><div class="mt-3"><label class="form-label">Trạng thái</label><select id="povertyPeriodStatus" name="status" class="form-select"></select></div><div class="mt-3"><label class="form-label">Ghi chú</label><textarea name="note" rows="3" class="form-control"></textarea></div></div><div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Hủy</button><button class="btn btn-primary" type="submit">Lưu</button></div></form></div></div>';
   }
 
   function detailModalHtml() {
@@ -644,12 +648,8 @@
     if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return text;
     const match = text.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
     if (!match) return text;
-    const first = Number(match[1]);
-    const second = Number(match[2]);
-    const year = match[3];
-    const month = second > 12 ? first : (first > 12 ? second : first);
-    const day = second > 12 ? second : (first > 12 ? first : second);
-    return year + '-' + String(month).padStart(2, '0') + '-' + String(day).padStart(2, '0');
+    const [, day, month, year] = match;
+    return year + '-' + month.padStart(2, '0') + '-' + day.padStart(2, '0');
   }
 
   async function request(url, options = {}) {
