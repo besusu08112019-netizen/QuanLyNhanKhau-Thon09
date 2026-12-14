@@ -81,7 +81,9 @@ final class Dashboard extends BaseModel
             'religions' => $this->safeWidget('charts.religions', fn() => $this->groupChart($filters, 'religion', 'Tôn giáo'), [], $errors),
             'gpsProgress' => $this->safeWidget('charts.gpsProgress', fn() => $this->gpsProgressChart($filters), [], $errors),
             'profileProgress' => $this->safeWidget('charts.profileProgress', fn() => $this->profileProgressChart($filters), [], $errors),
-            'healthInsurance' => $this->safeWidget('charts.healthInsurance', fn() => $this->healthInsuranceChart($filters), [], $errors),
+            'healthInsurance' => $this->safeWidget('charts.healthInsurance', fn() => isset($errors['metrics'])
+                ? $this->healthInsuranceChart($filters)
+                : $this->healthInsuranceChartRows($metrics['health_insurance_count'], $metrics['health_insurance_uninsured_count']), [], $errors),
             'businessTypes' => $businessCharts['types'] ?? [],
             'businessSectors' => $businessCharts['sectors'] ?? [],
             'businessStatuses' => $businessCharts['statuses'] ?? [],
@@ -223,9 +225,14 @@ final class Dashboard extends BaseModel
     public function healthInsuranceChart(array $filters = []): array
     {
         $stats = $this->healthInsuranceStats($filters);
+        return $this->healthInsuranceChartRows($stats['insured'], $stats['uninsured']);
+    }
+
+    private function healthInsuranceChartRows(int $insured, int $uninsured): array
+    {
         return [
-            ['label' => 'Có BHYT', 'value' => $stats['insured']],
-            ['label' => 'Chưa có BHYT', 'value' => $stats['uninsured']],
+            ['label' => 'Có BHYT', 'value' => $insured],
+            ['label' => 'Chưa có BHYT', 'value' => $uninsured],
         ];
     }
 

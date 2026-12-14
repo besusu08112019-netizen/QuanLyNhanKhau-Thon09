@@ -56,12 +56,18 @@ final class PopulationStatistics extends BaseModel
         'revolutionary_activist',
     ];
 
-    public function currentHouseholdCondition(string $alias = 'h'): string
+    public function openHouseholdCondition(string $alias = 'h'): string
     {
         $conditions = [$this->notDeletedCondition('households', $alias)];
         if ($this->columnExists('households', 'status')) {
             $conditions[] = $alias . ".status NOT IN ('ENDED','MERGED','TRANSFERRED_OUT','MOVED_OUT','INACTIVE')";
         }
+        return implode(' AND ', $conditions);
+    }
+
+    public function currentHouseholdCondition(string $alias = 'h'): string
+    {
+        $conditions = [$this->openHouseholdCondition($alias)];
         $conditions[] = 'NOT (' . $this->allMembersMovedOutCondition($alias) . ')';
         if ($this->columnExists('citizens', 'life_status') && $this->columnExists('citizens', 'household_id')) {
             $memberCondition = $this->historicalCitizenCondition('household_member');
@@ -551,9 +557,10 @@ final class PopulationStatistics extends BaseModel
         $rawFilters = $filters;
         $filters = $this->normalizeFilters($filters);
         $isMovedOutFilter = $filters['presenceStatus'] === 'MOVED_OUT' || $filters['residencyStatus'] === 'TRANSFERRED_OUT';
+        // A current member in the joined row already rules out an empty or fully departed household.
         $where = $isMovedOutFilter
             ? [$this->livingCitizenCondition('c'), $this->historicalHouseholdCondition('h')]
-            : [$this->citizenCondition('c'), $this->householdCondition('h')];
+            : [$this->citizenCondition('c'), $this->openHouseholdCondition('h')];
         $params = [];
         if ($filters['householdStatus']) {
             $status = $this->residenceStatus($filters['householdStatus']);

@@ -1,4 +1,4 @@
-const PWA_VERSION = 'tenant-pwa-v20261214-resident-code-sequence';
+const PWA_VERSION = 'tenant-pwa-v20261214-faster-startup';
 const APP_BASE_PATH = new URL('./', self.location.href).pathname;
 const TENANT_NAMESPACE = `${self.location.host}${APP_BASE_PATH}`.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'tenant';
 const CACHE_PREFIX = `${TENANT_NAMESPACE}-${PWA_VERSION}`;
@@ -10,6 +10,7 @@ const withBase = path => {
 };
 const OFFLINE_URL = withBase('offline.html');
 const PRECACHE_TIMEOUT_MS = 8000;
+const CACHED_SHELL_WAIT_MS = 250;
 
 const STATIC_ASSETS = [
   APP_BASE_PATH,
@@ -157,7 +158,13 @@ self.addEventListener('fetch', event => {
   }
 
   if (isHtmlNavigation(request)) {
-    event.respondWith(networkFirstHtml(request));
+    if (url.origin === self.location.origin && url.pathname === APP_BASE_PATH && !url.search) {
+      const shell = loadAppShell(request);
+      event.waitUntil(shell.refresh);
+      event.respondWith(shell.response);
+    } else {
+      event.respondWith(networkFirstHtml(request));
+    }
     return;
   }
 
@@ -167,12 +174,37 @@ self.addEventListener('fetch', event => {
   }
 
   if (isStaticRequest(url)) {
-    event.respondWith(staleWhileRevalidate(request));
+    event.respondWith(isContentVersionedAsset(url) ? cacheFirst(request) : staleWhileRevalidate(request));
     return;
   }
 
   event.respondWith(cacheFirst(request));
 });
+
+function isContentVersionedAsset(url) {
+  return url.origin === self.location.origin && /\.(?:css|js|mjs)$/i.test(url.pathname)
+    && /-[a-f0-9]{12}(?:\?|$)/i.test(url.searchParams.get('v') || '');
+}
+
+function loadAppShell(request) {
+  const cache = caches.open(RUNTIME_CACHE);
+  const cached = cache.then(storage => storage.match(request))
+    .then(response => response || caches.match(APP_BASE_PATH)).catch(() => null);
+  const refresh = fetchWithTimeout(new Request(request, { cache: 'no-store' }), PRECACHE_TIMEOUT_MS)
+    .then(async response => {
+      if (response.ok && !response.redirected && (response.headers.get('content-type') || '').includes('text/html')) {
+        try { await (await cache).put(request, response.clone()); } catch (_) {}
+      }
+      return response;
+    }).catch(() => null);
+  const response = cached.then(async fallback => {
+    const fresh = fallback && request.cache !== 'reload'
+      ? await Promise.race([refresh, new Promise(resolve => setTimeout(() => resolve(null), CACHED_SHELL_WAIT_MS))])
+      : await refresh;
+    return fresh || fallback || (await caches.match(OFFLINE_URL)) || Response.error();
+  });
+  return { refresh, response };
+}
 
 async function networkFirstHtml(request) {
   const cache = await caches.open(RUNTIME_CACHE);
@@ -242,6 +274,7 @@ async function cacheFirst(request) {
     if (response && (response.ok || response.type === 'opaque') && isCacheableStaticResponse(request, response)) await cache.put(request, response.clone());
     return response;
   } catch (_) {
+    if (isStaticRequest(new URL(request.url))) return Response.error();
     return (await caches.match(OFFLINE_URL)) || Response.error();
   }
 }

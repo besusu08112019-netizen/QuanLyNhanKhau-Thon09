@@ -875,33 +875,33 @@
   <div class="modal fade" id="detailModal" tabindex="-1" aria-hidden="true"><div class="modal-dialog modal-lg modal-dialog-scrollable"><div class="modal-content"><div class="modal-header"><h5 id="detailTitle" class="modal-title">Chi tiết</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button></div><div id="detailBody" class="modal-body"></div></div></div></div>
 
   <div class="modal fade" id="publicAssetInventoryModal" tabindex="-1" aria-hidden="true"><div class="modal-dialog modal-lg modal-dialog-scrollable"><form class="modal-content" id="publicAssetInventoryForm" novalidate><div class="modal-header"><h5 class="modal-title">Kiểm kê tài sản công trình</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button></div><div class="modal-body"><input type="hidden" name="id"><input type="hidden" name="public_asset_id"><div class="row g-3"><div class="col-md-4"><label class="form-label">Mã tài sản</label><input name="inventory_code" class="form-control" readonly placeholder="Tự sinh khi lưu"></div><div class="col-md-8"><label class="form-label">Tên tài sản</label><input name="item_name" class="form-control" required></div><div class="col-md-4"><label class="form-label" for="publicAssetInventoryGroupSelect">Nhóm tài sản</label><select id="publicAssetInventoryGroupSelect" name="group_id" class="form-select"></select></div><div class="col-md-4"><label class="form-label">Số lượng</label><input name="quantity" type="number" min="0.01" step="0.01" class="form-control" value="1" required></div><div class="col-md-4"><label class="form-label">Đơn vị tính</label><input name="unit" class="form-control" placeholder="cái, bộ, chiếc..."></div><div class="col-md-4"><label class="form-label" for="publicAssetInventoryConditionSelect">Tình trạng</label><select id="publicAssetInventoryConditionSelect" name="condition_status" class="form-select"></select></div><div class="col-md-4"><label class="form-label">Ngày đưa vào sử dụng</label><input name="start_use_date" type="text" inputmode="numeric" placeholder="dd/mm/yyyy" data-vn-date="1" class="form-control"></div><div class="col-md-4"><label class="form-label">Vị trí trong công trình</label><input name="location_in_asset" class="form-control"></div><div class="col-md-5"><label class="form-label" for="publicAssetInventoryPhotoFile">Ảnh tài sản</label><input id="publicAssetInventoryPhotoFile" type="file" class="form-control" accept="image/jpeg,image/png,image/webp"><div class="form-text">JPG, PNG hoặc WEBP.</div></div><div class="col-md-7"><div id="publicAssetInventoryPhotoPreview" class="border rounded bg-light d-flex align-items-center justify-content-center" style="min-height:120px;overflow:hidden"><span class="text-muted small">Chưa có ảnh tài sản</span></div></div><div class="col-12"><label class="form-label">Ghi chú</label><textarea name="note" class="form-control" rows="3"></textarea></div></div></div><div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Hủy</button><button type="submit" class="btn btn-primary">Lưu tài sản</button></div></form></div></div>
-  <script charset="utf-8" src="/assets/vendor/bootstrap/bootstrap.bundle.min.js"></script>
-  <script charset="utf-8" src="/assets/js/i18n.min.js"></script>
-  <script charset="utf-8" src="/assets/js/print-framework.min.js"></script>
-  <script charset="utf-8" src="/assets/js/app-platform.min.js?v=20261213-bhyt-poverty-issued"></script>
-  <script charset="utf-8" src="/assets/js/app.utf8.min.js?v=20261211-web-push-34"></script>
-  <script charset="utf-8" src="/assets/js/csrf.min.js"></script>
-  <script charset="utf-8" src="/assets/js/session.min.js"></script>
-  <script charset="utf-8" src="/assets/js/admin.utf8.min.js?v=20261211-person-presence-32"></script>
-  <script charset="utf-8" src="/assets/js/import.min.js"></script>
-  <script charset="utf-8" src="/assets/js/admin-panel.min.js"></script>
-  <script charset="utf-8" src="/assets/js/admin-panel-bridge.min.js?v=20261214-bhyt-audit"></script>
-  <script charset="utf-8" src="/assets/js/sprint8.min.js"></script>
-  <script charset="utf-8" src="/assets/js/sprint9.min.js"></script>
-  <script charset="utf-8" src="/assets/js/sprint10.min.js"></script>
-  <script charset="utf-8" src="/assets/js/view-inline-patches.min.js?v=person-policy-counts-3"></script>
-  <script charset="utf-8" src="/assets/js/operation-center.min.js"></script>
-  <script charset="utf-8" src="/assets/js/system-admin.min.js"></script>
-  <script charset="utf-8" src="/assets/js/report.min.js?v=report-birth-year-filter-20260915-1"></script>
-  <script charset="utf-8" src="/assets/js/gis-household-location.min.js?v=20261211-house-action-row-29"></script>
-  <script charset="utf-8" src="/assets/js/gis-platform.min.js"></script>
-  <script charset="utf-8" src="/assets/js/household-photo-capture.min.js?v=20261211-house-actions-28"></script>
-  <script charset="utf-8" src="/assets/js/household-photo-camera-fix.min.js"></script>
-  <script charset="utf-8" src="/assets/js/digital-profile.min.js?v=20261213-bhyt-poverty-issued"></script>
-  <script charset="utf-8" src="/assets/js/household-business.min.js?v=hb-business-utf8-hotfix-20260914-1"></script>
-  <script charset="utf-8" src="/assets/js/livestock.min.js?v=external-owner-20260914"></script>
-  <script charset="utf-8" src="/assets/js/rural-clean-water.min.js"></script>
-  <script charset="utf-8" src="/assets/js/defense-security.min.js"></script>
+  <script defer charset="utf-8" src="/assets/vendor/bootstrap/bootstrap.bundle.min.js"></script>
+  <script defer charset="utf-8" src="/assets/js/i18n.min.js"></script>
+  <script defer charset="utf-8" src="/assets/js/print-framework.min.js"></script>
+  <script defer charset="utf-8" src="/assets/js/app-platform.min.js?v=20261213-bhyt-poverty-issued"></script>
+  <script defer charset="utf-8" src="/assets/js/app.utf8.min.js?v=20261211-web-push-34"></script>
+  <script defer charset="utf-8" src="/assets/js/csrf.min.js"></script>
+  <script defer charset="utf-8" src="/assets/js/session.min.js"></script>
+  <script defer charset="utf-8" src="/assets/js/admin.utf8.min.js?v=20261211-person-presence-32"></script>
+  <script defer charset="utf-8" src="/assets/js/import.min.js"></script>
+  <script defer charset="utf-8" src="/assets/js/admin-panel.min.js"></script>
+  <script defer charset="utf-8" src="/assets/js/admin-panel-bridge.min.js?v=20261214-bhyt-audit"></script>
+  <script defer charset="utf-8" src="/assets/js/sprint8.min.js"></script>
+  <script defer charset="utf-8" src="/assets/js/sprint9.min.js"></script>
+  <script defer charset="utf-8" src="/assets/js/sprint10.min.js"></script>
+  <script defer charset="utf-8" src="/assets/js/view-inline-patches.min.js?v=person-policy-counts-3"></script>
+  <script defer charset="utf-8" src="/assets/js/operation-center.min.js"></script>
+  <script defer charset="utf-8" src="/assets/js/system-admin.min.js"></script>
+  <script defer charset="utf-8" src="/assets/js/report.min.js?v=report-birth-year-filter-20260915-1"></script>
+  <script defer charset="utf-8" src="/assets/js/gis-household-location.min.js?v=20261211-house-action-row-29"></script>
+  <script defer charset="utf-8" src="/assets/js/gis-platform.min.js"></script>
+  <script defer charset="utf-8" src="/assets/js/household-photo-capture.min.js?v=20261211-house-actions-28"></script>
+  <script defer charset="utf-8" src="/assets/js/household-photo-camera-fix.min.js"></script>
+  <script defer charset="utf-8" src="/assets/js/digital-profile.min.js?v=20261213-bhyt-poverty-issued"></script>
+  <script defer charset="utf-8" src="/assets/js/household-business.min.js?v=hb-business-utf8-hotfix-20260914-1"></script>
+  <script defer charset="utf-8" src="/assets/js/livestock.min.js?v=external-owner-20260914"></script>
+  <script defer charset="utf-8" src="/assets/js/rural-clean-water.min.js"></script>
+  <script defer charset="utf-8" src="/assets/js/defense-security.min.js"></script>
   <dialog id="povertyOutsideDialog" class="border-0 rounded-4 p-3 shadow" style="width:min(940px, calc(100% - 2rem));max-height:85vh" aria-labelledby="povertyOutsideTitle">
     <div class="d-flex justify-content-between align-items-start gap-2">
       <div><h3 id="povertyOutsideTitle" class="h5">Hộ nghèo, cận nghèo thường trú nơi khác</h3><p class="small text-muted">Hộ đang sinh sống tại thôn, theo dõi riêng.</p></div>
@@ -930,18 +930,18 @@
     </div>
     <div id="partyBadgeHistoryBody" aria-live="polite"></div>
   </dialog>
-  <script charset="utf-8" src="/assets/js/party-members.min.js?v=20261211-party-early-badge-22"></script>
-  <script charset="utf-8" src="/assets/js/vehicles.min.js"></script>
-  <script charset="utf-8" src="/assets/js/contributions.min.js"></script>
-  <script charset="utf-8" src="/assets/js/agriculture.min.js"></script>
-  <script charset="utf-8" src="/assets/js/agricultural-land.min.js?v=20261211-land-area-24"></script>
-  <script charset="utf-8" src="/assets/js/houses.min.js"></script>
-  <script charset="utf-8" src="/assets/js/public-assets.min.js"></script>
-  <script charset="utf-8" src="/assets/js/complaints.min.js"></script>
-  <script charset="utf-8" src="/assets/js/work-tasks.min.js"></script>
-  <script charset="utf-8" src="/assets/js/policy-alerts.min.js"></script>
-  <script charset="utf-8" src="/assets/js/policy-subjects.min.js?v=20261213-disability-bhyt-citizen-link"></script>
-  <script charset="utf-8" src="/assets/js/module-dashboards.min.js?v=bhyt-kpi-click-hotfix-20260915-1"></script>
+  <script defer charset="utf-8" src="/assets/js/party-members.min.js?v=20261211-party-early-badge-22"></script>
+  <script defer charset="utf-8" src="/assets/js/vehicles.min.js"></script>
+  <script defer charset="utf-8" src="/assets/js/contributions.min.js"></script>
+  <script defer charset="utf-8" src="/assets/js/agriculture.min.js"></script>
+  <script defer charset="utf-8" src="/assets/js/agricultural-land.min.js?v=20261211-land-area-24"></script>
+  <script defer charset="utf-8" src="/assets/js/houses.min.js"></script>
+  <script defer charset="utf-8" src="/assets/js/public-assets.min.js"></script>
+  <script defer charset="utf-8" src="/assets/js/complaints.min.js"></script>
+  <script defer charset="utf-8" src="/assets/js/work-tasks.min.js"></script>
+  <script defer charset="utf-8" src="/assets/js/policy-alerts.min.js"></script>
+  <script defer charset="utf-8" src="/assets/js/policy-subjects.min.js?v=20261213-disability-bhyt-citizen-link"></script>
+  <script defer charset="utf-8" src="/assets/js/module-dashboards.min.js?v=bhyt-kpi-click-hotfix-20260915-1"></script>
   <dialog id="dataQualityRecordsDialog" class="border-0 rounded-4 p-3 shadow" style="width:min(950px, calc(100% - 2rem));max-height:85vh" aria-labelledby="dataQualityRecordsTitle">
     <div class="d-flex align-items-center justify-content-between mb-3">
       <h3 id="dataQualityRecordsTitle" class="h5 mb-0">Hồ sơ liên quan</h3>
@@ -949,11 +949,11 @@
     </div>
     <div id="dataQualityRecordsBody" aria-live="polite"></div>
   </dialog>
-  <script charset="utf-8" src="/assets/js/data-quality.min.js?v=20261211-invalid-relationship-14"></script>
-  <script charset="utf-8" src="/assets/js/mobile-component-library.min.js?v=household-phone-focus-1"></script>
-  <script charset="utf-8" src="/assets/js/community-organizations.min.js?v=20261211-regression-1"></script>
-  <script charset="utf-8" src="/assets/js/notifications.min.js"></script>
-  <script charset="utf-8" src="/assets/js/pwa.min.js"></script>
+  <script defer charset="utf-8" src="/assets/js/data-quality.min.js?v=20261211-invalid-relationship-14"></script>
+  <script defer charset="utf-8" src="/assets/js/mobile-component-library.min.js?v=household-phone-focus-1"></script>
+  <script defer charset="utf-8" src="/assets/js/community-organizations.min.js?v=20261211-regression-1"></script>
+  <script defer charset="utf-8" src="/assets/js/notifications.min.js"></script>
+  <script defer charset="utf-8" src="/assets/js/pwa.min.js"></script>
   <div class="modal fade" id="associationModal" tabindex="-1" aria-hidden="true"><div class="modal-dialog modal-lg modal-dialog-scrollable"><form class="modal-content" id="associationForm" novalidate><div class="modal-header"><h5 class="modal-title">Thành viên đoàn thể</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button></div><div class="modal-body"><input type="hidden" name="id"><input type="hidden" name="citizen_id"><div class="row g-3"><div class="col-12 position-relative"><label class="form-label" for="associationCitizenSearch">Nhân khẩu hiện có</label><input id="associationCitizenSearch" class="form-control" autocomplete="off" placeholder="Tìm họ tên, mã nhân khẩu, CCCD hoặc mã hộ" required><div id="associationCitizenSuggestions" class="list-group position-absolute w-100 shadow d-none" style="z-index:1060;max-height:260px;overflow:auto"></div><div id="associationCitizenSelected" class="form-text"></div></div><div class="col-md-6"><label class="form-label">Tổ chức</label><select name="organization_id" id="associationOrganizationSelect" class="form-select" required></select></div><div class="col-md-6"><label class="form-label">Chức vụ</label><input name="position_name" class="form-control"></div><div class="col-md-4"><label class="form-label">Ngày tham gia</label><input name="joined_date" class="form-control" placeholder="dd/mm/yyyy"></div><div class="col-md-4"><label class="form-label">Số thẻ</label><input name="card_number" class="form-control"></div><div class="col-md-4"><label class="form-label">Trạng thái</label><select name="status" class="form-select"><option value="ACTIVE">Đang tham gia</option><option value="PAUSED">Tạm dừng</option></select></div><div class="col-12"><label class="form-label">Ghi chú</label><textarea name="note" class="form-control" rows="2"></textarea></div></div></div><div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Hủy</button><button type="submit" class="btn btn-primary"><i class="fa-solid fa-floppy-disk"></i> Lưu</button></div></form></div></div>
 </body>
 </html>
