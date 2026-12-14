@@ -21,7 +21,7 @@ final class StudentStatusService
         $academicAge = AgePolicy::academicAgeForDateOfBirth($dateOfBirth, $date);
 
         return [
-            'isStudent' => AgePolicy::isStudentAcademicAge($academicAge),
+            'isStudent' => AgePolicy::isStudent($dateOfBirth, $date),
             'academicYear' => $academicYear,
             'academicAge' => $academicAge,
         ];

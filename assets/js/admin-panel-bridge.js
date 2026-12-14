@@ -196,8 +196,14 @@
     if (dob?.value && !form.elements.id?.value) applyPersonAgeDefaults(form);
   }
 
-  function calculateAcademicAge(dateOfBirth) {
+  function personBirthDateIso(dateOfBirth) {
     const raw = String(dateOfBirth || '').trim();
+    const vn = raw.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    return vn ? vn[3] + '-' + vn[2].padStart(2, '0') + '-' + vn[1].padStart(2, '0') : raw;
+  }
+
+  function calculateAcademicAge(dateOfBirth) {
+    const raw = personBirthDateIso(dateOfBirth);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return null;
     const birthYear = Number(raw.slice(0, 4));
     if (!Number.isFinite(birthYear)) return null;
@@ -209,7 +215,7 @@
   }
 
   function calculatePersonAge(dateOfBirth) {
-    const raw = String(dateOfBirth || '').trim();
+    const raw = personBirthDateIso(dateOfBirth);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return null;
     const birth = new Date(raw + 'T00:00:00');
     if (Number.isNaN(birth.getTime())) return null;
@@ -220,10 +226,11 @@
     return age >= 0 ? age : null;
   }
 
-  function ageDefaultFlags(age) {
+  function ageDefaultFlags(age, actualAge) {
     if (age === null) return null;
     const studentMaxAge = Number(citizenPolicyDefaults.studentMaxAcademicAge);
-    const isPupil = Number.isFinite(studentMaxAge) && age <= studentMaxAge;
+    const studentMinAge = Number(citizenPolicyDefaults.ageBand614Min || 6);
+    const isPupil = actualAge !== null && actualAge >= studentMinAge && age >= studentMinAge && Number.isFinite(studentMaxAge) && age <= studentMaxAge;
     return {
       notAttendingSchool: 0,
       pupil: isPupil ? 1 : 0,
@@ -295,7 +302,8 @@
 
   function applyPersonAgeDefaults(form) {
     if (!form) return;
-    const defaults = ageDefaultFlags(calculateAcademicAge(form.elements.dateOfBirth?.value));
+    const birthDate = form.elements.dateOfBirth?.value;
+    const defaults = ageDefaultFlags(calculateAcademicAge(birthDate), calculatePersonAge(birthDate));
     if (!defaults) return;
     ['notAttendingSchool', 'pupil', 'student', 'employed'].forEach(name => {
       const el = form.elements[name];

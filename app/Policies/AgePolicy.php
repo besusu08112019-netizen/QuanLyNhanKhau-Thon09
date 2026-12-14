@@ -23,6 +23,7 @@ final class AgePolicy
     public const PARTY_BADGE_MIN_YEARS = 30;
     public const PARTY_BADGE_INTERVAL_YEARS = 5;
     public const ACADEMIC_YEAR_START_MONTH = 8;
+    public const STUDENT_MIN_AGE = 6;
     public const STUDENT_MAX_ACADEMIC_AGE = 17;
     public const ELDERLY_OCCUPATION_DEFAULT_AGE = 70;
     public const BHYT_DEFAULT_AGE = 70;
@@ -128,7 +129,8 @@ final class AgePolicy
 
     public static function studentConditionSql(string $alias = 'c'): string
     {
-        return '(' . self::academicYearSql() . ' - YEAR(' . $alias . '.date_of_birth) <= ' . self::STUDENT_MAX_ACADEMIC_AGE . ')';
+        return '(' . self::academicAgeSql($alias) . ' BETWEEN ' . self::STUDENT_MIN_AGE . ' AND ' . self::STUDENT_MAX_ACADEMIC_AGE
+            . ' AND ' . $alias . '.date_of_birth <= DATE_SUB(CURDATE(), INTERVAL ' . self::STUDENT_MIN_AGE . ' YEAR))';
     }
 
     public static function academicAgeForDateOfBirth(?string $dateOfBirth, ?\DateTimeInterface $date = null): ?int
@@ -139,12 +141,13 @@ final class AgePolicy
 
     public static function isStudentAcademicAge(?int $academicAge): bool
     {
-        return $academicAge !== null && $academicAge <= self::STUDENT_MAX_ACADEMIC_AGE;
+        return $academicAge !== null && $academicAge >= self::STUDENT_MIN_AGE && $academicAge <= self::STUDENT_MAX_ACADEMIC_AGE;
     }
 
     public static function isStudent(?string $dateOfBirth, ?\DateTimeInterface $date = null): bool
     {
-        return self::isStudentAcademicAge(self::academicAgeForDateOfBirth($dateOfBirth, $date));
+        return (self::ageFromDate($dateOfBirth, $date) ?? -1) >= self::STUDENT_MIN_AGE
+            && self::isStudentAcademicAge(self::academicAgeForDateOfBirth($dateOfBirth, $date));
     }
 
     public static function getPolicyAlerts(): array

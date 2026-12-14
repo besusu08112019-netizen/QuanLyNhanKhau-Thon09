@@ -6,16 +6,16 @@ use App\Services\HealthInsuranceEligibilityService as Eligibility;
 
 policy_test('The citizen form accepts Vietnamese and ISO insurance dates', function (): void {
     $model = new ReflectionClass(\App\Models\Citizen::class);
-    $parse = $model->getMethod('nullableDate');
+    $parse = $model->getMethod('nullableDateWithMessage');
     $citizen = $model->newInstanceWithoutConstructor();
     foreach (['01/01/2026' => '2026-01-01', '31/12/2026' => '2026-12-31',
         '29/2/2028' => '2028-02-29', '2026-12-31' => '2026-12-31', '' => null] as $input => $expected) {
-        policy_assert_same($expected, $parse->invoke($citizen, $input), $input);
+        policy_assert_same($expected, $parse->invoke($citizen, $input, 'Ngày không hợp lệ'), $input);
     }
     foreach (['31/02/2026', '2026-02-29'] as $invalid) {
         $rejected = false;
         try {
-            $parse->invoke($citizen, $invalid);
+            $parse->invoke($citizen, $invalid, 'Ngày không hợp lệ');
         } catch (\RuntimeException) {
             $rejected = true;
         }
@@ -31,6 +31,8 @@ policy_test('Student BHYT uses the school year at January 1 for the full insuran
     policy_assert_same(null, Eligibility::classify($birthday, false, new DateTimeImmutable('2027-01-01'))['type'], 'Graduates have no next student period');
     policy_assert_same(Eligibility::TYPE_MEDIUM_HOUSEHOLD, Eligibility::classify($birthday, true, new DateTimeImmutable('2027-01-01'))['type'], 'Existing other eligibility still applies');
     policy_assert_same(Eligibility::TYPE_STUDENT, Eligibility::classify('2009-02-15', false, new DateTimeImmutable('2027-01-01'))['type'], 'Continuing students are eligible for another calendar year');
+    policy_assert_same(null, Eligibility::classify('2024-01-01', false, new DateTimeImmutable('2026-12-14'))['type'], 'Children below six do not get student insurance.');
+    policy_assert_same('2026-09-10', Eligibility::classify('2020-09-10', false, new DateTimeImmutable('2026-09-10'))['effective_from'], 'A pupil entering during the year starts no earlier than age six and the school year.');
 });
 
 policy_test('Student BHYT keeps the graduation-year expiry and renews continuing students on synchronization', function (): void {
@@ -178,6 +180,40 @@ policy_test('Student BHYT keeps the graduation-year expiry and renews continuing
         $groups = $db->query('SELECT health_insurance_group FROM citizens WHERE id>=4 ORDER BY id')->fetchAll(PDO::FETCH_COLUMN);
         policy_assert_same([\App\Policies\InsurancePolicy::STUDENT_GROUP, 'Ho gia dinh', null], $groups, 'Backfill adds missing eligible school groups, preserves other groups and skips graduates.');
         policy_assert_same('2027-12-31', $db->query('SELECT health_insurance_end_date FROM citizens WHERE id=4')->fetchColumn(), 'A backfilled school card ends on December 31.');
+        $db->exec("INSERT INTO citizens (id,village_id,household_id,date_of_birth,status,has_health_insurance,
+            health_insurance_group,health_insurance_start_date,health_insurance_end_date)
+            VALUES (7,1,1,'1980-01-01','ACTIVE',1,'Hộ gia đình','2026-01-01','2026-12-31'),
+                   (8,1,1,'2024-01-01','ACTIVE',1,'Học sinh - Sinh viên','2027-01-01','2027-12-31')");
+        $service->recordHouseholdCard(7, 1, 2026, 'NEAR_POOR', true, 7);
+        $issued = $service->synchronizeIssuedHouseholdCards(new DateTimeImmutable($clock));
+        policy_assert_true($issued >= 1, 'An effective issued period enters the scheduled rollout.');
+        $mainCard = $db->query('SELECT health_insurance_group,health_insurance_start_date,health_insurance_end_date,health_insurance_facility FROM citizens WHERE id=7')->fetch();
+        policy_assert_same(['health_insurance_group' => 'Hộ cận nghèo', 'health_insurance_start_date' => '2027-01-01',
+            'health_insurance_end_date' => '2027-12-31', 'health_insurance_facility' => Eligibility::MEDIUM_PURCHASE_FACILITY],
+            $mainCard, 'The effective issued card replaces the expired primary card.');
+        $db->exec("INSERT INTO citizen_health_insurance_records (village_id,citizen_id,household_id,insurance_type,
+            insurance_source,insurance_year,effective_from,effective_to,status,legacy_snapshot_json)
+            VALUES (1,8,1,'STUDENT','AGE_RULE',2027,'2027-01-01','2027-12-31','ACTIVE','{}')");
+        policy_assert_same(1, $service->repairUnderageStudentCards(new DateTimeImmutable($clock)), 'An erroneous automated card is ended.');
+        policy_assert_same(0, $service->repairUnderageStudentCards(new DateTimeImmutable($clock)), 'Repair is idempotent.');
+        policy_assert_same(null, $db->query('SELECT health_insurance_group FROM citizens WHERE id=8')->fetchColumn(), 'A missing original policy does not invent coverage.');
+        $model = new ReflectionClass(\App\Models\Citizen::class);
+        $parseInsurance = $model->getMethod('applyHealthInsuranceParams');
+        $legacy = ['has_health_insurance' => 1, 'health_insurance_group' => 'Khác',
+            'health_insurance_end_date' => '2026-12-31', 'health_insurance_facility' => 'Old facility'];
+        $parsed = [];
+        $parseInsurance->invokeArgs($model->newInstance(), [&$parsed,
+            ['healthInsuranceEndDate' => null, 'healthInsuranceFacility' => null], $legacy, null]);
+        policy_assert_same(null, $parsed['health_insurance_end_date'], 'An explicitly cleared expiration stays empty.');
+        policy_assert_same(null, $parsed['health_insurance_facility'], 'An explicitly cleared facility stays empty.');
+        $reversed = false;
+        try {
+            $parseInsurance->invokeArgs($model->newInstance(), [&$parsed,
+                ['healthInsuranceStartDate' => '31/12/2026', 'healthInsuranceEndDate' => '01/01/2026'], $legacy, null]);
+        } catch (\RuntimeException $ex) {
+            $reversed = str_contains($ex->getMessage(), 'không được trước');
+        }
+        policy_assert_true($reversed, 'The form rejects a reversed insurance period.');
     } finally {
         $database->setValue(null, $previousDatabase);
         $tenant->setValue(null, $previousTenant);

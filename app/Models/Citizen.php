@@ -50,7 +50,7 @@ final class Citizen extends BaseModel
     private const TEMPORARY_RESIDENCE_COLUMNS = ['temporary_residence_start_date','temporary_residence_end_date'];
 
     private const HEALTH_INSURANCE_GROUPS = [
-        'Hộ gia đình', 'Người nghèo', 'Cận nghèo', 'Trẻ em dưới 6 tuổi', InsurancePolicy::STUDENT_GROUP,
+        'Hộ gia đình', 'Hộ trung bình', 'Hộ nghèo', 'Hộ cận nghèo', 'Người nghèo', 'Cận nghèo', 'Trẻ em dưới 6 tuổi', InsurancePolicy::STUDENT_GROUP,
         'Người lao động', 'Người hưởng lương hưu', 'Người có công', 'Người cao tuổi', InsurancePolicy::DISABILITY_GROUP, 'Khác',
     ];
 
@@ -714,9 +714,9 @@ final class Citizen extends BaseModel
         $householdRow = is_numeric($householdKey) ? $household->find((int) $householdKey) : $household->findByCode((string) $householdKey);
         if (!$householdRow) throw new \RuntimeException('Không tìm thấy Mã hộ');
         $fullName = trim((string) ($data['fullName'] ?? $data['full_name'] ?? $fallback['full_name'] ?? ''));
-        $dob = $data['dateOfBirth'] ?? $data['date_of_birth'] ?? $fallback['date_of_birth'] ?? null;
+        $dob = $this->nullableDateWithMessage($data['dateOfBirth'] ?? $data['date_of_birth'] ?? $fallback['date_of_birth'] ?? null, 'Ngày sinh không hợp lệ');
         if ($fullName === '') throw new \RuntimeException('Họ và tên là bắt buộc');
-        if (!$dob || !preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $dob)) throw new \RuntimeException('Ngày sinh không hợp lệ');
+        if ($dob === null) throw new \RuntimeException('Ngày sinh không hợp lệ');
         $studentDefaults = $fallback === null ? StudentStatusService::defaultFieldsForDateOfBirth((string) $dob) : [];
         $occupationDefault = $fallback === null ? InsurancePolicy::defaultOccupationForDateOfBirth((string) $dob) : null;
         $params = [
@@ -906,7 +906,6 @@ final class Citizen extends BaseModel
         $active = $this->activeHealthInsuranceColumns();
         if (!$active) return;
         $occupationDefault = InsurancePolicy::defaultForLaborOccupation($occupation);
-        $dateOfBirth = (string) ($params['dob'] ?? $data['dateOfBirth'] ?? $data['date_of_birth'] ?? $fallback['date_of_birth'] ?? '');
         if ($this->fieldProvided($data, 'has_health_insurance')) {
             $has = $this->boolValue($data['has_health_insurance'] ?? $data['hasHealthInsurance'] ?? $data['health_insurance'] ?? $data['healthInsurance'] ?? 0);
         } elseif ($fallback === null) {
@@ -917,25 +916,31 @@ final class Citizen extends BaseModel
             $has = $this->boolValue($fallback['has_health_insurance'] ?? $fallback['health_insurance'] ?? 0);
         }
         $params['has_health_insurance'] = $has;
+        $value = fn(string $column) => $this->providedValue($data, $column, $fallback);
         $identity = array_key_exists('identity', $params) ? $params['identity'] : ($fallback['identity_number'] ?? null);
         $params['health_insurance_number'] = $has ? (InsurancePolicy::personalIdentifier($identity)
-            ?? $this->nullableString($data['health_insurance_number'] ?? $data['healthInsuranceNumber'] ?? $fallback['health_insurance_number'] ?? null, 20)) : null;
-        $params['health_insurance_group'] = $has ? $this->healthInsuranceGroup($data['health_insurance_group'] ?? $data['healthInsuranceGroup'] ?? $fallback['health_insurance_group'] ?? null) : null;
-        $params['health_insurance_start_date'] = $has ? $this->nullableDate($data['health_insurance_start_date'] ?? $data['healthInsuranceStartDate'] ?? $fallback['health_insurance_start_date'] ?? null) : null;
-        $params['health_insurance_end_date'] = $has ? $this->nullableDate($data['health_insurance_end_date'] ?? $data['healthInsuranceEndDate'] ?? $fallback['health_insurance_end_date'] ?? null) : null;
+            ?? $this->nullableString($value('health_insurance_number'), 20)) : null;
+        $params['health_insurance_group'] = $has ? $this->healthInsuranceGroup($value('health_insurance_group')) : null;
+        $start = $has ? $this->nullableDateWithMessage($value('health_insurance_start_date'), 'Ngày bắt đầu BHYT không hợp lệ') : null;
+        $end = $has ? $this->nullableDateWithMessage($value('health_insurance_end_date'), 'Ngày hết hạn BHYT không hợp lệ') : null;
+        if ($start !== null && $end !== null && $end < $start) {
+            throw new \RuntimeException('Ngày hết hạn BHYT không được trước ngày bắt đầu.');
+        }
+        $params['health_insurance_start_date'] = $start;
+        $params['health_insurance_end_date'] = $end;
         if ($has && InsurancePolicy::isDisabilityGroup($params['health_insurance_group']) && $params['health_insurance_end_date'] === null) {
             $businessToday = new \DateTimeImmutable('today', new \DateTimeZone('Asia/Ho_Chi_Minh'));
             $year = max((int) $businessToday->format('Y'), (int) substr($params['health_insurance_start_date'] ?? '', 0, 4));
             $params['health_insurance_end_date'] = $year . '-12-31';
         }
-        $params['health_insurance_facility'] = $has ? $this->nullableString($data['health_insurance_facility'] ?? $data['healthInsuranceFacility'] ?? $fallback['health_insurance_facility'] ?? null, 255) : null;
+        $params['health_insurance_facility'] = $has ? $this->nullableString($value('health_insurance_facility'), 255) : null;
     }
 
     private function applyTemporaryResidenceParams(array &$params, array $data, ?array $fallback): void
     {
         foreach ($this->activeTemporaryResidenceColumns() as $column) {
             $params[$column] = $this->nullableDateWithMessage(
-                $data[$column] ?? $data[$this->camel($column)] ?? $fallback[$column] ?? null,
+                $this->providedValue($data, $column, $fallback),
                 'Ngày tạm trú không hợp lệ'
             );
         }
@@ -998,7 +1003,7 @@ final class Citizen extends BaseModel
         return mb_substr($text, 0, $max);
     }
 
-    private function nullableDate(mixed $value): ?string
+    private function nullableDateWithMessage(mixed $value, string $message): ?string
     {
         $text = trim((string) ($value ?? ''));
         if ($text === '') return null;
@@ -1007,20 +1012,19 @@ final class Citizen extends BaseModel
         } elseif (preg_match('/\A(\d{4})-(\d{2})-(\d{2})\z/', $text, $parts)) {
             [, $year, $month, $day] = $parts;
         } else {
-            throw new \RuntimeException('Ngày BHYT không hợp lệ');
+            throw new \RuntimeException($message);
         }
         if (!checkdate((int) $month, (int) $day, (int) $year)) {
-            throw new \RuntimeException('Ngày BHYT không hợp lệ');
+            throw new \RuntimeException($message);
         }
         return sprintf('%04d-%02d-%02d', $year, $month, $day);
     }
 
-    private function nullableDateWithMessage(mixed $value, string $message): ?string
+    private function providedValue(array $data, string $column, ?array $fallback): mixed
     {
-        $text = trim((string) ($value ?? ''));
-        if ($text === '') return null;
-        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $text)) throw new \RuntimeException($message);
-        return $text;
+        if (array_key_exists($column, $data)) return $data[$column];
+        $camel = $this->camel($column);
+        return array_key_exists($camel, $data) ? $data[$camel] : ($fallback[$column] ?? null);
     }
 
     private function healthInsuranceGroup(mixed $value): ?string

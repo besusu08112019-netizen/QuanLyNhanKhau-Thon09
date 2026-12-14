@@ -41,6 +41,12 @@ final class HealthInsuranceEligibilityService extends BaseModel
         if (AgePolicy::isStudent($dateOfBirth, $yearStart)) {
             return ['type' => self::TYPE_STUDENT, 'source' => self::SOURCE_AGE_RULE, 'age' => $age];
         }
+        if (AgePolicy::isStudent($dateOfBirth, $referenceDate)) {
+            $academicStart = $yearStart->setDate((int) $yearStart->format('Y'), AgePolicy::ACADEMIC_YEAR_START_MONTH, 1);
+            $minimumAgeDate = (new DateTimeImmutable($dateOfBirth))->modify('+' . AgePolicy::STUDENT_MIN_AGE . ' years');
+            return ['type' => self::TYPE_STUDENT, 'source' => self::SOURCE_AGE_RULE, 'age' => $age,
+                'effective_from' => max($academicStart, $minimumAgeDate)->format('Y-m-d')];
+        }
 
         if ($householdMedium) {
             return ['type' => self::TYPE_MEDIUM_HOUSEHOLD, 'source' => self::SOURCE_HOUSEHOLD_MEDIUM, 'age' => $age];
@@ -91,7 +97,7 @@ final class HealthInsuranceEligibilityService extends BaseModel
             $legacy = $this->legacyHealthInsuranceFields($citizenId);
             if (($target['type'] ?? null) !== null && !$this->hasPriorityRecord($citizenId, $year) && !$this->hasLegacyPriorityInsurance($legacy)) {
                 $effectiveTo = $this->yearEnd($year);
-                $changed = $this->ensureActiveRecord($citizenId, $householdId, $year, $target['type'], $target['source'], $this->yearStart($year), $effectiveTo, $userId, $requestMeta) || $changed;
+                $changed = $this->ensureActiveRecord($citizenId, $householdId, $year, $target['type'], $target['source'], $target['effective_from'] ?? $this->yearStart($year), $effectiveTo, $userId, $requestMeta) || $changed;
             }
             if ($changed || $this->effectiveRecordForCitizen($citizenId)) $this->recalculateLegacyFields($citizenId, $userId);
             if ($startedTransaction) $this->db->commit();
@@ -150,6 +156,73 @@ final class HealthInsuranceEligibilityService extends BaseModel
         foreach ($citizens as $citizen) {
             $this->synchronizeCitizen((int) $citizen['id'], null, $today);
         }
+    }
+
+    public function repairUnderageStudentCards(DateTimeInterface $today): int
+    {
+        if (!$this->schemaAvailable()) throw new RuntimeException('Student BHYT schema is incomplete');
+        $threshold = DateTimeImmutable::createFromInterface($today)->modify('-' . AgePolicy::STUDENT_MIN_AGE . ' years');
+        $this->db->beginTransaction();
+        try {
+            $records = $this->fetchAll(
+                'SELECT r.* FROM citizen_health_insurance_records r INNER JOIN citizens c
+                    ON c.id=r.citizen_id AND c.village_id=r.village_id
+                 WHERE ' . $this->tenantWhere('r', 'citizen_health_insurance_records') . '
+                   AND c.date_of_birth>:birth_cutoff AND c.date_of_birth<=:today AND c.status<>"DELETED"
+                   AND r.insurance_type="STUDENT" AND r.insurance_source="AGE_RULE" AND r.status="ACTIVE"
+                   AND r.deleted_at IS NULL AND r.insurance_year>=:year ORDER BY r.insurance_year,r.id FOR UPDATE',
+                $this->withTenant(['birth_cutoff' => $this->dateString($threshold), 'today' => $this->dateString($today),
+                    'year' => (int) $today->format('Y')])
+            );
+            foreach ($records as $record) {
+                $citizenId = (int) $record['citizen_id'];
+                $legacy = $this->legacyHealthInsuranceFields($citizenId);
+                $this->endRecord($record, $record['effective_to'] ?: $this->yearEnd((int) $record['insurance_year']), null, []);
+                if (!InsurancePolicy::isStudentGroup($legacy['health_insurance_group'])
+                    || $legacy['health_insurance_end_date'] !== $record['effective_to']) continue;
+                $snapshot = json_decode((string) $record['legacy_snapshot_json'], true) ?: [];
+                $restore = (int) ($snapshot['has_health_insurance'] ?? 0) === 1
+                    && !InsurancePolicy::isStudentGroup($snapshot['health_insurance_group'] ?? null);
+                $this->execute(
+                    'UPDATE citizens SET has_health_insurance=:coverage,health_insurance_group=:group_name,
+                        health_insurance_start_date=:start_date,health_insurance_end_date=:end_date
+                     WHERE id=:id AND ' . $this->tenantWhere('citizens'),
+                    $this->withTenant(['id' => $citizenId, 'coverage' => $restore ? 1 : 0,
+                        'group_name' => $restore ? ($snapshot['health_insurance_group'] ?? null) : null,
+                        'start_date' => $restore ? ($snapshot['health_insurance_start_date'] ?? null) : null,
+                        'end_date' => $restore ? ($snapshot['health_insurance_end_date'] ?? null) : null])
+                );
+            }
+            $this->db->commit();
+            return count($records);
+        } catch (Throwable $error) {
+            $this->db->rollBack();
+            throw $error;
+        }
+    }
+
+    public function synchronizeIssuedHouseholdCards(DateTimeInterface $today): int
+    {
+        if (!$this->schemaAvailable()) throw new RuntimeException('Household BHYT schema is incomplete');
+        $day = $this->dateString($today);
+        $rows = $this->fetchAll(
+            'SELECT DISTINCT r.citizen_id FROM citizen_health_insurance_records r INNER JOIN citizens c
+                ON c.id=r.citizen_id AND c.village_id=r.village_id
+             WHERE ' . $this->tenantWhere('r', 'citizen_health_insurance_records') . '
+               AND c.status<>"DELETED" AND r.insurance_source=:source AND r.status="ACTIVE" AND r.deleted_at IS NULL
+               AND r.effective_from<=:started AND r.effective_to>=:unexpired
+               AND (COALESCE(c.has_health_insurance,0)<>1 OR c.health_insurance_end_date IS NULL OR c.health_insurance_end_date<>r.effective_to
+                 OR c.health_insurance_start_date IS NULL OR c.health_insurance_start_date<>r.effective_from
+                 OR COALESCE(c.health_insurance_facility,\'\')<>:facility OR COALESCE(c.health_insurance_group,\'\')<>
+                    CASE r.insurance_type WHEN "POOR_HOUSEHOLD" THEN :poor WHEN "NEAR_POOR_HOUSEHOLD" THEN :near_poor ELSE :medium END)',
+            $this->withTenant(['source' => self::SOURCE_MEDIUM_PURCHASE, 'started' => $day, 'unexpired' => $day,
+                'facility' => self::MEDIUM_PURCHASE_FACILITY, 'poor' => self::legacyGroupForType(self::TYPE_POOR_HOUSEHOLD),
+                'near_poor' => self::legacyGroupForType(self::TYPE_NEAR_POOR_HOUSEHOLD), 'medium' => self::legacyGroupForType(self::TYPE_MEDIUM_HOUSEHOLD)])
+        );
+        foreach ($rows as $row) {
+            $this->recalculateLegacyFields((int) $row['citizen_id'], null);
+        }
+        return count($rows);
     }
 
     public function endHouseholdCardCoverage(int $householdId, string $householdType, int $year, int $userId, array $requestMeta = []): int
@@ -572,7 +645,11 @@ final class HealthInsuranceEligibilityService extends BaseModel
         $fillMediumEndDate = ($record['insurance_source'] ?? null) === self::SOURCE_HOUSEHOLD_MEDIUM
             && in_array($legacyGroup, ['hộ trung bình', 'ho trung binh', ''], true)
             && $legacyEndDate === null;
-        $shouldWriteCompatibilityDetails = $shouldWriteCompatibilityDetails || $fillStudentEndDate || $fillMediumEndDate;
+        $currentGroup = self::legacyGroupForType($record['insurance_type'] ?? null);
+        $applyIssuedCard = ($record['insurance_source'] ?? null) === self::SOURCE_MEDIUM_PURCHASE
+            && (!$this->legacyCurrentlyInsured($legacy) || $legacyGroup === '' || $legacy['health_insurance_group'] === $currentGroup
+                || ($legacyEndDate !== null && $legacyEndDate < $record['effective_from']));
+        $shouldWriteCompatibilityDetails = $shouldWriteCompatibilityDetails || $fillStudentEndDate || $fillMediumEndDate || $applyIssuedCard;
         $normalizeStudentGroup = $studentRecord && ($legacyStudent || $legacyGroup === '');
         $fillStudentStart = $normalizeStudentGroup && empty($legacy['health_insurance_start_date']);
         $this->execute(
@@ -581,6 +658,7 @@ final class HealthInsuranceEligibilityService extends BaseModel
                  health_insurance_group=CASE WHEN :has_health_insurance_for_group THEN COALESCE(:group_name, health_insurance_group) WHEN :preserve_group THEN health_insurance_group ELSE NULL END,
                  health_insurance_start_date=CASE WHEN :has_health_insurance_for_start THEN COALESCE(:start_date, health_insurance_start_date) WHEN :preserve_start THEN health_insurance_start_date ELSE NULL END,
                  health_insurance_end_date=:end_date,
+                 health_insurance_facility=COALESCE(:facility,health_insurance_facility),
                  updated_by=COALESCE(:user,updated_by)
              WHERE id=:id AND ' . $this->tenantWhere('citizens'),
             $this->withTenant([
@@ -590,9 +668,10 @@ final class HealthInsuranceEligibilityService extends BaseModel
                 'has_health_insurance_for_start' => $shouldWriteCompatibilityDetails || $fillStudentStart ? 1 : 0,
                 'preserve_group' => $shouldPreserveLegacyDetails ? 1 : 0,
                 'preserve_start' => $shouldPreserveLegacyDetails ? 1 : 0,
-                'group_name' => $record ? self::legacyGroupForType((string) $record['insurance_type']) : null,
+                'group_name' => $currentGroup,
                 'start_date' => $record['effective_from'] ?? null,
                 'end_date' => $shouldWriteCompatibilityDetails ? ($record['effective_to'] ?? null) : ($record ? $legacy['health_insurance_end_date'] : null),
+                'facility' => $applyIssuedCard ? self::MEDIUM_PURCHASE_FACILITY : null,
                 'user' => $userId,
             ])
         );
@@ -665,8 +744,9 @@ final class HealthInsuranceEligibilityService extends BaseModel
                 WHEN insurance_type IN ("POLICY","OTHER") AND insurance_source IN ("POLICY_RECORD","MANUAL") THEN 1
                 WHEN insurance_type="POLICY" THEN 2
                 WHEN insurance_type="STUDENT" THEN 3
-                WHEN insurance_type="MEDIUM_HOUSEHOLD" THEN 4
-                ELSE 5 END, id DESC LIMIT 1',
+                WHEN insurance_source="HOUSEHOLD_MEDIUM_PURCHASE" THEN 4
+                WHEN insurance_type="MEDIUM_HOUSEHOLD" THEN 5
+                ELSE 6 END, id DESC LIMIT 1',
             $this->withTenant(['citizen_id' => $citizenId, 'status' => self::ACTIVE])
         );
     }

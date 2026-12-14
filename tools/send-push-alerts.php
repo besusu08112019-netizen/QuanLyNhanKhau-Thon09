@@ -59,11 +59,12 @@ try {
                 fwrite(STDERR, 'Student BHYT synchronization failed for ' . $host . ': ' . $error->getMessage() . PHP_EOL);
             }
         }
-        $renewalStamp = $directory . '/bhyt-identifier-sync-date';
+        $renewalStamp = $directory . '/bhyt-coverage-sync-date';
         if (!is_file($renewalStamp) || trim((string) file_get_contents($renewalStamp)) !== $today) {
             try {
                 $insurance = new HealthInsuranceEligibilityService();
                 $updated = $insurance->renewDisabilityCards($now);
+                $insurance->synchronizeIssuedHouseholdCards($now);
                 $insurance->syncInsuranceNumbersFromCitizenIdentifiers();
                 if (file_put_contents($renewalStamp, $today, LOCK_EX) !== strlen($today)) {
                     throw new RuntimeException('Could not save disability BHYT renewal date');

@@ -537,7 +537,8 @@ final class HouseholdPoverty extends BaseModel
              INNER JOIN households h ON h.id=hpr.household_id $where",
             $params + ['year_filter' => $this->yearFilter($filters)]
         ) ?: [];
-        $households = (int) (($this->fetchOne('SELECT COUNT(*) AS total FROM households h WHERE h.status NOT IN ("DELETED","ENDED","MERGED","TRANSFERRED_OUT","MOVED_OUT","INACTIVE") AND ' . $this->tenantWhere('h', 'households'), $this->withTenant()) ?: [])['total'] ?? 0);
+        $currentHouseholds = (new PopulationStatistics())->currentHouseholdCondition('h');
+        $households = (int) ($this->fetchOne('SELECT COUNT(*) AS total FROM households h WHERE ' . $currentHouseholds)['total'] ?? 0);
         $trend = $this->fetchAll(
             "SELECT YEAR(hpr.effective_from) AS year,
                 COALESCE(SUM(CASE WHEN hpr.poverty_type='POOR' THEN 1 ELSE 0 END),0) AS poor,
