@@ -295,21 +295,66 @@ final class Livestock extends BaseModel
         $records = $this->fetchAll($this->facilitySql($where, $having)." $order", $params);
         $rows = array_map(fn($row)=>$this->normalizeFacility($row), $records);
         $title = match($mode) { 'pig_farms'=>'Danh sach trang trai lon', 'pig_sow'=>'Danh sach ho nuoi lon nai', 'pig_meat'=>'Danh sach ho nuoi lon thit', 'pig_sow_and_meat'=>'Danh sach ho vua nuoi lon nai vua nuoi lon thit', 'by_type'=>'Tong dan theo loai vat nuoi', default=>'Danh sách cơ sở chăn nuôi' };
-        return $this->table($title, ['Hộ/Chủ cơ sở','Loại hình','Tên cơ sở','Vật nuôi','Tổng đàn','Địa điểm','Trạng thái','Chi tiết'], array_map(fn($r)=>[$r['owner_name'] ?: $r['head_citizen_name'],$r['facility_type_label'],$r['facility_name'],$r['animal_summary'],$this->reportQuantity($r,$filters),$r['location'],$r['status_label'],implode('; ',array_filter([$r['group_summary'],$r['pig_housing_label']]))], $rows), $filters);
+        return $this->facilityReport($title, $rows, $filters);
     }
-    private function reportQuantity(array $row, array $filters): int
+
+    private function facilityReport(string $title, array $facilities, array $filters): array
     {
-        $group = strtoupper((string)($filters['animal_group'] ?? ''));
-        if ($group !== '') {
-            $matches = array_filter($row['groups'], fn($g)=>$g['animal_group'] === $group);
-            return array_sum(array_column($matches, 'quantity'));
+        $headers = ['Họ tên chủ hộ','Tên cơ sở','Khu vực/xóm cũ','Loại hình','Kiểu chuồng lợn',
+            'Diện tích cơ sở (m²)','Bể biogas (m²)','Bể lắng (m²)','Lợn nái','Lợn con theo mẹ',
+            'Lợn thịt','Tổng đàn lợn','Vật nuôi khác','Tổng đàn','Địa điểm','Trạng thái','Ghi chú'];
+        $rows = [];
+        $group = $filters['animal_group'] ?? '';
+        $animal = $filters['animal_type'] ?? '';
+        $filtered = $group !== '' || $animal !== '';
+        if ($filtered) $headers[] = 'Số con theo bộ lọc';
+        $totals = array_fill(0, count($headers), '');
+        $housing = ['CLOSED'=>0,'OPEN'=>0,'BOTH'=>0,'UNKNOWN'=>0];
+        foreach ($facilities as $r) {
+            $other = [];
+            foreach ($r['groups'] as $g) {
+                if ($g['animal_type'] !== $this->pigType() || !in_array($g['animal_group'], self::PIG_CREATE_GROUPS, true)) {
+                    $other[] = $g['group_label'].' ('.$g['quantity'].')';
+                }
+            }
+            $hasPig = in_array($this->pigType(), $r['animal_types'], true);
+            $kind = $r['pig_housing'];
+            if ($hasPig) ++$housing[isset(self::PIG_HOUSING[$kind]) ? $kind : 'UNKNOWN'];
+            $row = [
+                $r['head_citizen_name'] ?: $r['owner_name'], $r['facility_name'] ?: $r['owner_name'],
+                $r['area_code'], $r['facility_type_label'], $hasPig ? (self::PIG_HOUSING[$kind] ?? 'Chưa ghi nhận') : '',
+                $r['farming_area_m2'], $r['biogas_area_m2'], $r['settling_area_m2'],
+                $r['pig_sow_total'], $r['piglet_total'], $r['pig_meat_total'], $r['pig_total'],
+                implode('; ', $other), $r['total_quantity'], $r['location'], $r['status_label'], $r['note'],
+            ];
+            $numeric = [5,6,7,8,9,10,11,13];
+            if ($filtered) {
+                $matches = array_filter($r['groups'], fn($g)=>$group !== ''
+                    ? $g['animal_group'] === $group : $g['animal_type'] === $animal);
+                $row[] = array_sum(array_column($matches,'quantity'));
+                $numeric[] = count($row)-1;
+            }
+            foreach ($numeric as $i) {
+                if ($row[$i] !== null) $totals[$i] = round((float)$totals[$i] + $row[$i], 2);
+            }
+            $rows[] = $row;
         }
-        return match ($filters['animal_type'] ?? '') {
-            $this->pigType() => (int)$row['pig_total'],
-            $this->dogType() => (int)$row['dog_total'],
-            default => (int)$row['total_quantity'],
-        };
+        $count = count($rows);
+        if ($count) {
+            $totals[0] = 'Tổng cộng';
+            $totals[1] = $count.' cơ sở';
+            $totals[4] = sprintf('Kín: %d; Hở: %d; Cả hai: %d; Chưa ghi nhận: %d', ...array_values($housing));
+            $rows[] = $totals;
+        }
+        $report = $this->table($title, $headers, $rows, $filters);
+        $report['totalRows'] = $count;
+        $report['orientation'] = 'landscape';
+        $report['columnWidths'] = [24,25,14,21,30,17,16,15,11,14,11,14,23,12,32,19,32];
+        if ($filtered) $report['columnWidths'][] = 15;
+        return $report;
     }
+
+
     private function facilitySql(string $where, string $having): string
     {
         $detail = "GROUP_CONCAT(CONCAT(l.id, CHAR(31), l.animal_type, CHAR(31), COALESCE(l.animal_group,''), CHAR(31), COALESCE(l.breed,''), CHAR(31), l.quantity, CHAR(31), l.vaccinated, CHAR(31), COALESCE(l.vaccine_date,''), CHAR(31), l.disease_status, CHAR(31), COALESCE(l.barn_area,''), CHAR(31), COALESCE(l.note,'')) ORDER BY l.animal_type,l.animal_group,l.id SEPARATOR 0x1E) AS group_blob";

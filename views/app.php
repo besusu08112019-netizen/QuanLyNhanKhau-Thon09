@@ -924,7 +924,7 @@
   <script defer charset="utf-8" src="/assets/js/household-photo-camera-fix.min.js"></script>
   <script defer charset="utf-8" src="/assets/js/digital-profile.min.js?v=20261214-vn-date-inputs"></script>
   <script defer charset="utf-8" src="/assets/js/household-business.min.js?v=hb-business-utf8-hotfix-20260914-1"></script>
-  <script defer charset="utf-8" src="/assets/js/livestock.min.js?v=20261215-pig-housing-1"></script>
+  <script defer charset="utf-8" src="/assets/js/livestock.min.js?v=20261215-report-2"></script>
   <script defer charset="utf-8" src="/assets/js/rural-clean-water.min.js"></script>
   <script defer charset="utf-8" src="/assets/js/defense-security.min.js"></script>
   <dialog id="povertyOutsideDialog" class="border-0 rounded-4 p-3 shadow" style="width:min(940px, calc(100% - 2rem));max-height:85vh" aria-labelledby="povertyOutsideTitle">

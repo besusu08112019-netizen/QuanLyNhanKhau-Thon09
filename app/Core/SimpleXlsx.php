@@ -10,7 +10,7 @@ final class SimpleXlsx
     public function output(array $report): string
     {
         $rows = $this->rows($report);
-        $sheet = $this->worksheet($rows);
+        $sheet = $this->worksheet($rows, $report['columnWidths'] ?? []);
         $shared = $this->sharedStrings();
         return $this->zip([
             '[Content_Types].xml' => $this->contentTypes(),
@@ -41,9 +41,16 @@ final class SimpleXlsx
         }
         $rows[] = [];
         $rows[] = array_map(fn($header) => ['v' => (string) $header, 's' => 2], $headers);
-        foreach (($report['rows'] ?? []) as $row) {
+        foreach (($report['rows'] ?? []) as $rowIndex => $row) {
             $cells = [];
-            foreach (array_values((array) $row) as $index => $cell) $cells[] = $addressColumn === $index ? ['v' => $cell, 's' => 3] : ['v' => $cell];
+            foreach (array_values((array) $row) as $index => $cell) {
+                $entry = ['v'=>$cell];
+                if (!empty($report['columnWidths'])) {
+                    $entry['text'] = is_string($cell);
+                    $entry['s'] = $rowIndex === ($report['totalRows'] ?? null) ? 2 : 3;
+                } elseif ($addressColumn === $index) $entry['s'] = 3;
+                $cells[] = $entry;
+            }
             $rows[] = $cells;
         }
         $rows[] = [];
@@ -51,16 +58,25 @@ final class SimpleXlsx
         return $rows;
     }
 
-    private function worksheet(array $rows): string
+    private function worksheet(array $rows, array $widths = []): string
     {
-        $xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"/></sheetViews><sheetData>';
+        $xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"/></sheetViews>';
+        if ($widths) {
+            $xml .= '<cols>';
+            foreach (array_values($widths) as $i=>$width) {
+                $n = $i + 1;
+                $xml .= '<col min="'.$n.'" max="'.$n.'" width="'.(int)$width.'" customWidth="1"/>';
+            }
+            $xml .= '</cols>';
+        }
+        $xml .= '<sheetData>';
         foreach ($rows as $r => $row) {
             $xml .= '<row r="' . ($r + 1) . '">';
             foreach ($row as $c => $cell) {
                 $ref = $this->cellRef($c, $r + 1);
                 $style = isset($cell['s']) ? ' s="' . (int) $cell['s'] . '"' : '';
                 $value = $cell['v'] ?? '';
-                if (is_int($value) || is_float($value) || (is_string($value) && preg_match('/^-?\d+(\.\d+)?$/', $value))) {
+                if (is_int($value) || is_float($value) || (empty($cell['text']) && is_string($value) && preg_match('/^-?\d+(\.\d+)?$/', $value))) {
                     $xml .= '<c r="' . $ref . '"' . $style . '><v>' . htmlspecialchars((string) $value, ENT_XML1, 'UTF-8') . '</v></c>';
                 } else {
                     $xml .= '<c r="' . $ref . '" t="s"' . $style . '><v>' . $this->sharedString((string) $value) . '</v></c>';

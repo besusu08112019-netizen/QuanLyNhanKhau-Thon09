@@ -72,7 +72,7 @@ final class SimplePdf
             $rowHeight = 18;
             for ($i = 0; $i < $count; $i++) {
                 $colWidth = $colWidths[$i] ?? ($usable / max(1, $count));
-                $lines[$i] = $this->wrap($cells[$i] ?? '', max(24, $colWidth - 6), 7);
+                $lines[$i] = $this->wrap($cells[$i] ?? '', max(12, $colWidth - 6), 7);
                 $rowHeight = max($rowHeight, 10 + (count($lines[$i]) * 9));
             }
             if ($this->y - $rowHeight < 52) {
@@ -108,7 +108,8 @@ final class SimplePdf
         $objects[] = '<< /Type /Pages /Kids [' . implode(' ', $kids) . '] /Count ' . count($this->pages) . ' >>';
         $objects[] = '<< /Type /Font /Subtype /Type0 /BaseFont /TenantUnicode /Encoding /Identity-H /DescendantFonts [4 0 R] /ToUnicode 7 0 R >>';
         $objects[] = '<< /Type /Font /Subtype /CIDFontType2 /BaseFont /TenantUnicode /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor 5 0 R /W ' . $this->widthArray($font) . ' /CIDToGIDMap 6 0 R >>';
-        $objects[] = "<< /Type /FontDescriptor /FontName /TenantUnicode /Flags 32 /FontBBox [{$font['bbox']}] /ItalicAngle 0 /Ascent {$font['ascent']} /Descent {$font['descent']} /CapHeight {$font['capHeight']} /StemV 80 /FontFile2 10 0 R >>";
+        $fontObject = 8 + 2 * count($this->pages);
+        $objects[] = "<< /Type /FontDescriptor /FontName /TenantUnicode /Flags 32 /FontBBox [{$font['bbox']}] /ItalicAngle 0 /Ascent {$font['ascent']} /Descent {$font['descent']} /CapHeight {$font['capHeight']} /StemV 80 /FontFile2 $fontObject 0 R >>";
         $objects[] = $this->stream($this->cidToGidMap($font));
         $objects[] = $this->stream($this->toUnicodeCMap());
         foreach ($this->pages as $index => $content) {
@@ -127,7 +128,7 @@ final class SimplePdf
         $height = 20;
         foreach ($headers as $i => $header) {
             $colWidth = $colWidths[$i] ?? 48.0;
-            $lines[$i] = array_slice($this->wrap($header, max(24, $colWidth - 6), 7), 0, 2);
+            $lines[$i] = $this->wrap($header, max(12, $colWidth - 6), 7);
             $height = max($height, 10 + (count($lines[$i]) * 9));
         }
         $this->writeTableRow($lines, $colWidths, $height, true);
@@ -237,6 +238,18 @@ final class SimplePdf
         $lines = [];
         $line = '';
         foreach ($words as $word) {
+            if ($this->textWidth($word, $size) > $maxWidth) {
+                if ($line !== '') $lines[] = $line;
+                $line = '';
+                foreach (mb_str_split($word) as $char) {
+                    if ($line !== '' && $this->textWidth($line.$char, $size) > $maxWidth) {
+                        $lines[] = $line;
+                        $line = '';
+                    }
+                    $line .= $char;
+                }
+                continue;
+            }
             $candidate = $line === '' ? $word : $line . ' ' . $word;
             if ($this->textWidth($candidate, $size) <= $maxWidth || $line === '') {
                 $line = $candidate;
