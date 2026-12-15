@@ -218,7 +218,7 @@ final class Citizen extends BaseModel
         $this->lockHouseholdsForUpdate([(int) $before['household_id']]);
         $this->ensureRelationshipReviewHeadGuard($before, $normalized);
         $this->execute('UPDATE citizens SET relationship = :relationship, updated_by = :user WHERE id = :id AND ' . $this->tenantWhere('citizens'), $this->withTenant(['relationship' => $normalized, 'user' => $userId, 'id' => $id]));
-        $this->syncHouseholdHead((int) $before['household_id']);
+        $this->syncHouseholdHead((int) $before['household_id'], $userId);
         return $this->findCurrentForRelationshipReview((int) $id) ?: ['id' => $id, 'relationship' => $normalized];
     }
 
@@ -255,7 +255,7 @@ final class Citizen extends BaseModel
         $this->addTenantInsert('citizens', $columns, $params);
         if (in_array('village_id', $columns, true)) $values[] = ':village_id';
         $id = $this->insert('INSERT INTO citizens (' . implode(',', $columns) . ') VALUES (' . implode(',', $values) . ')', $params);
-        $this->syncHouseholdHead((int) $params['household_id']);
+        $this->syncHouseholdHead((int) $params['household_id'], $userId);
         $this->syncHealthInsuranceEligibility($id, $userId);
         return $this->find($id);
     }
@@ -280,8 +280,8 @@ final class Citizen extends BaseModel
             foreach ($this->activeHealthInsuranceColumns() as $column) $sets[] = $column . '=:' . $column;
             foreach ($this->activeTemporaryResidenceColumns() as $column) $sets[] = $column . '=:' . $column;
             $this->execute('UPDATE citizens SET ' . implode(',', $sets) . ' WHERE id=:id AND ' . $this->tenantWhere('citizens'), $this->withTenant($params));
-            $this->syncHouseholdHead((int) $before['household_id']);
-            $this->syncHouseholdHead((int) $params['household_id']);
+            $this->syncHouseholdHead((int) $before['household_id'], $userId);
+            $this->syncHouseholdHead((int) $params['household_id'], $userId);
             $this->syncHealthInsuranceEligibility($id, $userId);
             $row = $this->find($id);
             if ($startedTransaction) $this->db->commit();
@@ -371,7 +371,7 @@ final class Citizen extends BaseModel
         $activeMovements = (int) $this->fetchOne('SELECT COUNT(*) AS total FROM movements WHERE citizen_id = :id AND status <> "DELETED" AND ' . $this->tenantWhere('movements'), $this->withTenant(['id' => $id]))['total'];
         if ($activeMovements > 0) throw new \RuntimeException('Nhân khẩu đang có dữ liệu biến động liên quan. Vui lòng xử lý dữ liệu liên kết trước khi xóa.');
         $this->execute('UPDATE citizens SET status="DELETED", deleted_at=NOW(), deleted_by=:user WHERE id=:id AND ' . $this->tenantWhere('citizens'), $this->withTenant(['id' => $id, 'user' => $userId]));
-        $this->syncHouseholdHead((int) $person['household_id']);
+        $this->syncHouseholdHead((int) $person['household_id'], $userId);
     }
 
     public function bulkSoftDelete(array $ids, int $userId): int
@@ -393,7 +393,7 @@ final class Citizen extends BaseModel
     {
         $this->execute('UPDATE citizens SET status="ACTIVE", deleted_at=NULL, deleted_by=NULL, updated_by=:user WHERE id=:id AND ' . $this->tenantWhere('citizens'), $this->withTenant(['id' => $id, 'user' => $userId]));
         $person = $this->find($id);
-        if ($person) $this->syncHouseholdHead((int) $person['household_id']);
+        if ($person) $this->syncHouseholdHead((int) $person['household_id'], $userId);
     }
 
     private function where(array $filters): array
@@ -1240,10 +1240,18 @@ final class Citizen extends BaseModel
         if ($this->fetchOne($sql, $params)) throw new \RuntimeException('CCCD đã tồn tại');
     }
 
-    private function syncHouseholdHead(int $householdId): void
+    private function syncHouseholdHead(int $householdId, int $userId): void
     {
+        $previous = $this->fetchOne('SELECT head_citizen_name FROM households WHERE id=:id AND '
+            .$this->tenantWhere('households').' FOR UPDATE', $this->withTenant(['id'=>$householdId]));
         $head = $this->fetchOne('SELECT id, full_name FROM citizens WHERE household_id=:household_id AND relationship="Chủ hộ" AND ' . $this->statistics()->currentCitizenCondition('citizens') . ' AND ' . $this->tenantWhere('citizens') . ' ORDER BY id LIMIT 1', $this->withTenant(['household_id' => $householdId]));
         $this->execute('UPDATE households SET head_citizen_id=:head_id, head_citizen_name=:head_name WHERE id=:household_id AND ' . $this->tenantWhere('households'), $this->withTenant(['household_id' => $householdId, 'head_id' => $head['id'] ?? null, 'head_name' => $head['full_name'] ?? null]));
+        $oldName = trim((string)($previous['head_citizen_name'] ?? ''));
+        $newName = trim((string)($head['full_name'] ?? ''));
+        if ($previous && $oldName !== $newName) {
+            (new \App\Models\AuditLog())->write($userId, null, 'household', 'head_name', 'Thay đổi tên chủ hộ',
+                (string)$householdId, ['before'=>['head_citizen_name'=>$oldName], 'after'=>['head_citizen_name'=>$newName]]);
+        }
     }
 
     private function relationship(mixed $value, mixed $gender = null): string { return HouseholdRelationPolicy::normalizeRelationship($value, $gender); }

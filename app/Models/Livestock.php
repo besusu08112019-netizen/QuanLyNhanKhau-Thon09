@@ -106,39 +106,101 @@ final class Livestock extends BaseModel
         return $locked ? $this->find($id) : null;
     }
 
-    public function history(int $id, int $page): array
+    public function historyState(array $row): array
     {
-        $offset = ($page - 1) * 20;
-        $logs = $this->fetchAll("SELECT action, created_at, metadata FROM audit_logs
-            WHERE module='livestock' AND entity_id=:entity AND action IN ('create','update','inspect') AND "
-            .$this->tenantWhere('audit_logs')." ORDER BY id DESC LIMIT 21 OFFSET $offset",
-            $this->withTenant(['entity'=>(string)$id]));
-        $items = [];
-        foreach (array_slice($logs, 0, 20) as $log) {
-            $data = json_decode($log['metadata'] ?? '', true);
-            $items[] = [
-                'action'=>$log['action'], 'created_at'=>$log['created_at'],
-                'inspection_note'=>$data['inspection_note'] ?? '',
-                'before'=>$this->historyState($data['before'] ?? null, $id),
-                'after'=>$this->historyState($data['after'] ?? null, $id),
-            ];
+        $groups = [];
+        foreach ($row['groups'] ?? [] as $g) {
+            $label = trim((string)($g['group_label'] ?? $g['animal_type'] ?? ''));
+            $breed = trim((string)($g['breed'] ?? ''));
+            if ($breed !== '') $label .= ' ('.$breed.')';
+            $groups[$label] = ($groups[$label] ?? 0) + (int)($g['quantity'] ?? 0);
         }
-        return ['items'=>$items, 'more'=>count($logs)>20];
-    }
-
-    private function historyState(mixed $row, int $id): ?array
-    {
-        if (!is_array($row) || (int)($row['facility_id'] ?? $row['id'] ?? 0) !== $id) return null;
-        $state = array_intersect_key($row, array_flip(['facility_name','owner_name','facility_type_label',
-            'status_label','location','farming_area_m2','total_quantity','group_summary','note']));
-        $state['groups'] = [];
-        foreach ((array)($row['groups'] ?? []) as $group) {
-            if (is_array($group)) $state['groups'][] = array_intersect_key($group, array_flip([
-                'group_label','animal_type','quantity','breed','vaccinated','vaccine_date','disease_status_label','barn_area','note'
-            ]));
-        }
+        ksort($groups);
+        $state = [
+            'id'=>(int)$row['id'], 'household_id'=>(int)($row['household_id'] ?? 0),
+            'head_citizen_name'=>trim((string)($row['head_citizen_name'] ?? '')),
+            'owner_name'=>trim((string)(($row['owner_type'] ?? '') === 'EXTERNAL'
+                ? ($row['external_owner_name'] ?? $row['owner_name'] ?? '') : ($row['owner_name'] ?? ''))),
+            'facility_type_label'=>$row['facility_type_label'] ?? '',
+            'farming_area_m2'=>isset($row['farming_area_m2']) ? (float)$row['farming_area_m2'] : null,
+            'total_quantity'=>(int)($row['total_quantity'] ?? array_sum($groups)),
+            'animals'=>$row['animals'] ?? $groups,
+        ];
         return $state;
     }
+
+    private function changes(array $before, array $after): array
+    {
+        $fields = ['head_citizen_name'=>'Chủ hộ','owner_name'=>'Chủ cơ sở','facility_type_label'=>'Loại hình',
+            'farming_area_m2'=>'Diện tích cơ sở/trang trại','total_quantity'=>'Tổng đàn'];
+        $changes = [];
+        foreach ($fields as $key=>$label) {
+            $old = $before[$key] ?? null;
+            $new = $after[$key] ?? null;
+            if ($old === $new) continue;
+            $unit = $key === 'farming_area_m2' ? 'm²' : ($key === 'total_quantity' ? 'con' : '');
+            $changes[] = [$label,$old,$new,$unit];
+        }
+        $from = $before['animals'] ?? [];
+        $to = $after['animals'] ?? [];
+        foreach (array_keys($from + $to) as $label) {
+            $old = $from[$label] ?? 0;
+            $new = $to[$label] ?? 0;
+            if ($old !== $new) $changes[] = [$label,$old,$new,'con'];
+        }
+        return $changes;
+    }
+
+    public function history(array $row, int $page): array
+    {
+        $id = (int)$row['id'];
+        $current = $this->historyState($row);
+        $household = $current['household_id'];
+        $linked = $household > 0;
+        $skip = ($page - 1) * 20;
+        $items = [];
+        $cursor = PHP_INT_MAX;
+        do {
+            $logs = $this->fetchAll("SELECT id,module,action,created_at,metadata FROM audit_logs WHERE "
+                .$this->tenantWhere('audit_logs')." AND id < :cursor AND (
+                (module='livestock' AND entity_id=:entity AND action IN ('create','update','inspect'))
+                OR (module='household' AND entity_id=:household AND action IN ('update','head_name')
+                    AND created_at >= :since)) ORDER BY id DESC LIMIT 100",
+                $this->withTenant(['entity'=>(string)$id,'household'=>(string)$household,
+                    'since'=>$row['created_at'] ?? '1970-01-01','cursor'=>$cursor]));
+            foreach ($logs as $log) {
+                $cursor = (int)$log['id'];
+                $data = json_decode($log['metadata'] ?? '', true);
+                $before = $data['before'] ?? [];
+                $after = $data['after'] ?? [];
+                if (!is_array($before) || !is_array($after)) continue;
+                if ($log['module'] === 'household') {
+                    if (!$linked || !array_key_exists('head_citizen_name',$before) || !array_key_exists('head_citizen_name',$after)) continue;
+                    $changes = $this->changes(['head_citizen_name'=>trim((string)$before['head_citizen_name'])],
+                        ['head_citizen_name'=>trim((string)$after['head_citizen_name'])]);
+                } else {
+                    if ((int)($after['id'] ?? 0) !== $id) continue;
+                    $after = $this->historyState($after);
+                    if ($log['action'] === 'update') {
+                        if ((int)($before['id'] ?? 0) !== $id) continue;
+                        $before = $this->historyState($before);
+                        if ($before['household_id'] !== $household) $linked = false;
+                        $changes = $this->changes($before,$after);
+                    } else {
+                        if ($log['action'] === 'create') $linked = false;
+                        $changes = [];
+                    }
+                }
+                if (!$changes && !in_array($log['action'],['create','inspect'],true)) continue;
+                if ($skip > 0) { --$skip; continue; }
+                $items[] = ['action'=>$log['action'],'created_at'=>$log['created_at'],'changes'=>$changes,
+                    'snapshot'=>$changes ? null : $after];
+                if (count($items) > 20) break 2;
+            }
+        } while (count($logs) === 100);
+        return ['current'=>$current,'items'=>array_slice($items,0,20),'more'=>count($items)>20];
+    }
+
 
     public function findByHousehold(int $householdId): array
     {

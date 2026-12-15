@@ -61,7 +61,7 @@ final class LivestockController extends BaseController
         $row = $this->livestock->find((int)$id);
         if (!$row || $row['id'] !== (int)$id) $this->fail('Không tìm thấy cơ sở chăn nuôi', 404);
         $page = max(1, min(1000000, (int)$this->query('page', 1)));
-        $this->ok(['current'=>$row] + $this->livestock->history((int)$id, $page));
+        $this->ok($this->livestock->history($row, $page));
     }
 
     private function record(callable $operation): void
@@ -82,13 +82,11 @@ final class LivestockController extends BaseController
     public function inspect(string $id): void
     {
         $user = $this->requirePermission('livestock', 'update');
-        $note = trim((string)($this->input()['inspection_note'] ?? ''));
-        if (mb_strlen($note) > 1000) $this->fail('Ghi chú tối đa 1.000 ký tự');
-        $this->record(function () use ($id, $user, $note) {
+        $this->record(function () use ($id, $user) {
             $row = $this->livestock->lockFacility((int)$id);
             if (!$row) return null;
             $this->audit($user, 'livestock', 'inspect', 'Kiểm tra cơ sở chăn nuôi', $row['id'],
-                ['after'=>$row, 'inspection_note'=>$note]);
+                ['after'=>$this->livestock->historyState($row)]);
             return ['id'=>$row['id']];
         });
     }
@@ -101,7 +99,7 @@ final class LivestockController extends BaseController
         if ($ownerType !== 'EXTERNAL') $this->requireInputFields($input, ['household_id' => 'Hộ gia đình']);
         $this->record(function () use ($input, $user) {
             $row = $this->livestock->upsert($input, (int) $user['id']);
-            $this->audit($user, 'livestock', 'create', 'Thêm cơ sở chăn nuôi', $row['id'], ['before'=>null, 'after'=>$row]);
+            $this->audit($user, 'livestock', 'create', 'Thêm cơ sở chăn nuôi', $row['id'], ['before'=>null, 'after'=>$this->livestock->historyState($row)]);
             return $row;
         });
     }
@@ -113,7 +111,10 @@ final class LivestockController extends BaseController
             $before = $this->livestock->lockFacility((int)$id);
             if (!$before) return null;
             $row = $this->livestock->upsert((array)$this->input(), (int)$user['id'], (int)$id);
-            $this->audit($user, 'livestock', 'update', 'Chỉnh sửa cơ sở chăn nuôi', $row['id'], ['before'=>$before, 'after'=>$row]);
+            $old = $this->livestock->historyState($before);
+            $new = $this->livestock->historyState($row);
+            $this->audit($user, 'livestock', 'update', 'Chỉnh sửa cơ sở chăn nuôi', $row['id'],
+                $old === $new ? [] : ['before'=>$old, 'after'=>$new]);
             return $row;
         });
     }
@@ -124,7 +125,7 @@ final class LivestockController extends BaseController
         $before = $this->livestock->find((int) $id);
         if (!$before) $this->fail('Không tìm thấy cơ sở chăn nuôi', 404);
         $this->livestock->softDelete((int) $id, (int) $user['id']);
-        $this->audit($user, 'livestock', 'delete', 'Xóa cơ sở chăn nuôi', $id, ['before' => $before, 'after' => null]);
+        $this->audit($user, 'livestock', 'delete', 'Xóa cơ sở chăn nuôi', $id, ['before' => $this->livestock->historyState($before), 'after' => null]);
         $this->ok(['id' => (int) $id]);
     }
 

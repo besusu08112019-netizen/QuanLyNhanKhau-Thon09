@@ -55,6 +55,8 @@ final class HouseholdRelationshipInferenceService extends BaseModel
 
     private function syncHouseholdHead(int $householdId): void
     {
+        $previous = $this->fetchOne('SELECT head_citizen_name FROM households WHERE id=:id AND '
+            .$this->tenantWhere('households').' FOR UPDATE', $this->withTenant(['id'=>$householdId]));
         $head = $this->fetchOne(
             'SELECT id, full_name FROM citizens WHERE household_id=:household_id AND relationship="' . HouseholdRelationPolicy::HEAD . '" AND status <> "DELETED" AND ' . $this->tenantWhere('citizens') . ' ORDER BY id LIMIT 1',
             $this->withTenant(['household_id' => $householdId])
@@ -63,5 +65,11 @@ final class HouseholdRelationshipInferenceService extends BaseModel
             'UPDATE households SET head_citizen_id=:head_id, head_citizen_name=:head_name WHERE id=:household_id AND ' . $this->tenantWhere('households'),
             $this->withTenant(['household_id' => $householdId, 'head_id' => $head['id'] ?? null, 'head_name' => $head['full_name'] ?? null])
         );
+        $oldName = trim((string)($previous['head_citizen_name'] ?? ''));
+        $newName = trim((string)($head['full_name'] ?? ''));
+        if ($previous && $oldName !== $newName) {
+            (new \App\Models\AuditLog())->write(null, null, 'household', 'head_name', 'Thay đổi tên chủ hộ',
+                (string)$householdId, ['before'=>['head_citizen_name'=>$oldName], 'after'=>['head_citizen_name'=>$newName]]);
+        }
     }
 }
