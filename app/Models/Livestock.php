@@ -19,6 +19,11 @@ final class Livestock extends BaseModel
         "DOG_PET"=>["animal_type"=>"Ch\u{00F3}","label"=>"Ch\u{00F3} c\u{1EA3}nh"],
         "DOG_OTHER"=>["animal_type"=>"Ch\u{00F3}","label"=>"Ch\u{00F3} nu\u{00F4}i kh\u{00E1}c"],
     ];
+    private const PIG_HOUSING = [
+        'CLOSED'=>'Chuồng kín sử dụng quạt thông gió',
+        'OPEN'=>'Chuồng hở bán tự nhiên',
+        'BOTH'=>'Cả hai loại chuồng',
+    ];
     private const PIG_CREATE_GROUPS = ['PIG_SOW','PIGLET','PIG_MEAT'];
     private const PIG_LEGACY_GROUPS = ['UNCLASSIFIED','PIG_BOAR'];
     private const DOG_GROUPS = ['DOG_GUARD','DOG_PET','DOG_OTHER'];
@@ -117,7 +122,7 @@ final class Livestock extends BaseModel
         }
         ksort($groups);
         $state = [
-            'id'=>(int)$row['id'], 'household_id'=>(int)($row['household_id'] ?? 0),
+            'id'=>(int)$row['id'], 'pig_housing_label'=>$row['pig_housing_label'] ?? '', 'household_id'=>(int)($row['household_id'] ?? 0),
             'head_citizen_name'=>trim((string)($row['head_citizen_name'] ?? '')),
             'owner_name'=>trim((string)(($row['owner_type'] ?? '') === 'EXTERNAL'
                 ? ($row['external_owner_name'] ?? $row['owner_name'] ?? '') : ($row['owner_name'] ?? ''))),
@@ -131,7 +136,7 @@ final class Livestock extends BaseModel
 
     private function changes(array $before, array $after): array
     {
-        $fields = ['head_citizen_name'=>'Chủ hộ','owner_name'=>'Chủ cơ sở','facility_type_label'=>'Loại hình',
+        $fields = ['head_citizen_name'=>'Chủ hộ','owner_name'=>'Chủ cơ sở','facility_type_label'=>'Loại hình','pig_housing_label'=>'Kiểu chuồng nuôi lợn',
             'farming_area_m2'=>'Diện tích cơ sở/trang trại','total_quantity'=>'Tổng đàn'];
         $changes = [];
         foreach ($fields as $key=>$label) {
@@ -222,8 +227,9 @@ final class Livestock extends BaseModel
     {
         $this->ensureSchema();
         $facility = $this->facilityParams($data, $userId);
-        $facility['note'] = $this->storeFacilityDetails($data, $facility['note'], $id);
         $groups = $this->groupParamsList($data, $id);
+        if (!in_array($this->pigType(), array_column($groups,'animal_type'), true)) $data['pig_housing'] = '';
+        $facility['note'] = $this->storeFacilityDetails($data, $facility['note'], $id);
         if ($id && !$this->facilityExists($id)) throw new RuntimeException('Khong tim thay co so chan nuoi');
         if ($id) {
             $facility['id'] = $id;
@@ -289,7 +295,7 @@ final class Livestock extends BaseModel
         $records = $this->fetchAll($this->facilitySql($where, $having)." $order", $params);
         $rows = array_map(fn($row)=>$this->normalizeFacility($row), $records);
         $title = match($mode) { 'pig_farms'=>'Danh sach trang trai lon', 'pig_sow'=>'Danh sach ho nuoi lon nai', 'pig_meat'=>'Danh sach ho nuoi lon thit', 'pig_sow_and_meat'=>'Danh sach ho vua nuoi lon nai vua nuoi lon thit', 'by_type'=>'Tong dan theo loai vat nuoi', default=>'Danh sách cơ sở chăn nuôi' };
-        return $this->table($title, ['Hộ/Chủ cơ sở','Loại hình','Tên cơ sở','Vật nuôi','Tổng đàn','Địa điểm','Trạng thái','Chi tiết'], array_map(fn($r)=>[$r['owner_name'] ?: $r['head_citizen_name'],$r['facility_type_label'],$r['facility_name'],$r['animal_summary'],$this->reportQuantity($r,$filters),$r['location'],$r['status_label'],$r['group_summary']], $rows), $filters);
+        return $this->table($title, ['Hộ/Chủ cơ sở','Loại hình','Tên cơ sở','Vật nuôi','Tổng đàn','Địa điểm','Trạng thái','Chi tiết'], array_map(fn($r)=>[$r['owner_name'] ?: $r['head_citizen_name'],$r['facility_type_label'],$r['facility_name'],$r['animal_summary'],$this->reportQuantity($r,$filters),$r['location'],$r['status_label'],implode('; ',array_filter([$r['group_summary'],$r['pig_housing_label']]))], $rows), $filters);
     }
     private function reportQuantity(array $row, array $filters): int
     {
@@ -438,7 +444,7 @@ final class Livestock extends BaseModel
     // Keep existing plain-text notes readable. Only facilities with measurements need structured storage.
     private function facilityDetails(?string $stored): array
     {
-        $details = ['note'=>$stored ?? '', 'biogas_area_m2'=>null, 'settling_area_m2'=>null];
+        $details = ['note'=>$stored ?? '', 'biogas_area_m2'=>null, 'settling_area_m2'=>null, 'pig_housing'=>''];
         if (!str_starts_with($stored ?? '', '{"livestock_details_v1":')) return $details;
         $record = json_decode($stored, true)['livestock_details_v1'] ?? null;
         if (!is_array($record) || !is_string($record['note'] ?? null)) return $details;
@@ -449,12 +455,14 @@ final class Livestock extends BaseModel
     {
         $fields = ['biogas_area_m2'=>'bể biogas', 'settling_area_m2'=>'bể lắng'];
         $previous = [];
-        if ($id && array_diff_key($fields, $data)) {
+        if ($id && (array_diff_key($fields, $data) || !array_key_exists('pig_housing', $data))) {
             $row = $this->fetchOne('SELECT note FROM livestock_facilities WHERE id=:id AND '
                 .$this->tenantWhere('livestock_facilities'), $this->withTenant(['id'=>$id]));
             $previous = $this->facilityDetails($row['note'] ?? null);
         }
-        $record = ['note'=>$note ?? ''];
+        $housing = trim((string)($data['pig_housing'] ?? $previous['pig_housing'] ?? ''));
+        if ($housing !== '' && !isset(self::PIG_HOUSING[$housing])) throw new RuntimeException('Kiểu chuồng nuôi lợn không hợp lệ.');
+        $record = ['note'=>$note ?? '', 'pig_housing'=>$housing];
         foreach ($fields as $field=>$label) {
             $value = array_key_exists($field, $data) ? $data[$field] : ($previous[$field] ?? null);
             $text = str_replace(',', '.', trim((string)$value));
@@ -463,7 +471,7 @@ final class Livestock extends BaseModel
             }
             $record[$field] = $text === '' ? null : (float)$text;
         }
-        if ($record['biogas_area_m2'] === null && $record['settling_area_m2'] === null
+        if ($housing === '' && $record['biogas_area_m2'] === null && $record['settling_area_m2'] === null
             && !str_starts_with($note ?? '', '{"livestock_details_v1":')) return $note;
         $encoded = json_encode(['livestock_details_v1'=>$record], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
         if (strlen($encoded) > 65535) throw new RuntimeException('Ghi chú cơ sở quá dài.');
@@ -473,6 +481,7 @@ final class Livestock extends BaseModel
     private function normalizeFacility(array $row): array
     {
         $details = $this->facilityDetails($row['note'] ?? null);
+        $details['pig_housing_label'] = self::PIG_HOUSING[$details['pig_housing']] ?? '';
         $groups = $this->parseGroupBlob((string)($row['group_blob'] ?? ''));
         return $details + ['id'=>(int)$row['id'],'facility_id'=>(int)$row['id'],'owner_type'=>(string)($row['owner_type'] ?? 'LOCAL'),'is_external_owner'=>(string)($row['owner_type'] ?? 'LOCAL') === 'EXTERNAL','owner_phone'=>(string)($row['owner_phone'] ?? $row['external_owner_contact'] ?? ''),'household_id'=>$row['household_id'] !== null ? (int)$row['household_id'] : null,'household_code'=>(string)($row['household_code'] ?? ''),'head_citizen_name'=>(string)($row['head_citizen_name'] ?? ''),'external_owner_name'=>(string)($row['external_owner_name'] ?? ''),'external_owner_contact'=>(string)($row['external_owner_contact'] ?? $row['owner_phone'] ?? ''),'external_owner_address'=>(string)($row['external_owner_address'] ?? ''),'owner_name'=>(string)($row['owner_name'] ?? $row['external_owner_name'] ?? $row['head_citizen_name'] ?? ''),'facility_name'=>(string)($row['facility_name'] ?? ''),'facility_type'=>(string)($row['facility_type'] ?? 'HOUSEHOLD'),'facility_type_label'=>self::FACILITY_TYPES[$row['facility_type'] ?? 'HOUSEHOLD'] ?? "H\u{1ED9} ch\u{0103}n nu\u{00F4}i",'location'=>(string)($row['location'] ?? $row['external_owner_address'] ?? $row['household_address'] ?? ''),'address'=>(string)($row['external_owner_address'] ?? $row['household_address'] ?? ''),'phone'=>(string)($row['owner_phone'] ?? $row['external_owner_contact'] ?? $row['household_phone'] ?? ''),'household_area_code'=>(string)($row['household_area_code'] ?? ''),'area_override'=>trim((string)($row['area_code'] ?? '')) !== '' && (string)$row['area_code'] !== (string)($row['household_area_code'] ?? ''),'area_code'=>(string)(trim((string)($row['area_code'] ?? '')) !== '' ? $row['area_code'] : ($row['household_area_code'] ?? '')),'farming_area_m2'=>$row['farming_area_m2']!==null&&$row['farming_area_m2']!==''?(float)$row['farming_area_m2']:null,'animal_types'=>array_values(array_unique(array_map(fn($g)=>$g['animal_type'],$groups))),'animal_summary'=>$this->animalSummary($groups),'group_summary'=>implode('; ',array_map(fn($g)=>$g['group_label'].': '.$g['quantity'],$groups)),'group_count'=>(int)($row['group_count'] ?? count($groups)),'total_quantity'=>(int)($row['total_quantity'] ?? array_sum(array_column($groups,'quantity'))),'quantity'=>(int)($row['total_quantity'] ?? 0),'pig_total'=>(int)($row['pig_total'] ?? 0),'pig_sow_total'=>(int)($row['pig_sow_total'] ?? 0),'pig_boar_total'=>(int)($row['pig_boar_total'] ?? 0),'piglet_total'=>(int)($row['piglet_total'] ?? 0),'pig_meat_total'=>(int)($row['pig_meat_total'] ?? 0),'dog_total'=>(int)($row['dog_total'] ?? 0),'dog_vaccinated_total'=>(int)($row['dog_vaccinated_total'] ?? 0),'dog_unrecorded_vaccination_total'=>(int)($row['dog_unrecorded_vaccination_total'] ?? 0),'status'=>(string)($row['status'] ?? 'ACTIVE'),'status_label'=>self::STATUS_LABELS[$row['status'] ?? 'ACTIVE'] ?? "\u{0110}ang ho\u{1EA1}t \u{0111}\u{1ED9}ng",'latitude'=>$row['latitude']!==null&&$row['latitude']!==''?(float)$row['latitude']:null,'longitude'=>$row['longitude']!==null&&$row['longitude']!==''?(float)$row['longitude']:null,'created_at'=>$row['created_at'] ?? null,'updated_at'=>$row['updated_at'] ?? null,'groups'=>$groups];
     }
