@@ -644,7 +644,9 @@ final class Citizen extends BaseModel
         $legacyCategory = 'NULLIF(TRIM(COALESCE(' . $alias . '.health_insurance_group,"")),"")';
         $baseCategory = 'COALESCE(' . $recordCategory . ', ' . $legacyCategory . ', "Chưa xác định diện")';
         $householdBasedCoverage = '((' . $baseCategory . ' IN ("Hộ gia đình","Hộ trung bình") OR ' . $this->householdMediumHealthInsuranceRecordSql($alias) . ') AND NOT (' . $this->higherPriorityHealthInsuranceRecordSql($alias) . '))';
-        return 'CASE WHEN ' . InsurancePolicy::enrolledConditionSql($alias) . ' AND ' . InsurancePolicy::disabilityGroupSql($alias)
+        return 'CASE WHEN ' . InsurancePolicy::seniorCategorySql($alias)
+            . ' AND (COALESCE(' . $alias . '.has_health_insurance,0)=1 OR (' . $recordCategory . ') IS NOT NULL)'
+            . ' THEN "' . InsurancePolicy::SENIOR_GROUP . '" WHEN ' . InsurancePolicy::enrolledConditionSql($alias) . ' AND ' . InsurancePolicy::disabilityGroupSql($alias)
             . ' THEN "' . InsurancePolicy::DISABILITY_GROUP . '" WHEN (' . $this->householdMediumConditionSql('h') . ') AND ' . $householdBasedCoverage . ' THEN "Hộ trung bình" ELSE ' . $baseCategory . ' END';
     }
 

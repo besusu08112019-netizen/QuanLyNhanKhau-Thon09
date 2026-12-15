@@ -60,7 +60,7 @@
       const residenceText = row.presence_status === 'MOVED_OUT' || row.residency_status === 'TRANSFERRED_OUT' ? 'Đã chuyển đi' : (row.presence_status === 'AWAY' ? 'Tạm vắng' : (typeof residencyLabel === 'function' ? residencyLabel(row.residency_status) : (row.residency_status || 'Thường trú')));
       const age = ageExact(row.date_of_birth);
       const area = text(row.area_code || row.areaCode || '');
-      const bhytGroup = text(row.health_insurance_group || row.healthInsuranceGroup || '');
+      const bhytGroup = text(row.health_insurance_category_label === 'Người cao tuổi' ? row.health_insurance_category_label : row.health_insurance_group || row.healthInsuranceGroup || '');
       const bhytEnd = fmtDate(row.health_insurance_end_date ?? row.healthInsuranceEndDate ?? '');
       const hasBhyt = Number(row.has_health_insurance ?? row.hasHealthInsurance ?? row.health_insurance ?? row.healthInsurance ?? 0) === 1;
       const canDeleteCitizen = canAccess('citizen', 'delete');

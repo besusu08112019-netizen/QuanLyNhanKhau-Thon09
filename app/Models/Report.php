@@ -551,7 +551,9 @@ final class Report extends BaseModel
         if ($mode === 'missing') $where .= ' AND ' . $this->statistics()->healthInsuranceCoverageStatusSql('c') . " = 'not_recorded'";
         if ($mode === 'expired') $where .= ' AND ' . $this->statistics()->healthInsuranceCoverageStatusSql('c') . " = 'expired'";
         if ($mode === 'expiring') $where .= ' AND ' . InsurancePolicy::expiringConditionSql('c', $hasColumn, $endColumn);
-        $rows = $this->fetchAll("SELECT h.household_code, h.area_code, c.citizen_code, c.full_name, c.gender, c.date_of_birth, c.identity_number, c.health_insurance_number, c.health_insurance_group, c.health_insurance_end_date, c.health_insurance_facility FROM citizens c INNER JOIN households h ON h.id=c.household_id $where ORDER BY h.household_code, c.full_name", $params);
+        $senior = InsurancePolicy::seniorCategorySql('c');
+        $group = InsurancePolicy::SENIOR_GROUP;
+        $rows = $this->fetchAll("SELECT h.household_code, h.area_code, c.citizen_code, c.full_name, c.gender, c.date_of_birth, c.identity_number, c.health_insurance_number, CASE WHEN $senior AND c.has_health_insurance=1 THEN '$group' ELSE c.health_insurance_group END AS health_insurance_group, c.health_insurance_end_date, c.health_insurance_facility FROM citizens c INNER JOIN households h ON h.id=c.household_id $where ORDER BY h.household_code, c.full_name", $params);
         $title = [
             'missing' => 'Danh sách chưa ghi nhận thẻ BHYT',
             'expired' => 'Danh sách BHYT đã hết hạn',

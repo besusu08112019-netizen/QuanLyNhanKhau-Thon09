@@ -40,13 +40,20 @@ policy_test('Student BHYT keeps the graduation-year expiry and renews continuing
         public function prepare(string $query, array $options = []): PDOStatement|false
         {
             return parent::prepare(str_replace(
-                [' FOR UPDATE', 'DATE(UTC_TIMESTAMP() + INTERVAL 7 HOUR)', 'DATE_SUB(CURDATE(), INTERVAL 6 YEAR)'],
-                ['', 'CURDATE()', "DATE(CURDATE(), '-6 years')"], $query), $options);
+                ['DATE_SUB(DATE(UTC_TIMESTAMP() + INTERVAL 7 HOUR), INTERVAL 70 YEAR)', ' FOR UPDATE', 'DATE(UTC_TIMESTAMP() + INTERVAL 7 HOUR)', 'DATE_SUB(CURDATE(), INTERVAL 6 YEAR)'],
+                ["DATE(CURDATE(), '-70 years')", '', 'CURDATE()', "DATE(CURDATE(), '-6 years')"], $query), $options);
         }
     };
     $clock = '2026-08-01';
     $db->sqliteCreateFunction('DATABASE', static fn() => 'fixture');
     $db->sqliteCreateFunction('CURDATE', static function () use (&$clock) { return $clock; });
+    $seniorSql = \App\Policies\InsurancePolicy::seniorCategorySql('c');
+    $seniorStmt = $db->prepare("SELECT CASE WHEN $seniorSql THEN 1 ELSE 0 END FROM (SELECT :dob AS date_of_birth) c");
+    foreach (['1956-08-02'=>0, '1956-08-01'=>1, '1956-07-31'=>1, '0000-00-00'=>0] as $dob=>$expected) {
+        $seniorStmt->execute(['dob'=>$dob]);
+        policy_assert_same($expected, (int)$seniorStmt->fetchColumn(), 'Senior group starts on the 70th birthday.');
+        $seniorStmt->closeCursor();
+    }
     $db->sqliteCreateFunction('YEAR', static fn($date) => (int) substr($date, 0, 4));
     $db->sqliteCreateFunction('MONTH', static fn($date) => (int) substr($date, 5, 2));
     $db->sqliteCreateFunction('regexp', static fn($pattern, $value) => preg_match('~' . $pattern . '~D', (string) $value) === 1);

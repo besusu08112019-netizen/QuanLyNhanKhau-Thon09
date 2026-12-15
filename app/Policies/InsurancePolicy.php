@@ -234,6 +234,15 @@ final class InsurancePolicy
         return self::enrolledConditionSql($alias, true) . ' AND ' . $alias . '.health_insurance_end_date BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL ' . self::EXPIRING_DAYS . ' DAY)';
     }
 
+    // Reporting category only. Do not change the issuing source or coverage dates.
+    public const SENIOR_GROUP = 'Người cao tuổi';
+
+    public static function seniorCategorySql(string $alias): string
+    {
+        return "($alias.date_of_birth >= '1000-01-01' AND $alias.date_of_birth <= DATE_SUB("
+            . self::businessDateSql() . ', INTERVAL ' . self::DEFAULT_AGE . ' YEAR))';
+    }
+
     public static function businessDateSql(): string
     {
         return "DATE(UTC_TIMESTAMP() + INTERVAL 7 HOUR)";
