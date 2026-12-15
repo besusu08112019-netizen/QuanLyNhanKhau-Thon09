@@ -4,6 +4,28 @@ define('BASE_PATH', __DIR__);
 define('APP_ROOT', __DIR__);
 define('APP_ASSET_VERSION', 'temporary-residence-dates-20260916-1');
 
+// Shared release marker. Exclude tenant data, uploads and runtime caches.
+function client_release_id(): string
+{
+    $digest = hash_init('sha256');
+    foreach (['index.php', 'service-worker.js', 'views/*.php', 'assets/js/*.js', 'assets/css/*.css', 'app/*/*.php', 'app/*/*/*.php'] as $pattern) {
+        foreach (glob(BASE_PATH . '/' . $pattern) ?: [] as $file) {
+            $stat = @stat($file);
+            if ($stat) {
+                hash_update($digest, basename($file) . ':' . $stat['mtime'] . ':' . $stat['size'] . "\n");
+            }
+        }
+    }
+    return substr(hash_final($digest), 0, 24);
+}
+
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET' && parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH) === '/api/app-release') {
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store, max-age=0');
+    echo json_encode(['release' => client_release_id()]);
+    exit;
+}
+
 require_once BASE_PATH . '/app/Core/Autoloader.php';
 require_once BASE_PATH . '/config/env.php';
 
@@ -1611,7 +1633,7 @@ if (!str_starts_with($request->path(), '/api')) {
 
     $runtimeStyles = [
     ];
-    $runtimeCss = implode("\n", array_map(
+    $runtimeCss = '<meta name="app-release" content="' . client_release_id() . '">' . implode("\n", array_map(
         fn(string $style): string => '<link rel="stylesheet" href="' . versioned_asset($style) . '">',
         $runtimeStyles
     ));

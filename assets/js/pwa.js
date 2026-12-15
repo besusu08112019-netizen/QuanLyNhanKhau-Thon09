@@ -37,6 +37,59 @@
 
   window.TenantAppPWA = Object.assign(window.TenantAppPWA || {}, { clearUserData });
 
+  const release = document.querySelector('meta[name="app-release"]')?.content;
+  let controlled = !!navigator.serviceWorker?.controller;
+  let dismissed = '';
+  let remindAt = 0;
+  let writes = 0;
+
+  function startReleaseChecks() {
+    const request = window.fetch.bind(window);
+    let candidate = '';
+    let since = 0;
+    let checking = false;
+    let lastCheck = 0;
+    async function check() {
+      if (checking || document.hidden || !navigator.onLine || state.refreshing || Date.now() - lastCheck < 10000) return;
+      checking = true;
+      lastCheck = Date.now();
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 10000);
+      try {
+        const response = await request('/api/app-release', { cache: 'no-store', signal: controller.signal });
+        if (!response.ok) return;
+        const next = (await response.json()).release;
+        if (!/^[a-f0-9]{24}$/.test(next)) return;
+        if (next === release) {
+          candidate = '';
+          const banner = document.getElementById('pwaUpdateBanner');
+          if (banner && banner.dataset.release !== 'worker') banner.remove();
+          return;
+        }
+        // Wait for a stable marker while multiple files are being uploaded.
+        if (candidate !== next) {
+          candidate = next;
+          since = Date.now();
+          setTimeout(check, 32000);
+          return;
+        }
+        if (Date.now() - since >= 30000) showUpdateBanner(null, next);
+      } catch (_) {
+        // Retry on reconnect or the next scheduled check.
+      } finally {
+        clearTimeout(timer);
+        checking = false;
+      }
+    }
+    window.addEventListener('focus', check);
+    window.addEventListener('online', check);
+    document.addEventListener('visibilitychange', check);
+    setInterval(check, 60000);
+    check();
+  }
+
+  if (release) startReleaseChecks();
+
   if (navigator.webdriver && 'serviceWorker' in navigator) {
     navigator.serviceWorker.getRegistrations?.().then(registrations => registrations.forEach(registration => registration.unregister())).catch(() => {});
   }
@@ -126,8 +179,8 @@
           debugInstall('controllerchange reload suppressed during install');
           return;
         }
-        state.refreshing = true;
-        location.reload();
+        if (!controlled) { controlled = true; return; }
+        if (!release) showUpdateBanner(null);
       });
       await checkForServiceWorkerUpdate();
       state.updateTimer = window.setInterval(checkForServiceWorkerUpdate, UPDATE_CHECK_INTERVAL_MS);
@@ -175,7 +228,9 @@
         return nativeFetch(input, init);
       }
       if (request.method === 'GET') return apiGet(nativeFetch, input, init, request);
-      return apiWrite(nativeFetch, input, init, request);
+      writes++;
+      try { return await apiWrite(nativeFetch, input, init, request); }
+      finally { writes--; }
     };
   }
 
@@ -655,25 +710,41 @@
     refreshPwaDebugPanel();
   }
 
-  function showUpdateBanner(worker) {
-    state.updateWorker = worker;
-    if (document.querySelector('#pwaUpdateBanner')) return;
-    const banner = document.createElement('div');
-    banner.id = 'pwaUpdateBanner';
-    banner.className = 'pwa-update-banner';
-    banner.innerHTML = '<p>Có phiên bản mới của ứng dụng. Cập nhật ngay?</p><button class="btn btn-success btn-sm" type="button">Cập nhật</button>';
-    banner.querySelector('button').addEventListener('click', applyServiceWorkerUpdate);
-    document.body.appendChild(banner);
-  }
-
-  function applyServiceWorkerUpdate() {
-    const worker = state.updateWorker || (state.registration && state.registration.waiting);
-    if (!worker) {
-      checkForServiceWorkerUpdate();
+  function showUpdateBanner(worker, version = 'worker') {
+    if (worker) state.updateWorker = worker;
+    if (dismissed === version && Date.now() < remindAt) return;
+    const existing = document.getElementById('pwaUpdateBanner');
+    if (existing) {
+      if (version !== 'worker') existing.dataset.release = version;
       return;
     }
-    document.querySelector('#pwaUpdateBanner button')?.setAttribute('disabled', 'disabled');
-    worker.postMessage({ type: 'SKIP_WAITING' });
+    const banner = document.createElement('div');
+    banner.id = 'pwaUpdateBanner';
+    banner.dataset.release = version;
+    banner.className = 'pwa-update-banner';
+    banner.setAttribute('role', 'status');
+    banner.innerHTML = '<p>Có bản cập nhật mới. Hãy lưu dữ liệu trước khi cập nhật.</p>' +
+      '<div class="d-flex gap-2"><button class="btn btn-light btn-sm" type="button">Để sau</button>' +
+      '<button class="btn btn-success btn-sm" type="button">Cập nhật</button></div>';
+    const [later, update] = banner.querySelectorAll('button');
+    later.addEventListener('click', () => {
+      dismissed = banner.dataset.release;
+      remindAt = Date.now() + 30 * 60 * 1000;
+      banner.remove();
+    });
+    update.addEventListener('click', () => {
+      if (!navigator.onLine || writes || state.syncing || isInstallInProgress()) {
+        banner.querySelector('p').textContent = !navigator.onLine
+          ? 'Hãy kết nối mạng để cập nhật.'
+          : 'Hệ thống đang xử lý. Vui lòng thử lại sau.';
+        return;
+      }
+      const waiting = state.registration?.waiting;
+      if (waiting) waiting.postMessage({ type: 'SKIP_WAITING' });
+      state.refreshing = true;
+      location.reload();
+    });
+    document.body.appendChild(banner);
   }
 
   async function updateNetworkStatus(forceSyncing) {
@@ -707,7 +778,7 @@
       flushQueue: flushQueueSoon,
       clearUserData,
       checkForUpdate: checkForServiceWorkerUpdate,
-      applyUpdate: applyServiceWorkerUpdate,
+      applyUpdate: () => document.querySelector('#pwaUpdateBanner .btn-success')?.click(),
       queueCount: async () => (await getQueueEntries()).length,
       readApiCache: readApiResponse
     });

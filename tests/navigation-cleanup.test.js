@@ -66,7 +66,9 @@ const allowedClickListeners = new Map([
   ['assets/js/pwa.js', [
     "bar.querySelector('[data-pwa-sync]').addEventListener('click', flushQueueSoon);",
     "btn.addEventListener('click', promptInstall);",
-    "banner.querySelector('button').addEventListener('click', applyServiceWorkerUpdate);",
+    // The PWA creates these controls outside the application router.
+    "later.addEventListener('click', () => {",
+    "update.addEventListener('click', () => {",
     "guide.addEventListener('click', event => {",
     "panel.querySelector('[data-pwa-debug-close]').addEventListener('click', () => panel.remove());",
     "panel.querySelector('[data-pwa-debug-refresh]').addEventListener('click', refreshPwaDebugPanel);",
