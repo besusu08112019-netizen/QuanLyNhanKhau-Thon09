@@ -403,7 +403,7 @@ final class PopulationStatistics extends BaseModel
         $student = $this->columnExists('citizens', 'student') ? " OR $alias.student=1" : '';
         $childGroup = InsurancePolicy::youngChildGroupSql($alias);
         $date = InsurancePolicy::businessDateSql();
-        $academicAge = AgePolicy::studentConditionSql($alias);
+        $academicAge = InsurancePolicy::defaultEligibilitySql($alias);
         return "((NOT $childGroup OR $alias.health_insurance_end_date < $date)
             AND (LOWER(TRIM(COALESCE($alias.health_insurance_group,''))) IN ('học sinh','hoc sinh','sinh viên','sinh vien','học sinh - sinh viên','hoc sinh - sinh vien')
             OR (($occupation IN ('học sinh','hoc sinh')$pupil) AND $academicAge)

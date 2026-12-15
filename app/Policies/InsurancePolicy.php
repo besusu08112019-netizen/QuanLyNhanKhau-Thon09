@@ -69,12 +69,14 @@ final class InsurancePolicy
 
     public static function hasDefaultHealthInsuranceForDateOfBirth(?string $dateOfBirth, ?\DateTimeInterface $date = null): bool
     {
-        return AgePolicy::isStudent($dateOfBirth, $date);
+        return (AgePolicy::ageFromDate($dateOfBirth, $date) ?? -1) >= AgePolicy::STUDENT_MIN_AGE
+            && AgePolicy::isStudent($dateOfBirth, $date);
     }
 
     public static function defaultEligibilitySql(string $alias = 'c'): string
     {
-        return '(' . StudentStatusService::studentSql($alias) . ')';
+        return '(' . StudentStatusService::studentSql($alias)
+            . ' AND ' . $alias . '.date_of_birth <= DATE_SUB(CURDATE(), INTERVAL ' . AgePolicy::STUDENT_MIN_AGE . ' YEAR))';
     }
 
     public static function eligibleOccupationKeys(): array

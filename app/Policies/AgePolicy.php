@@ -140,8 +140,7 @@ final class AgePolicy
 
     public static function studentConditionSql(string $alias = 'c'): string
     {
-        return '(' . self::academicAgeSql($alias) . ' BETWEEN ' . self::STUDENT_MIN_AGE . ' AND ' . self::STUDENT_MAX_ACADEMIC_AGE
-            . ' AND ' . $alias . '.date_of_birth <= DATE_SUB(CURDATE(), INTERVAL ' . self::STUDENT_MIN_AGE . ' YEAR))';
+        return '(' . self::academicAgeSql($alias) . ' BETWEEN ' . self::STUDENT_MIN_AGE . ' AND ' . self::STUDENT_MAX_ACADEMIC_AGE . ')';
     }
 
     public static function academicAgeForDateOfBirth(?string $dateOfBirth, ?\DateTimeInterface $date = null): ?int
@@ -157,7 +156,7 @@ final class AgePolicy
 
     public static function isStudent(?string $dateOfBirth, ?\DateTimeInterface $date = null): bool
     {
-        return (self::ageFromDate($dateOfBirth, $date) ?? -1) >= self::STUDENT_MIN_AGE
+        return self::ageFromDate($dateOfBirth, $date) !== null
             && self::isStudentAcademicAge(self::academicAgeForDateOfBirth($dateOfBirth, $date));
     }
 

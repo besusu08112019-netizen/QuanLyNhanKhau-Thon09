@@ -152,10 +152,10 @@ final class HealthInsuranceEligibilityService extends BaseModel
 
         $yearStart = DateTimeImmutable::createFromInterface($referenceDate)->setDate((int) $referenceDate->format('Y'), 1, 1);
         // The school year at the start of the insurance year determines the full calendar-year period.
-        if (AgePolicy::isStudent($dateOfBirth, $yearStart)) {
+        if (InsurancePolicy::hasDefaultHealthInsuranceForDateOfBirth($dateOfBirth, $yearStart)) {
             return ['type' => self::TYPE_STUDENT, 'source' => self::SOURCE_AGE_RULE, 'age' => $age];
         }
-        if (AgePolicy::isStudent($dateOfBirth, $referenceDate)) {
+        if (InsurancePolicy::hasDefaultHealthInsuranceForDateOfBirth($dateOfBirth, $referenceDate)) {
             $academicStart = $yearStart->setDate((int) $yearStart->format('Y'), AgePolicy::ACADEMIC_YEAR_START_MONTH, 1);
             $minimumAgeDate = (new DateTimeImmutable($dateOfBirth))->modify('+' . AgePolicy::STUDENT_MIN_AGE . ' years');
             return ['type' => self::TYPE_STUDENT, 'source' => self::SOURCE_AGE_RULE, 'age' => $age,

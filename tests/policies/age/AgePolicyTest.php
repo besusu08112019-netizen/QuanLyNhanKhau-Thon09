@@ -38,6 +38,13 @@ policy_test('AgePolicy citizen defaults remain stable', function (): void {
 policy_test('AgePolicy student academic year rules remain stable', function (): void {
     $today = new DateTimeImmutable(PolicyTestMatrix::BASE_DATE);
 
+    $entry = new DateTimeImmutable('2026-08-01');
+    $birth = '2020-12-25';
+    policy_assert_false(AgePolicy::isStudent($birth, new DateTimeImmutable('2026-07-31')), 'Before first school year.');
+    policy_assert_true(AgePolicy::isStudent($birth, $entry), 'December birth enters first grade with the same birth year.');
+    policy_assert_same(5, AgePolicy::ageFromDate($birth, $entry), 'Actual age stays five.');
+    policy_assert_false(\App\Policies\InsurancePolicy::hasDefaultHealthInsuranceForDateOfBirth($birth, $entry), 'School entry alone must not switch insurance.');
+    policy_assert_false(AgePolicy::isStudent('2021-01-01', $entry), 'Younger cohort must wait.');
     policy_assert_same(2025, StudentStatusService::academicYear(new DateTimeImmutable('2026-07-29')), 'Academic year before August must use previous calendar year.');
     policy_assert_same(2026, StudentStatusService::academicYear(new DateTimeImmutable('2026-08-01')), 'Academic year from August must use current calendar year.');
     policy_assert_true(StudentStatusService::statusForDateOfBirth('2008-01-01', $today)['isStudent'], 'Academic age 17 must be student.');
