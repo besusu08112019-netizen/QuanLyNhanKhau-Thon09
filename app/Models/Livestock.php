@@ -222,6 +222,7 @@ final class Livestock extends BaseModel
     {
         $this->ensureSchema();
         $facility = $this->facilityParams($data, $userId);
+        $facility['note'] = $this->storeFacilityDetails($data, $facility['note'], $id);
         $groups = $this->groupParamsList($data, $id);
         if ($id && !$this->facilityExists($id)) throw new RuntimeException('Khong tim thay co so chan nuoi');
         if ($id) {
@@ -434,10 +435,46 @@ final class Livestock extends BaseModel
         return array_values(array_filter(array_map(fn($r)=>strtoupper((string)($r['animal_group'] ?? '')), $rows)));
     }
 
+    // Keep existing plain-text notes readable. Only facilities with measurements need structured storage.
+    private function facilityDetails(?string $stored): array
+    {
+        $details = ['note'=>$stored ?? '', 'biogas_area_m2'=>null, 'settling_area_m2'=>null];
+        if (!str_starts_with($stored ?? '', '{"livestock_details_v1":')) return $details;
+        $record = json_decode($stored, true)['livestock_details_v1'] ?? null;
+        if (!is_array($record) || !is_string($record['note'] ?? null)) return $details;
+        return array_intersect_key($record, $details) + $details;
+    }
+
+    private function storeFacilityDetails(array $data, ?string $note, ?int $id): ?string
+    {
+        $fields = ['biogas_area_m2'=>'bể biogas', 'settling_area_m2'=>'bể lắng'];
+        $previous = [];
+        if ($id && array_diff_key($fields, $data)) {
+            $row = $this->fetchOne('SELECT note FROM livestock_facilities WHERE id=:id AND '
+                .$this->tenantWhere('livestock_facilities'), $this->withTenant(['id'=>$id]));
+            $previous = $this->facilityDetails($row['note'] ?? null);
+        }
+        $record = ['note'=>$note ?? ''];
+        foreach ($fields as $field=>$label) {
+            $value = array_key_exists($field, $data) ? $data[$field] : ($previous[$field] ?? null);
+            $text = str_replace(',', '.', trim((string)$value));
+            if ($text !== '' && !preg_match('/^[0-9]{1,10}(?:[.][0-9]{1,2})?$/D', $text)) {
+                throw new RuntimeException('Diện tích '.$label.' phải từ 0 m² và có tối đa 2 chữ số thập phân.');
+            }
+            $record[$field] = $text === '' ? null : (float)$text;
+        }
+        if ($record['biogas_area_m2'] === null && $record['settling_area_m2'] === null
+            && !str_starts_with($note ?? '', '{"livestock_details_v1":')) return $note;
+        $encoded = json_encode(['livestock_details_v1'=>$record], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+        if (strlen($encoded) > 65535) throw new RuntimeException('Ghi chú cơ sở quá dài.');
+        return $encoded;
+    }
+
     private function normalizeFacility(array $row): array
     {
+        $details = $this->facilityDetails($row['note'] ?? null);
         $groups = $this->parseGroupBlob((string)($row['group_blob'] ?? ''));
-        return ['id'=>(int)$row['id'],'facility_id'=>(int)$row['id'],'owner_type'=>(string)($row['owner_type'] ?? 'LOCAL'),'is_external_owner'=>(string)($row['owner_type'] ?? 'LOCAL') === 'EXTERNAL','owner_phone'=>(string)($row['owner_phone'] ?? $row['external_owner_contact'] ?? ''),'household_id'=>$row['household_id'] !== null ? (int)$row['household_id'] : null,'household_code'=>(string)($row['household_code'] ?? ''),'head_citizen_name'=>(string)($row['head_citizen_name'] ?? ''),'external_owner_name'=>(string)($row['external_owner_name'] ?? ''),'external_owner_contact'=>(string)($row['external_owner_contact'] ?? $row['owner_phone'] ?? ''),'external_owner_address'=>(string)($row['external_owner_address'] ?? ''),'owner_name'=>(string)($row['owner_name'] ?? $row['external_owner_name'] ?? $row['head_citizen_name'] ?? ''),'facility_name'=>(string)($row['facility_name'] ?? ''),'facility_type'=>(string)($row['facility_type'] ?? 'HOUSEHOLD'),'facility_type_label'=>self::FACILITY_TYPES[$row['facility_type'] ?? 'HOUSEHOLD'] ?? "H\u{1ED9} ch\u{0103}n nu\u{00F4}i",'location'=>(string)($row['location'] ?? $row['external_owner_address'] ?? $row['household_address'] ?? ''),'address'=>(string)($row['external_owner_address'] ?? $row['household_address'] ?? ''),'phone'=>(string)($row['owner_phone'] ?? $row['external_owner_contact'] ?? $row['household_phone'] ?? ''),'household_area_code'=>(string)($row['household_area_code'] ?? ''),'area_override'=>trim((string)($row['area_code'] ?? '')) !== '' && (string)$row['area_code'] !== (string)($row['household_area_code'] ?? ''),'area_code'=>(string)(trim((string)($row['area_code'] ?? '')) !== '' ? $row['area_code'] : ($row['household_area_code'] ?? '')),'farming_area_m2'=>$row['farming_area_m2']!==null&&$row['farming_area_m2']!==''?(float)$row['farming_area_m2']:null,'animal_types'=>array_values(array_unique(array_map(fn($g)=>$g['animal_type'],$groups))),'animal_summary'=>$this->animalSummary($groups),'group_summary'=>implode('; ',array_map(fn($g)=>$g['group_label'].': '.$g['quantity'],$groups)),'group_count'=>(int)($row['group_count'] ?? count($groups)),'total_quantity'=>(int)($row['total_quantity'] ?? array_sum(array_column($groups,'quantity'))),'quantity'=>(int)($row['total_quantity'] ?? 0),'pig_total'=>(int)($row['pig_total'] ?? 0),'pig_sow_total'=>(int)($row['pig_sow_total'] ?? 0),'pig_boar_total'=>(int)($row['pig_boar_total'] ?? 0),'piglet_total'=>(int)($row['piglet_total'] ?? 0),'pig_meat_total'=>(int)($row['pig_meat_total'] ?? 0),'dog_total'=>(int)($row['dog_total'] ?? 0),'dog_vaccinated_total'=>(int)($row['dog_vaccinated_total'] ?? 0),'dog_unrecorded_vaccination_total'=>(int)($row['dog_unrecorded_vaccination_total'] ?? 0),'status'=>(string)($row['status'] ?? 'ACTIVE'),'status_label'=>self::STATUS_LABELS[$row['status'] ?? 'ACTIVE'] ?? "\u{0110}ang ho\u{1EA1}t \u{0111}\u{1ED9}ng",'note'=>(string)($row['note'] ?? ''),'latitude'=>$row['latitude']!==null&&$row['latitude']!==''?(float)$row['latitude']:null,'longitude'=>$row['longitude']!==null&&$row['longitude']!==''?(float)$row['longitude']:null,'created_at'=>$row['created_at'] ?? null,'updated_at'=>$row['updated_at'] ?? null,'groups'=>$groups];
+        return $details + ['id'=>(int)$row['id'],'facility_id'=>(int)$row['id'],'owner_type'=>(string)($row['owner_type'] ?? 'LOCAL'),'is_external_owner'=>(string)($row['owner_type'] ?? 'LOCAL') === 'EXTERNAL','owner_phone'=>(string)($row['owner_phone'] ?? $row['external_owner_contact'] ?? ''),'household_id'=>$row['household_id'] !== null ? (int)$row['household_id'] : null,'household_code'=>(string)($row['household_code'] ?? ''),'head_citizen_name'=>(string)($row['head_citizen_name'] ?? ''),'external_owner_name'=>(string)($row['external_owner_name'] ?? ''),'external_owner_contact'=>(string)($row['external_owner_contact'] ?? $row['owner_phone'] ?? ''),'external_owner_address'=>(string)($row['external_owner_address'] ?? ''),'owner_name'=>(string)($row['owner_name'] ?? $row['external_owner_name'] ?? $row['head_citizen_name'] ?? ''),'facility_name'=>(string)($row['facility_name'] ?? ''),'facility_type'=>(string)($row['facility_type'] ?? 'HOUSEHOLD'),'facility_type_label'=>self::FACILITY_TYPES[$row['facility_type'] ?? 'HOUSEHOLD'] ?? "H\u{1ED9} ch\u{0103}n nu\u{00F4}i",'location'=>(string)($row['location'] ?? $row['external_owner_address'] ?? $row['household_address'] ?? ''),'address'=>(string)($row['external_owner_address'] ?? $row['household_address'] ?? ''),'phone'=>(string)($row['owner_phone'] ?? $row['external_owner_contact'] ?? $row['household_phone'] ?? ''),'household_area_code'=>(string)($row['household_area_code'] ?? ''),'area_override'=>trim((string)($row['area_code'] ?? '')) !== '' && (string)$row['area_code'] !== (string)($row['household_area_code'] ?? ''),'area_code'=>(string)(trim((string)($row['area_code'] ?? '')) !== '' ? $row['area_code'] : ($row['household_area_code'] ?? '')),'farming_area_m2'=>$row['farming_area_m2']!==null&&$row['farming_area_m2']!==''?(float)$row['farming_area_m2']:null,'animal_types'=>array_values(array_unique(array_map(fn($g)=>$g['animal_type'],$groups))),'animal_summary'=>$this->animalSummary($groups),'group_summary'=>implode('; ',array_map(fn($g)=>$g['group_label'].': '.$g['quantity'],$groups)),'group_count'=>(int)($row['group_count'] ?? count($groups)),'total_quantity'=>(int)($row['total_quantity'] ?? array_sum(array_column($groups,'quantity'))),'quantity'=>(int)($row['total_quantity'] ?? 0),'pig_total'=>(int)($row['pig_total'] ?? 0),'pig_sow_total'=>(int)($row['pig_sow_total'] ?? 0),'pig_boar_total'=>(int)($row['pig_boar_total'] ?? 0),'piglet_total'=>(int)($row['piglet_total'] ?? 0),'pig_meat_total'=>(int)($row['pig_meat_total'] ?? 0),'dog_total'=>(int)($row['dog_total'] ?? 0),'dog_vaccinated_total'=>(int)($row['dog_vaccinated_total'] ?? 0),'dog_unrecorded_vaccination_total'=>(int)($row['dog_unrecorded_vaccination_total'] ?? 0),'status'=>(string)($row['status'] ?? 'ACTIVE'),'status_label'=>self::STATUS_LABELS[$row['status'] ?? 'ACTIVE'] ?? "\u{0110}ang ho\u{1EA1}t \u{0111}\u{1ED9}ng",'latitude'=>$row['latitude']!==null&&$row['latitude']!==''?(float)$row['latitude']:null,'longitude'=>$row['longitude']!==null&&$row['longitude']!==''?(float)$row['longitude']:null,'created_at'=>$row['created_at'] ?? null,'updated_at'=>$row['updated_at'] ?? null,'groups'=>$groups];
     }
 
     private function parseGroupBlob(string $blob): array
