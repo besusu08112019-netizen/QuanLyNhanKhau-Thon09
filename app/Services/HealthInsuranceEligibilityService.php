@@ -78,7 +78,7 @@ final class HealthInsuranceEligibilityService extends BaseModel
         }
     }
 
-    public function confirmSchoolCards(array $ids, string $from, string $to, int $userId): int
+    public function confirmSchoolCards(array $ids, string $from, string $to, int $userId, ?array &$issues = null): int
     {
         if (!$this->schemaAvailable()) throw new RuntimeException('Hồ sơ BHYT chưa sẵn sàng.');
         $year = (int) substr($from, 0, 4);
@@ -91,15 +91,34 @@ final class HealthInsuranceEligibilityService extends BaseModel
         }
         $this->db->beginTransaction();
         try {
-            $rows = $this->fetchAll('SELECT c.id,c.household_id,c.health_insurance_group,c.has_health_insurance,
-                c.health_insurance_end_date FROM citizens c INNER JOIN households h ON h.id=c.household_id
-                WHERE c.id IN (' . implode(',', $placeholders) . ') AND c.date_of_birth<=:min_birth_date
-                AND ' . $statistics->currentCitizenCondition('c') . ' AND ' . $statistics->schoolInsuranceProfileSql('c')
-                . ' AND ' . $statistics->openHouseholdCondition('h') . ' ORDER BY c.id FOR UPDATE',
-                $params + ['min_birth_date' => (new DateTimeImmutable($from))->modify('-' . AgePolicy::STUDENT_MIN_AGE . ' years')->format('Y-m-d')]);
-            if (count($rows) !== count($ids)) {
-                throw new \InvalidArgumentException('Danh sách có hồ sơ chuyển đi hoặc chưa được ghi nhận là học sinh, sinh viên.');
+            $cutoff = (new DateTimeImmutable($from))->modify('-' . AgePolicy::STUDENT_MIN_AGE . ' years')->format('Y-m-d');
+            $candidates = $this->fetchAll('SELECT c.id,c.household_id,c.health_insurance_group,c.has_health_insurance,
+                c.health_insurance_end_date,c.date_of_birth, (' . $statistics->schoolInsuranceProfileSql('c') . ') AS student_profile
+                FROM citizens c INNER JOIN households h ON h.id=c.household_id
+                WHERE c.id IN (' . implode(',', $placeholders) . ') AND '
+                . $statistics->currentCitizenCondition('c') . ' AND ' . $statistics->openHouseholdCondition('h')
+                . ' ORDER BY c.id FOR UPDATE', $params);
+            $byId = array_column($candidates, null, 'id');
+            $problems = [];
+            foreach ($ids as $id) {
+                $row = $byId[$id] ?? null;
+                if (!$row) {
+                    $problems[$id] = 'Hồ sơ hoặc hộ không còn trong danh sách đang quản lý.';
+                } elseif (empty($row['date_of_birth']) || $row['date_of_birth'] === '0000-00-00') {
+                    $problems[$id] = 'Thiếu ngày sinh hợp lệ.';
+                } elseif ($row['date_of_birth'] > $cutoff) {
+                    $problems[$id] = 'Chưa đủ ' . AgePolicy::STUDENT_MIN_AGE . ' tuổi vào ngày bắt đầu thẻ.';
+                } elseif (!$row['student_profile']) {
+                    $problems[$id] = 'Không thuộc nhóm BHYT qua nhà trường theo hồ sơ hiện tại.';
+                }
             }
+            if ($problems) {
+                if ($issues === null) throw new \InvalidArgumentException('Có hồ sơ chưa đủ điều kiện xác nhận BHYT qua nhà trường.');
+                $issues = $problems;
+                $this->db->rollBack();
+                return 0;
+            }
+            $rows = $candidates;
             $today = $this->mediumPurchaseToday();
             foreach ($rows as $row) {
                 $id = (int) $row['id'];

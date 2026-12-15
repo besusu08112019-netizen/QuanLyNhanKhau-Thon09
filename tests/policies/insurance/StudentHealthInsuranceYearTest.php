@@ -270,6 +270,13 @@ policy_test('Student BHYT keeps the graduation-year expiry and renews continuing
                    (36,1,1,'2021-11-20','ACTIVE',1,'Trẻ em dưới 6 tuổi','2021-11-20','2027-11-30')");
         policy_assert_same(['pending', 'effective'], array_slice($statuses(), -2),
             'An expired young child card transitions to school review while a valid one remains effective.');
+        $issues = [];
+        $beforeCount = $db->query('SELECT COUNT(*) FROM citizen_health_insurance_records')->fetchColumn();
+        $updated = $service->confirmSchoolCards([35, 36, 32, 999], '2027-01-01', '2027-12-31', 7, $issues);
+        policy_assert_same(0, $updated, 'Mixed selection must wait for explicit review.');
+        policy_assert_same([36,32,999], array_keys($issues), 'Identify age, non-student and unavailable records.');
+        policy_assert_same(true, str_contains($issues[36], 'ngày bắt đầu'), 'Report the exact age cutoff.');
+        policy_assert_same($beforeCount, $db->query('SELECT COUNT(*) FROM citizen_health_insurance_records')->fetchColumn(), 'Review cannot write coverage.');
         $service->confirmSchoolCards([35], '2027-01-01', '2027-12-31', 7);
         policy_assert_same(['effective', 'effective'], array_slice($statuses(), -2),
             'The school card is effective after confirmation and the young child keeps their coverage.');

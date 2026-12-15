@@ -33,7 +33,13 @@ final class PersonController extends BaseController
         if ($from > $to || substr($from, 0, 4) !== substr($to, 0, 4)) {
             $this->fail('Hai ngày phải cùng năm và ngày hết hạn phải từ ngày bắt đầu trở đi.', 422);
         }
-        $updated = (new HealthInsuranceEligibilityService())->confirmSchoolCards(array_values(array_unique($ids)), $from, $to, (int) $user['id']);
+        $review = $this->input('review_invalid') === true;
+        $issues = $review ? [] : null;
+        $updated = (new HealthInsuranceEligibilityService())->confirmSchoolCards(array_values(array_unique($ids)), $from, $to, (int) $user['id'], $issues);
+        if ($issues) {
+            $this->ok(['updated'=>0, 'issues'=>$issues]);
+            return;
+        }
         $this->ok(['updated' => $updated]);
     }
 
