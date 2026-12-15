@@ -481,6 +481,8 @@
             <button id="livestockAddBtn" class="btn btn-success" type="button" data-platform-action="livestock.openCreate"><i class="fa-solid fa-plus"></i> Th&#234;m m&#7899;i</button>
             <button id="livestockExportExcelBtn" class="btn btn-outline-success" type="button" data-platform-action="livestock.export" data-format="excel"><i class="fa-solid fa-file-excel"></i> Xu&#7845;t Excel</button>
             <button id="livestockExportPdfBtn" class="btn btn-outline-danger" type="button" data-platform-action="livestock.export" data-format="pdf"><i class="fa-solid fa-file-pdf"></i> Xu&#7845;t PDF</button>
+            <button type="button" class="btn btn-outline-secondary" data-platform-action="livestock.export" data-format="print"><i class="fa-solid fa-print"></i> In</button>
+            <button type="button" class="btn btn-outline-primary" data-module-report-button="livestock" data-platform-action="livestock.export" data-format="preview"><i class="fa-solid fa-chart-pie"></i> Báo cáo</button>
             <button id="livestockAdvancedFilterBtn" class="btn btn-outline-secondary" type="button" data-platform-action="livestock.toggleAdvanced"><i class="fa-solid fa-sliders"></i> B&#7897; l&#7885;c n&#226;ng cao</button>
           </div>
           <div class="livestock-toolbar-right"><label for="livestockStatusFilter">Tr&#7841;ng th&#225;i</label><select id="livestockStatusFilter" class="form-select"><option value="">T&#7845;t c&#7843; tr&#7841;ng th&#225;i</option><option value="ACTIVE">&#272;ang ho&#7841;t &#273;&#7897;ng</option><option value="PAUSED">T&#7841;m d&#7915;ng</option><option value="INACTIVE">Ng&#7915;ng ho&#7841;t &#273;&#7897;ng</option></select><label for="livestockPageSize">Hi&#7875;n th&#7883;</label><select id="livestockPageSize" class="form-select"><option>20</option><option>50</option><option>100</option></select></div>
@@ -496,6 +498,19 @@
         <div class="module-list-card household-list-card agri-table-card"><div class="module-list-head"><div><h3>Danh sách nước sạch nông thôn</h3><span id="ruralWaterTotalCount">Tổng số: 0 hộ</span></div></div><div class="table-responsive"><table class="table module-table agri-data-table align-middle mb-0"><thead><tr><th>STT</th><th data-platform-action="ruralCleanWater.sort" data-sort="household_code">Mã hộ</th><th data-platform-action="ruralCleanWater.sort" data-sort="head_citizen_name">Chủ hộ</th><th>Khu vực</th><th data-platform-action="ruralCleanWater.sort" data-sort="connection_type">Nguồn nước</th><th data-platform-action="ruralCleanWater.sort" data-sort="water_supply_form">Hình thức cấp nước</th><th data-platform-action="ruralCleanWater.sort" data-sort="clean_water_status">Tình trạng nước sạch</th><th data-platform-action="ruralCleanWater.sort" data-sort="hygienic_water_status">Nước hợp vệ sinh</th><th>Đơn vị/công trình</th><th>Đồng hồ nước</th><th>Căn cứ</th><th class="text-end">Thao tác</th></tr></thead><tbody id="ruralWaterRows"></tbody></table></div><div id="ruralWaterPager" class="pager module-pager"></div></div>
       </section>
 
+      <div class="modal fade" id="livestockReportModal" tabindex="-1" aria-labelledby="livestockReportTitle" aria-hidden="true">
+        <div class="modal-dialog modal-xl modal-dialog-scrollable"><div class="modal-content">
+          <div class="modal-header"><h5 class="modal-title" id="livestockReportTitle">Báo cáo vật nuôi</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+          </div>
+          <div class="modal-body" id="livestockReportBody"></div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-outline-success" data-platform-action="livestock.export" data-format="excel">Xuất Excel</button>
+            <button type="button" class="btn btn-outline-danger" data-platform-action="livestock.export" data-format="pdf">Xuất PDF</button>
+            <button type="button" class="btn btn-primary" data-platform-action="livestock.export" data-format="print">In</button>
+          </div>
+        </div></div>
+      </div>
       <div class="modal fade" id="livestockHistoryModal" tabindex="-1" aria-labelledby="livestockHistoryTitle" aria-hidden="true">
         <div class="modal-dialog modal-lg modal-dialog-scrollable"><div class="modal-content">
           <div class="modal-header"><h5 class="modal-title" id="livestockHistoryTitle">Lịch sử chăn nuôi</h5>
@@ -909,7 +924,7 @@
   <script defer charset="utf-8" src="/assets/js/household-photo-camera-fix.min.js"></script>
   <script defer charset="utf-8" src="/assets/js/digital-profile.min.js?v=20261214-vn-date-inputs"></script>
   <script defer charset="utf-8" src="/assets/js/household-business.min.js?v=hb-business-utf8-hotfix-20260914-1"></script>
-  <script defer charset="utf-8" src="/assets/js/livestock.min.js?v=20261215-history-1"></script>
+  <script defer charset="utf-8" src="/assets/js/livestock.min.js?v=20261215-report-1"></script>
   <script defer charset="utf-8" src="/assets/js/rural-clean-water.min.js"></script>
   <script defer charset="utf-8" src="/assets/js/defense-security.min.js"></script>
   <dialog id="povertyOutsideDialog" class="border-0 rounded-4 p-3 shadow" style="width:min(940px, calc(100% - 2rem));max-height:85vh" aria-labelledby="povertyOutsideTitle">

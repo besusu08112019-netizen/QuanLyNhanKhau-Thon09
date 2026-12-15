@@ -256,6 +256,11 @@ final class ReportController extends BaseController
             'contributionName' => $this->nullableQueryAny('contributionName', ['contribution_name']),
         ];
 
+        if (str_starts_with($this->reportType(), 'livestock')) {
+            foreach (['facility_type','animal_type','animal_group','vaccinated','has_pig_sow','has_pig_meat','sort','direction'] as $field) {
+                $filters[$field] = $this->nullableQuery($field);
+            }
+        }
         foreach ($this->flagFilterAliases() as $field => $aliases) {
             $filters[$field] = $this->nullableQueryAny($field, $aliases);
         }

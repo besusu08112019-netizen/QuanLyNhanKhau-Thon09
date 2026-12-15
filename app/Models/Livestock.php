@@ -221,20 +221,24 @@ final class Livestock extends BaseModel
         if ($mode === 'vaccinated') $filters['vaccinated']='1';
         if ($mode === 'unvaccinated') $filters['vaccinated']='0';
         if ($mode === 'disease') $filters['disease_status']='INFECTED';
-        $filters['page']=1; $filters['pageSize']=100;
-        $rows = $this->paginate($filters)['items'];
-        $title = match($mode) { 'pig_farms'=>'Danh sach trang trai lon', 'pig_sow'=>'Danh sach ho nuoi lon nai', 'pig_meat'=>'Danh sach ho nuoi lon thit', 'pig_sow_and_meat'=>'Danh sach ho vua nuoi lon nai vua nuoi lon thit', 'by_type'=>'Tong dan theo loai vat nuoi', default=>'Danh sach co so chan nuoi' };
-        return $this->table($title, ['Ho/Chu co so','Loai hinh','Ten co so','Vat nuoi','Tong dan','Dia diem','Trang thai','Chi tiet'], array_map(fn($r)=>[$r['owner_name'] ?: $r['head_citizen_name'],$r['facility_type_label'],$r['facility_name'],$r['animal_summary'],$this->reportQuantity($r,$filters),$r['location'],$r['status_label'],$r['group_summary']], $rows), $filters);
+        $this->ensureSchema();
+        [$where,$params,$having,$order] = $this->facilityWhere($filters);
+        $records = $this->fetchAll($this->facilitySql($where, $having)." $order", $params);
+        $rows = array_map(fn($row)=>$this->normalizeFacility($row), $records);
+        $title = match($mode) { 'pig_farms'=>'Danh sach trang trai lon', 'pig_sow'=>'Danh sach ho nuoi lon nai', 'pig_meat'=>'Danh sach ho nuoi lon thit', 'pig_sow_and_meat'=>'Danh sach ho vua nuoi lon nai vua nuoi lon thit', 'by_type'=>'Tong dan theo loai vat nuoi', default=>'Danh sách cơ sở chăn nuôi' };
+        return $this->table($title, ['Hộ/Chủ cơ sở','Loại hình','Tên cơ sở','Vật nuôi','Tổng đàn','Địa điểm','Trạng thái','Chi tiết'], array_map(fn($r)=>[$r['owner_name'] ?: $r['head_citizen_name'],$r['facility_type_label'],$r['facility_name'],$r['animal_summary'],$this->reportQuantity($r,$filters),$r['location'],$r['status_label'],$r['group_summary']], $rows), $filters);
     }
     private function reportQuantity(array $row, array $filters): int
     {
         $group = strtoupper((string)($filters['animal_group'] ?? ''));
-        return match ($group) {
-            'PIG_SOW' => (int)($row['pig_sow_total'] ?? 0),
-            'PIG_MEAT' => (int)($row['pig_meat_total'] ?? 0),
-            'PIGLET' => (int)($row['piglet_total'] ?? 0),
-            'PIG_BOAR' => (int)($row['pig_boar_total'] ?? 0),
-            default => ((string)($filters['animal_type'] ?? '') === $this->pigType() ? (int)($row['pig_total'] ?? 0) : (int)($row['total_quantity'] ?? 0)),
+        if ($group !== '') {
+            $matches = array_filter($row['groups'], fn($g)=>$g['animal_group'] === $group);
+            return array_sum(array_column($matches, 'quantity'));
+        }
+        return match ($filters['animal_type'] ?? '') {
+            $this->pigType() => (int)$row['pig_total'],
+            $this->dogType() => (int)$row['dog_total'],
+            default => (int)$row['total_quantity'],
         };
     }
     private function facilitySql(string $where, string $having): string
@@ -275,6 +279,11 @@ final class Livestock extends BaseModel
         if ($animalType !== '') { $where[]='EXISTS (SELECT 1 FROM livestock lx WHERE lx.facility_id=lf.id AND lx.status <> "DELETED" AND lx.animal_type=:animal_type AND '.$this->tenantWhere('lx','livestock').')'; $params['animal_type']=$animalType; }
         $animalGroup = strtoupper(trim((string)($filters['animal_group'] ?? $filters['animalGroup'] ?? '')));
         if ($animalGroup !== '') { $where[]='EXISTS (SELECT 1 FROM livestock lg WHERE lg.facility_id=lf.id AND lg.status <> "DELETED" AND lg.animal_group=:animal_group AND '.$this->tenantWhere('lg','livestock').')'; $params['animal_group']=$animalGroup; }
+        $vaccinated = (string)($filters['vaccinated'] ?? '');
+        if ($vaccinated === '1' || $vaccinated === '0') {
+            $where[]='EXISTS (SELECT 1 FROM livestock lv WHERE lv.facility_id=lf.id AND lv.status <> "DELETED" AND lv.vaccinated=:vaccinated AND '.$this->tenantWhere('lv','livestock').($animalType !== '' ? ' AND lv.animal_type=:animal_type' : '').($animalGroup !== '' ? ' AND lv.animal_group=:animal_group' : '').')';
+            $params['vaccinated']=(int)$vaccinated;
+        }
         return [$where,$params];
     }
 

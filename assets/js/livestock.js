@@ -23,6 +23,7 @@
   function init(){
     window.TenantAppPlatform?.modals?.registerBootstrap?.('livestockModal','#livestockModal');
     window.TenantAppPlatform?.modals?.registerBootstrap?.('livestockHouseholdModal','#livestockHouseholdModal');
+    window.TenantAppPlatform?.modals?.registerBootstrap?.('livestockReportModal','#livestockReportModal');
     window.TenantAppPlatform?.modals?.registerBootstrap?.('livestockHistoryModal','#livestockHistoryModal');
     ensureOwnerTypeUi();
     $('#livestockForm')?.addEventListener('submit',save);
@@ -35,7 +36,7 @@
     document.addEventListener('pointerdown',event=>{if(!event.target.closest('#livestockHouseholdSuggestions')&&event.target.id!=='livestockHouseholdAutocomplete')hideSuggestions();});
     registerActions(); installHouseholdDetailHook(); if($('#livestockScreen')?.classList.contains('active'))load();
   }
-  function registerActions(){const a=window.TenantAppPlatform?.actions; if(!a?.register)return; a.register('livestock.historyPage',ctx=>openHistory(Number(ctx.dataset.id),Number(ctx.dataset.page),false)); a.register('livestock.history',ctx=>openHistory(Number(ctx.dataset.id))); a.register('livestock.openCreate',()=>openForm()); a.register('livestock.search',()=>{state.search=$('#livestockSearch')?.value.trim()||'';state.page=1;load();}); a.register('livestock.reset',resetFilters); a.register('livestock.page',ctx=>{state.page=Number(ctx.dataset.page||1);load();}); a.register('livestock.sort',ctx=>sortBy(ctx.dataset.livestockSort)); a.register('livestock.selectHousehold',ctx=>selectHousehold(state.householdSuggestions.find(x=>String(x.id)===ctx.dataset.id))); a.register('livestock.household',ctx=>openDrawer(Number(ctx.dataset.householdId||ctx.dataset.id||0))); a.register('livestock.create',ctx=>openFormFromAction(ctx,null,{id:Number(ctx.dataset.householdId||ctx.dataset.id||0),household_code:ctx.dataset.householdCode||'',head_citizen_name:ctx.dataset.headCitizenName||'',address:ctx.dataset.address||''})); a.register('livestock.edit',ctx=>openFormFromAction(ctx,Number(ctx.dataset.id||0))); a.register('livestock.delete',ctx=>remove(Number(ctx.dataset.id||0))); a.register('livestock.addGroup',()=>addGroupRow()); a.register('livestock.removeGroup',ctx=>{const row=ctx.closest('.livestock-group-row'); row?.remove(); updateGroupRemoveButtons();}); a.register('livestock.kpi',ctx=>{Object.assign(state,{animal_type:'',animal_group:'',facility_type:'',vaccinated:'',has_pig_sow:'',has_pig_meat:''}); const f=ctx.dataset.filter; if(f==='pig')state.animal_type=PIG; if(f==='pig_sow')state.animal_group='PIG_SOW'; if(f==='pig_meat')state.animal_group='PIG_MEAT'; if(f==='piglet')state.animal_group='PIGLET'; if(f==='dog')state.animal_type=DOG; if(f==='dog_vaccinated'){state.animal_type=DOG;state.vaccinated='1';} if(f==='dog_unrecorded'){state.animal_type=DOG;state.vaccinated='0';} if(f==='farm')state.facility_type='FARM'; if(f==='pig_farm'){state.animal_type=PIG;state.facility_type='FARM';} state.page=1;load();}); a.bind?.(document);}
+  function registerActions(){const a=window.TenantAppPlatform?.actions; if(!a?.register)return; a.register('livestock.historyPage',ctx=>openHistory(Number(ctx.dataset.id),Number(ctx.dataset.page),false)); a.register('livestock.history',ctx=>openHistory(Number(ctx.dataset.id))); a.register('livestock.export',ctx=>livestockReport(ctx.dataset.format)); a.register('livestock.openCreate',()=>openForm()); a.register('livestock.search',()=>{state.search=$('#livestockSearch')?.value.trim()||'';state.page=1;load();}); a.register('livestock.reset',resetFilters); a.register('livestock.page',ctx=>{state.page=Number(ctx.dataset.page||1);load();}); a.register('livestock.sort',ctx=>sortBy(ctx.dataset.livestockSort)); a.register('livestock.selectHousehold',ctx=>selectHousehold(state.householdSuggestions.find(x=>String(x.id)===ctx.dataset.id))); a.register('livestock.household',ctx=>openDrawer(Number(ctx.dataset.householdId||ctx.dataset.id||0))); a.register('livestock.create',ctx=>openFormFromAction(ctx,null,{id:Number(ctx.dataset.householdId||ctx.dataset.id||0),household_code:ctx.dataset.householdCode||'',head_citizen_name:ctx.dataset.headCitizenName||'',address:ctx.dataset.address||''})); a.register('livestock.edit',ctx=>openFormFromAction(ctx,Number(ctx.dataset.id||0))); a.register('livestock.delete',ctx=>remove(Number(ctx.dataset.id||0))); a.register('livestock.addGroup',()=>addGroupRow()); a.register('livestock.removeGroup',ctx=>{const row=ctx.closest('.livestock-group-row'); row?.remove(); updateGroupRemoveButtons();}); a.register('livestock.kpi',ctx=>{Object.assign(state,{animal_type:'',animal_group:'',facility_type:'',vaccinated:'',has_pig_sow:'',has_pig_meat:''}); const f=ctx.dataset.filter; if(f==='pig')state.animal_type=PIG; if(f==='pig_sow')state.animal_group='PIG_SOW'; if(f==='pig_meat')state.animal_group='PIG_MEAT'; if(f==='piglet')state.animal_group='PIGLET'; if(f==='dog')state.animal_type=DOG; if(f==='dog_vaccinated'){state.animal_type=DOG;state.vaccinated='1';} if(f==='dog_unrecorded'){state.animal_type=DOG;state.vaccinated='0';} if(f==='farm')state.facility_type='FARM'; if(f==='pig_farm'){state.animal_type=PIG;state.facility_type='FARM';} state.page=1;load();}); a.bind?.(document);}
   async function ensureCatalogs(){ if(state.catalogs)return state.catalogs; state.catalogs=await request(API+'/catalogs',{cacheTtl:60000}); fill('#livestockAnimalTypeFilter',state.catalogs.animal_types,'Tất cả'); fill('#livestockFacilityTypeFilter',state.catalogs.facility_types,'Tất cả'); fill('#livestockAnimalGroupFilter',state.catalogs.animal_groups,'Tất cả'); fill('#livestockFacilityTypeSelect',state.catalogs.facility_types,'Chọn loại hình'); fill('#livestockAnimalTypeSelect',state.catalogs.animal_types,'Chọn loại vật nuôi'); fill('#livestockDiseaseSelect',state.catalogs.disease_statuses,'Chọn tình trạng'); fill('#livestockStatusSelect',state.catalogs.statuses,'Chọn trạng thái'); fill('#livestockAreaFilter',state.catalogs.areas,'Tất cả'); syncFilterControls(); return state.catalogs; }
   function fill(sel,items,first){const el=$(sel); if(!el)return; el.innerHTML='<option value="">'+esc(first)+'</option>'+(items||[]).map(i=>'<option value="'+esc(i.value)+'">'+esc(i.label||i.value)+'</option>').join('');}
   const FILTER_KEYS=['search','area_code','facility_type','animal_type','animal_group','status','vaccinated','has_pig_sow','has_pig_meat'];
@@ -65,6 +66,45 @@
   function renderRows(data){const host=$('#livestockRows'); if(!host)return; const items=data.items||[]; $('#livestockTotalCount')&&($('#livestockTotalCount').textContent=labels.total+': '+num(data.total||0)+' '+labels.records); host.innerHTML=items.length?items.map((r,i)=>rowHtml(r,(Number(data.page||1)-1)*Number(data.pageSize||state.pageSize)+i+1)).join(''):'<tr><td colspan="9" class="text-center text-muted py-4">'+labels.noData+'</td></tr>'; window.TenantAppSyncResponsiveTableLabels?.($('#livestockScreen')||document);}
   function groupQuantity(r,group){return (r.groups||[]).filter(g=>g.animal_group===group).reduce((sum,g)=>sum+Number(g.quantity||0),0);}
   function displayQuantity(r){if(state.animal_group)return groupQuantity(r,state.animal_group); if(state.animal_type===PIG)return Number(r.pig_total||0); if(state.animal_type===DOG)return Number(r.dog_total||0); return Number(r.total_quantity||0);}
+
+  async function livestockReport(format){
+    const query=params();
+    query.delete('page');
+    query.delete('pageSize');
+    query.set('type','livestock');
+    const url=action=>'/api/reports/'+action+'?'+query.toString();
+    let popup;
+    try{
+      if(format==='excel'||format==='pdf'){
+        if(!window.TenantAppExport)throw new Error('Chưa tải được công cụ xuất tệp.');
+        await window.TenantAppExport.download(url('export-'+format),{extension:format==='excel'?'xlsx':'pdf'});
+        return;
+      }
+      if(format==='print'){
+        if(!window.TenantAppPrint)throw new Error('Chưa tải được công cụ in.');
+        popup=window.open('','_blank','width=1120,height=780');
+        if(!popup)throw new Error('Hãy cho phép cửa sổ bật lên để in báo cáo.');
+        popup.document.body.textContent='Đang chuẩn bị bản in…';
+        const report=await request(url('print'),{cacheTtl:0});
+        if(popup.closed)return;
+        popup.document.open();
+        popup.document.write(window.TenantAppPrint.renderHtml({...report,type:'livestock',orientation:'landscape',paperSize:'A4',showSignature:true}));
+        popup.document.close();
+        return;
+      }
+      const report=await request(url('summary'),{cacheTtl:0});
+      const body=$('#livestockReportBody');
+      body.innerHTML='<p class="fw-semibold">'+esc(report.title)+' · '+num(report.rows.length)+' cơ sở</p>'+
+        '<div class="table-responsive"><table class="table table-striped align-middle"><thead><tr>'+
+        report.headers.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+
+        report.rows.map(row=>'<tr>'+row.map(cell=>'<td>'+esc(cell)+'</td>').join('')+'</tr>').join('')+
+        '</tbody></table></div>'+(report.rows.length?'':'<p>Không có cơ sở phù hợp với bộ lọc.</p>');
+      openModal('livestockReportModal');
+    }catch(error){
+      if(popup&&!popup.closed)popup.close();
+      toast(error.message||'Không thể tạo báo cáo vật nuôi.','danger');
+    }
+  }
   function historyState(row){
     if(!row)return '<span class="text-muted">Không có dữ liệu tại mốc này</span>';
     const groups=(row.groups||[]).map(g=>{
