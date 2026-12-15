@@ -496,6 +496,14 @@
         <div class="module-list-card household-list-card agri-table-card"><div class="module-list-head"><div><h3>Danh sách nước sạch nông thôn</h3><span id="ruralWaterTotalCount">Tổng số: 0 hộ</span></div></div><div class="table-responsive"><table class="table module-table agri-data-table align-middle mb-0"><thead><tr><th>STT</th><th data-platform-action="ruralCleanWater.sort" data-sort="household_code">Mã hộ</th><th data-platform-action="ruralCleanWater.sort" data-sort="head_citizen_name">Chủ hộ</th><th>Khu vực</th><th data-platform-action="ruralCleanWater.sort" data-sort="connection_type">Nguồn nước</th><th data-platform-action="ruralCleanWater.sort" data-sort="water_supply_form">Hình thức cấp nước</th><th data-platform-action="ruralCleanWater.sort" data-sort="clean_water_status">Tình trạng nước sạch</th><th data-platform-action="ruralCleanWater.sort" data-sort="hygienic_water_status">Nước hợp vệ sinh</th><th>Đơn vị/công trình</th><th>Đồng hồ nước</th><th>Căn cứ</th><th class="text-end">Thao tác</th></tr></thead><tbody id="ruralWaterRows"></tbody></table></div><div id="ruralWaterPager" class="pager module-pager"></div></div>
       </section>
 
+      <div class="modal fade" id="livestockHistoryModal" tabindex="-1" aria-labelledby="livestockHistoryTitle" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-scrollable"><div class="modal-content">
+          <div class="modal-header"><h5 class="modal-title" id="livestockHistoryTitle">Lịch sử chăn nuôi</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+          </div>
+          <div class="modal-body text-break" id="livestockHistoryBody"></div>
+        </div></div>
+      </div>
       <div class="modal fade livestock-profile-modal" id="livestockHouseholdModal" tabindex="-1" aria-labelledby="livestockDrawerTitle" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered modal-xl">
           <div class="modal-content livestock-profile-content">
@@ -901,7 +909,7 @@
   <script defer charset="utf-8" src="/assets/js/household-photo-camera-fix.min.js"></script>
   <script defer charset="utf-8" src="/assets/js/digital-profile.min.js?v=20261214-vn-date-inputs"></script>
   <script defer charset="utf-8" src="/assets/js/household-business.min.js?v=hb-business-utf8-hotfix-20260914-1"></script>
-  <script defer charset="utf-8" src="/assets/js/livestock.min.js?v=20261214-vn-date-inputs"></script>
+  <script defer charset="utf-8" src="/assets/js/livestock.min.js?v=20261215-history-1"></script>
   <script defer charset="utf-8" src="/assets/js/rural-clean-water.min.js"></script>
   <script defer charset="utf-8" src="/assets/js/defense-security.min.js"></script>
   <dialog id="povertyOutsideDialog" class="border-0 rounded-4 p-3 shadow" style="width:min(940px, calc(100% - 2rem));max-height:85vh" aria-labelledby="povertyOutsideTitle">

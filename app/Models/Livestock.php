@@ -99,6 +99,47 @@ final class Livestock extends BaseModel
         return $legacy ? $this->find((int)$legacy['facility_id']) : null;
     }
 
+    public function lockFacility(int $id): ?array
+    {
+        $locked = $this->fetchOne('SELECT id FROM livestock_facilities WHERE id=:id AND status <> "DELETED" AND '
+            .$this->tenantWhere('livestock_facilities').' FOR UPDATE', $this->withTenant(['id'=>$id]));
+        return $locked ? $this->find($id) : null;
+    }
+
+    public function history(int $id, int $page): array
+    {
+        $offset = ($page - 1) * 20;
+        $logs = $this->fetchAll("SELECT action, created_at, metadata FROM audit_logs
+            WHERE module='livestock' AND entity_id=:entity AND action IN ('create','update','inspect') AND "
+            .$this->tenantWhere('audit_logs')." ORDER BY id DESC LIMIT 21 OFFSET $offset",
+            $this->withTenant(['entity'=>(string)$id]));
+        $items = [];
+        foreach (array_slice($logs, 0, 20) as $log) {
+            $data = json_decode($log['metadata'] ?? '', true);
+            $items[] = [
+                'action'=>$log['action'], 'created_at'=>$log['created_at'],
+                'inspection_note'=>$data['inspection_note'] ?? '',
+                'before'=>$this->historyState($data['before'] ?? null, $id),
+                'after'=>$this->historyState($data['after'] ?? null, $id),
+            ];
+        }
+        return ['items'=>$items, 'more'=>count($logs)>20];
+    }
+
+    private function historyState(mixed $row, int $id): ?array
+    {
+        if (!is_array($row) || (int)($row['facility_id'] ?? $row['id'] ?? 0) !== $id) return null;
+        $state = array_intersect_key($row, array_flip(['facility_name','owner_name','facility_type_label',
+            'status_label','location','farming_area_m2','total_quantity','group_summary','note']));
+        $state['groups'] = [];
+        foreach ((array)($row['groups'] ?? []) as $group) {
+            if (is_array($group)) $state['groups'][] = array_intersect_key($group, array_flip([
+                'group_label','animal_type','quantity','breed','vaccinated','vaccine_date','disease_status_label','barn_area','note'
+            ]));
+        }
+        return $state;
+    }
+
     public function findByHousehold(int $householdId): array
     {
         $this->ensureSchema();

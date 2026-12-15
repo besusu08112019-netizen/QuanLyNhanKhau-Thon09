@@ -3,6 +3,7 @@
 namespace App\Controllers;
 
 use App\Core\BaseController;
+use App\Core\Database;
 use App\Models\Livestock;
 
 final class LivestockController extends BaseController
@@ -54,25 +55,67 @@ final class LivestockController extends BaseController
         $this->ok($row);
     }
 
+    public function history(string $id): void
+    {
+        $this->requirePermission('livestock', 'read');
+        $row = $this->livestock->find((int)$id);
+        if (!$row || $row['id'] !== (int)$id) $this->fail('Không tìm thấy cơ sở chăn nuôi', 404);
+        $page = max(1, min(1000000, (int)$this->query('page', 1)));
+        $this->ok(['current'=>$row] + $this->livestock->history((int)$id, $page));
+    }
+
+    private function record(callable $operation): void
+    {
+        $db = Database::pdo();
+        $db->beginTransaction();
+        try {
+            $row = $operation();
+            $db->commit();
+        } catch (\Throwable $error) {
+            if ($db->inTransaction()) $db->rollBack();
+            throw $error;
+        }
+        if (!$row) $this->fail('Không tìm thấy cơ sở chăn nuôi', 404);
+        $this->ok($row);
+    }
+
+    public function inspect(string $id): void
+    {
+        $user = $this->requirePermission('livestock', 'update');
+        $note = trim((string)($this->input()['inspection_note'] ?? ''));
+        if (mb_strlen($note) > 1000) $this->fail('Ghi chú tối đa 1.000 ký tự');
+        $this->record(function () use ($id, $user, $note) {
+            $row = $this->livestock->lockFacility((int)$id);
+            if (!$row) return null;
+            $this->audit($user, 'livestock', 'inspect', 'Kiểm tra cơ sở chăn nuôi', $row['id'],
+                ['after'=>$row, 'inspection_note'=>$note]);
+            return ['id'=>$row['id']];
+        });
+    }
+
     public function store(): void
     {
         $user = $this->requirePermission('livestock', 'create');
         $input = (array) $this->input();
         $ownerType = strtoupper(trim((string) ($input['owner_type'] ?? $input['ownerType'] ?? 'LOCAL')));
         if ($ownerType !== 'EXTERNAL') $this->requireInputFields($input, ['household_id' => 'Hộ gia đình']);
-        $row = $this->livestock->upsert($input, (int) $user['id']);
-        $this->audit($user, 'livestock', 'create', 'Thêm cơ sở chăn nuôi', $row['id'], ['before' => null, 'after' => $row]);
-        $this->ok($row);
+        $this->record(function () use ($input, $user) {
+            $row = $this->livestock->upsert($input, (int) $user['id']);
+            $this->audit($user, 'livestock', 'create', 'Thêm cơ sở chăn nuôi', $row['id'], ['before'=>null, 'after'=>$row]);
+            return $row;
+        });
     }
 
     public function update(string $id): void
     {
         $user = $this->requirePermission('livestock', 'update');
-        $before = $this->livestock->find((int) $id);
-        if (!$before) $this->fail('Không tìm thấy cơ sở chăn nuôi', 404);
-        $row = $this->livestock->upsert((array) $this->input(), (int) $user['id'], (int) $id);
-        $this->audit($user, 'livestock', 'update', 'Chỉnh sửa cơ sở chăn nuôi', $id, ['before' => $before, 'after' => $row]);
-        $this->ok($row);
+        $this->record(function () use ($id, $user) {
+            $before = $this->livestock->lockFacility((int)$id);
+            if (!$before) return null;
+            $row = $this->livestock->upsert((array)$this->input(), (int)$user['id'], (int)$id);
+            $this->audit($user, 'livestock', 'update', 'Chỉnh sửa cơ sở chăn nuôi', $row['id'], ['before'=>$before, 'after'=>$row]);
+            return $row;
+        });
     }
 
     public function destroy(string $id): void

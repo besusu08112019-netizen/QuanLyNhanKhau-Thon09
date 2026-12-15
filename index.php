@@ -1112,6 +1112,8 @@ $router->get('/api/livestock/dashboard', [LivestockController::class, 'dashboard
 $router->get('/api/livestock/catalogs', [LivestockController::class, 'catalogs']);
 $router->get('/api/livestock/household-search', [LivestockController::class, 'householdSearch']);
 $router->get('/api/livestock/household/{householdId}', [LivestockController::class, 'byHousehold']);
+$router->get('/api/livestock/{id}/history', [LivestockController::class, 'history']);
+$router->post('/api/livestock/{id}/inspections', [LivestockController::class, 'inspect']);
 $router->get('/api/livestock/{id}', [LivestockController::class, 'show']);
 $router->put('/api/livestock/{id}', [LivestockController::class, 'update']);
 $router->delete('/api/livestock/{id}', [LivestockController::class, 'destroy']);
