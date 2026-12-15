@@ -279,6 +279,16 @@ policy_test('Student BHYT keeps the graduation-year expiry and renews continuing
         policy_assert_same($beforeCount, $db->query('SELECT COUNT(*) FROM citizen_health_insurance_records')->fetchColumn(), 'Review cannot write coverage.');
         $service->confirmSchoolCards([35], '2026-01-01', '2026-12-31', 7);
         policy_assert_same(['2026-10-01','2027-12-31'], $db->query("SELECT effective_from,effective_to FROM citizen_health_insurance_records WHERE citizen_id=35 AND insurance_source='SCHOOL_CONFIRMED'")->fetch(PDO::FETCH_NUM), 'Store the complete first school period.');
+        $clock = '2026-09-20';
+        $nextSchool = static function (int $id) use ($db, $stats): array {
+            $stmt = $db->prepare('SELECT ' . $stats->nextConfirmedSchoolDateSql('c') . ',' . $stats->nextConfirmedSchoolDateSql('c', true) . ' FROM citizens c WHERE c.id=' . $id);
+            $stmt->execute();
+            return $stmt->fetch(PDO::FETCH_NUM);
+        };
+        policy_assert_same(['2026-10-01','2027-12-31'], $nextSchool(35), 'Show saved future school dates.');
+        policy_assert_same([null,null], $nextSchool(34), 'Other insurance must not look like school confirmation.');
+        $clock = '2027-01-03';
+        policy_assert_same([null,null], $nextSchool(35), 'Active school period is no longer future.');
         $issues = [];
         policy_assert_same(0, $service->confirmSchoolCards([35], '2027-01-01', '2027-12-31', 7, $issues), 'Prevent duplicate second year coverage.');
         policy_assert_true(isset($issues[35]), 'Report overlapping school coverage.');

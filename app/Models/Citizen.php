@@ -110,6 +110,8 @@ final class Citizen extends BaseModel
         $baseColumns[] = '(' . $this->actualHealthInsuranceCoverageSql('c') . ') AS health_insurance_actual_record';
         $baseColumns[] = $this->statistics()->healthInsuranceCoverageStatusSql('c') . ' AS health_insurance_coverage_status';
         $baseColumns[] = '(' . $this->statistics()->schoolInsuranceProfileSql('c') . ') AS health_insurance_school_profile';
+        $baseColumns[] = $this->statistics()->nextConfirmedSchoolDateSql('c') . ' AS school_future_from';
+        $baseColumns[] = $this->statistics()->nextConfirmedSchoolDateSql('c', true) . ' AS school_future_to';
         $baseColumns[] = '(' . $this->ageRuleHealthInsuranceRecordSql('c') . ') AS health_insurance_age_rule_record';
         $baseColumns[] = '((' . $this->ageRuleHealthInsuranceRecordSql('c') . ') AND NOT (' . $this->actualHealthInsuranceCoverageSql('c') . ')) AS health_insurance_age_rule_only';
         $baseColumns[] = '(' . $healthInsuranceCategorySql . ') AS health_insurance_category_label';

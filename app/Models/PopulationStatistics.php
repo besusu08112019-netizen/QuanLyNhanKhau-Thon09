@@ -411,6 +411,19 @@ final class PopulationStatistics extends BaseModel
             OR ($childGroup AND $academicAge)))";
     }
 
+    public function nextConfirmedSchoolDateSql(string $alias, bool $end = false): string
+    {
+        if (!$this->tableExists('citizen_health_insurance_records')) return 'NULL';
+        $column = $end ? 'effective_to' : 'effective_from';
+        $today = InsurancePolicy::businessDateSql();
+        $tenant = $this->tenantLiteral('citizen_health_insurance_records', 'r');
+        return "(SELECT r.$column FROM citizen_health_insurance_records r
+            WHERE r.citizen_id=$alias.id AND $tenant AND r.status='ACTIVE' AND r.deleted_at IS NULL
+              AND r.insurance_source='SCHOOL_CONFIRMED' AND r.insurance_type='STUDENT'
+              AND r.effective_from>$today AND r.effective_to>=r.effective_from
+            ORDER BY r.effective_from,r.id LIMIT 1)";
+    }
+
     public function healthInsuranceFutureSql(string $alias): string
     {
         return $this->confirmedInsuranceRecordExists($alias, 'r.effective_from>' . InsurancePolicy::businessDateSql()
