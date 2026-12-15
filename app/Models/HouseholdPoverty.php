@@ -194,6 +194,7 @@ final class HouseholdPoverty extends BaseModel
                 'label' => $row['name'] . ' (' . $this->date($row['start_date']) . ' - ' . $this->date($row['end_date']) . ')',
                 'status' => $row['status'],
                 'start_date' => $row['start_date'],
+                'end_date' => $row['end_date'],
             ], $this->periodList(['pageSize' => 100])['items'] ?? []),
             'areas' => $this->areaOptions(),
         ];

@@ -43,7 +43,7 @@
     const p = window.TenantAppPlatform;
     if (!p) return;
     registered = true;
-    p.modules?.upsert?.({ moduleKey: 'povertyManagement', screenId: 'povertyManagement', path: '/poverty', label: 'Hộ nghèo / cận nghèo', mobileLabel: 'Hộ nghèo', icon: 'fa-hand-holding-heart', permissionScope: 'poverty', loaderName: 'loadPovertyManagement', assetPath: '/assets/js/poverty-management.min.js?v=20261214-vn-date-inputs' });
+    p.modules?.upsert?.({ moduleKey: 'povertyManagement', screenId: 'povertyManagement', path: '/poverty', label: 'Hộ nghèo / cận nghèo', mobileLabel: 'Hộ nghèo', icon: 'fa-hand-holding-heart', permissionScope: 'poverty', loaderName: 'loadPovertyManagement', assetPath: '/assets/js/poverty-management.min.js?v=20261215-poverty-period-dates' });
     p.routes?.upsert?.({ path: '/poverty', moduleKey: 'povertyManagement', screenId: 'povertyManagement', action: 'list' });
     const population = p.menus?.get?.('population');
     if (population && !String(population.items || '').includes('povertyManagement')) {
@@ -74,7 +74,8 @@
       const period = (state.catalogs?.periods || []).find(item => String(item.value) === recordForm.elements.period_id.value);
       if (!period) return;
       recordForm.elements.status.value = period.status === 'PREPARING' ? 'PREPARING' : 'ACTIVE';
-      if (!recordForm.elements.effective_from.value && period.start_date) recordForm.elements.effective_from.value = formatDate(period.start_date);
+      recordForm.elements.effective_from.value = formatDate(period.start_date);
+      recordForm.elements.effective_to.value = formatDate(period.end_date);
     });
     periodForm.addEventListener('submit', savePeriod);
     $('#povertyOutsideForm')?.addEventListener('submit', saveOutsideRecord);
