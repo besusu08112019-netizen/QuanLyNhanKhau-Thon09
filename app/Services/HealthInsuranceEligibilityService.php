@@ -91,7 +91,7 @@ final class HealthInsuranceEligibilityService extends BaseModel
         }
         $this->db->beginTransaction();
         try {
-            $cutoff = (new DateTimeImmutable($from))->modify('-' . AgePolicy::STUDENT_MIN_AGE . ' years')->format('Y-m-d');
+            $periods = [];
             $candidates = $this->fetchAll('SELECT c.id,c.household_id,c.health_insurance_group,c.has_health_insurance,
                 c.health_insurance_end_date,c.date_of_birth, (' . $statistics->schoolInsuranceProfileSql('c') . ') AS student_profile
                 FROM citizens c INNER JOIN households h ON h.id=c.household_id
@@ -106,11 +106,23 @@ final class HealthInsuranceEligibilityService extends BaseModel
                     $problems[$id] = 'Hồ sơ hoặc hộ không còn trong danh sách đang quản lý.';
                 } elseif (empty($row['date_of_birth']) || $row['date_of_birth'] === '0000-00-00') {
                     $problems[$id] = 'Thiếu ngày sinh hợp lệ.';
-                } elseif ($row['date_of_birth'] > $cutoff) {
-                    $problems[$id] = 'Chưa đủ ' . AgePolicy::STUDENT_MIN_AGE . ' tuổi vào ngày bắt đầu thẻ.';
+                } elseif (!($periods[$id] = InsurancePolicy::schoolCardPeriod($row['date_of_birth'], $from, $to,
+                    InsurancePolicy::isYoungChildGroup($row['health_insurance_group']) ? $row['health_insurance_end_date'] : null))) {
+                    $problems[$id] = 'Kỳ thẻ không phù hợp với năm vào lớp 1 hoặc thời hạn thẻ trẻ em.';
                 } elseif (!$row['student_profile']) {
-                    $problems[$id] = 'Không thuộc nhóm BHYT qua nhà trường theo hồ sơ hiện tại.';
+                    $problems[$id] = InsurancePolicy::isYoungChildGroup($row['health_insurance_group'])
+                        ? 'Thẻ trẻ em còn hiệu lực hoặc chưa đến tuổi vào lớp 1. Kiểm tra ngày bắt đầu sau ' . $row['health_insurance_end_date'] . '.'
+                        : 'Không thuộc nhóm BHYT qua nhà trường theo hồ sơ hiện tại.';
                 }
+            }
+            foreach ($periods as $id => $period) {
+                if (!$period || isset($problems[$id])) continue;
+                $overlap = $this->fetchOne('SELECT id FROM citizen_health_insurance_records
+                    WHERE citizen_id=:cid AND insurance_source="SCHOOL_CONFIRMED" AND status="ACTIVE"
+                    AND deleted_at IS NULL AND insurance_year<>:yr AND effective_from<=:until_date
+                    AND (effective_to IS NULL OR effective_to>=:since_date) AND ' . $this->tenantWhere('citizen_health_insurance_records') . ' LIMIT 1',
+                    $this->withTenant(['cid'=>$id, 'yr'=>$year, 'until_date'=>$period[1], 'since_date'=>$period[0]]));
+                if ($overlap) $problems[$id] = 'Đã có kỳ BHYT nhà trường khác năm trùng thời gian.';
             }
             if ($problems) {
                 if ($issues === null) throw new \InvalidArgumentException('Có hồ sơ chưa đủ điều kiện xác nhận BHYT qua nhà trường.');
@@ -122,6 +134,7 @@ final class HealthInsuranceEligibilityService extends BaseModel
             $today = $this->mediumPurchaseToday();
             foreach ($rows as $row) {
                 $id = (int) $row['id'];
+                [$from, $to] = $periods[$id];
                 $this->ensureActiveRecord($id, (int) $row['household_id'], $year, self::TYPE_STUDENT, self::SOURCE_SCHOOL_CONFIRMED, $from, $to, $userId, []);
                 $oldGroup = trim((string) $row['health_insurance_group']);
                 if ($from <= $today && $to >= $today && ((int) $row['has_health_insurance'] !== 1

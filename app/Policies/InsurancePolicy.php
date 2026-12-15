@@ -21,6 +21,26 @@ final class InsurancePolicy
         return self::normalize($group) === 'tre em duoi 6 tuoi';
     }
 
+    // A calendar-year batch can contain pupils starting their first school term.
+    public static function schoolCardPeriod(string $birth, string $from, string $to, ?string $childEnd = null): ?array
+    {
+        $year = (int) substr($from, 0, 4);
+        $entry = (int) substr($birth, 0, 4) + AgePolicy::STUDENT_MIN_AGE;
+        $annual = $from === "$year-01-01" && $to === "$year-12-31";
+        $nextEnd = ($year + 1) . '-12-31';
+        $extended = $from >= "$year-10-01" && $to === $nextEnd;
+        if ($entry === $year && ($annual || $extended)) {
+            $last = max(self::youngChildCardEndDate($birth), $childEnd ?? '');
+            $start = (new \DateTimeImmutable($last))->modify('+1 day')->format('Y-m-d');
+            if ($start > $nextEnd) return null;
+            return [max($start, $from), $nextEnd];
+        }
+        if (substr($to, 0, 4) !== substr($from, 0, 4)
+            || $birth > (new \DateTimeImmutable($from))->modify('-6 years')->format('Y-m-d')
+            || ($childEnd && $from <= $childEnd)) return null;
+        return [$from, $to];
+    }
+
     public static function youngChildCardEndDate(string $birthDate): string
     {
         $birth = new \DateTimeImmutable($birthDate);

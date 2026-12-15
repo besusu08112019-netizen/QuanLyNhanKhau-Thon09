@@ -30,8 +30,10 @@ final class PersonController extends BaseController
                 $this->fail('Vui lòng nhập đủ hai ngày hợp lệ của kỳ thẻ.', 422);
             }
         }
-        if ($from > $to || substr($from, 0, 4) !== substr($to, 0, 4)) {
-            $this->fail('Hai ngày phải cùng năm và ngày hết hạn phải từ ngày bắt đầu trở đi.', 422);
+        $year = (int) substr($from, 0, 4);
+        $firstTerm = $from >= "$year-10-01" && $to === ($year + 1) . '-12-31';
+        if ($from > $to || (!$firstTerm && substr($from, 0, 4) !== substr($to, 0, 4))) {
+            $this->fail('Kỳ thẻ phải cùng năm hoặc từ quý IV đến 31/12 năm sau cho học sinh mới vào lớp 1.', 422);
         }
         $review = $this->input('review_invalid') === true;
         $issues = $review ? [] : null;

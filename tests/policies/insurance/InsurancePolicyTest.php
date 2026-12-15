@@ -51,3 +51,12 @@ policy_test('A recorded disability card can be open-ended without treating every
     policy_assert_false(InsurancePolicy::hasIndefiniteHealthInsurance($card + ['health_insurance_end_date' => '2026-12-31']), 'An explicit card end date still applies.');
     policy_assert_true(in_array(InsurancePolicy::DISABILITY_GROUP, \App\Models\Citizen::healthInsuranceGroups(), true), 'The citizen editor exposes the disability group.');
 });
+
+policy_test('Grade one coverage follows the child card and ends next December', function (): void {
+    foreach (['2020-05-19'=>'2026-10-01', '2020-10-15'=>'2026-11-01', '2020-12-25'=>'2027-01-01'] as $birth=>$start) {
+        policy_assert_same([$start,'2027-12-31'], InsurancePolicy::schoolCardPeriod($birth,'2026-01-01','2026-12-31'), 'Annual entry cohort');
+    }
+    policy_assert_same(['2026-10-01','2027-12-31'], InsurancePolicy::schoolCardPeriod('2020-05-19','2026-10-01','2027-12-31'), 'Manual 15 months');
+    policy_assert_same(['2026-01-01','2026-12-31'], InsurancePolicy::schoolCardPeriod('2019-05-19','2026-01-01','2026-12-31'), 'Older pupil');
+    policy_assert_same(null, InsurancePolicy::schoolCardPeriod('2021-05-19','2026-01-01','2026-12-31'), 'Younger child');
+});

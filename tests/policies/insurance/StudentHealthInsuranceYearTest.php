@@ -277,7 +277,11 @@ policy_test('Student BHYT keeps the graduation-year expiry and renews continuing
         policy_assert_same([36,32,999], array_keys($issues), 'Identify age, non-student and unavailable records.');
         policy_assert_same(true, str_contains($issues[36], 'ngày bắt đầu'), 'Report the exact age cutoff.');
         policy_assert_same($beforeCount, $db->query('SELECT COUNT(*) FROM citizen_health_insurance_records')->fetchColumn(), 'Review cannot write coverage.');
-        $service->confirmSchoolCards([35], '2027-01-01', '2027-12-31', 7);
+        $service->confirmSchoolCards([35], '2026-01-01', '2026-12-31', 7);
+        policy_assert_same(['2026-10-01','2027-12-31'], $db->query("SELECT effective_from,effective_to FROM citizen_health_insurance_records WHERE citizen_id=35 AND insurance_source='SCHOOL_CONFIRMED'")->fetch(PDO::FETCH_NUM), 'Store the complete first school period.');
+        $issues = [];
+        policy_assert_same(0, $service->confirmSchoolCards([35], '2027-01-01', '2027-12-31', 7, $issues), 'Prevent duplicate second year coverage.');
+        policy_assert_true(isset($issues[35]), 'Report overlapping school coverage.');
         policy_assert_same(['effective', 'effective'], array_slice($statuses(), -2),
             'The school card is effective after confirmation and the young child keeps their coverage.');
         $newChild = ['dob' => (new DateTimeImmutable('today'))->modify('-2 years')->format('Y-m-d')];
