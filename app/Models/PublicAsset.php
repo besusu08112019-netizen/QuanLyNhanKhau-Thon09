@@ -146,8 +146,13 @@ final class PublicAsset extends BaseModel
         [$page, $pageSize, $offset] = $this->page((int)($filters['page'] ?? 1), (int)($filters['pageSize'] ?? 20));
         [$where, $params, $order] = $this->where($filters);
         $total = (int)(($this->fetchOne("SELECT COUNT(*) AS total FROM public_assets pa LEFT JOIN public_asset_types pat ON pat.id=pa.type_id $where", $params) ?: [])['total'] ?? 0);
-        $rows = $this->fetchAll("SELECT pa.*, COALESCE(pat.name, pa.type_name) AS resolved_type_name, COALESCE(pat.category, pa.category) AS resolved_category, pat.icon AS type_icon FROM public_assets pa LEFT JOIN public_asset_types pat ON pat.id=pa.type_id $where $order LIMIT $pageSize OFFSET $offset", $params);
+        $rows = $this->assetRows($where, $params, $order, " LIMIT $pageSize OFFSET $offset");
         return $this->paginated(array_map(fn($r) => $this->normalize($r), $rows), $page, $pageSize, $total);
+    }
+
+    private function assetRows(string $where, array $params, string $order, string $limit = ''): array
+    {
+        return $this->fetchAll("SELECT pa.*, COALESCE(pat.name, pa.type_name) AS resolved_type_name, COALESCE(pat.category, pa.category) AS resolved_category, pat.icon AS type_icon FROM public_assets pa LEFT JOIN public_asset_types pat ON pat.id=pa.type_id $where $order$limit", $params);
     }
 
     public function find(int $id): ?array
@@ -214,47 +219,61 @@ final class PublicAsset extends BaseModel
     {
         if ($mode === 'missing_gps') $filters['located'] = '0';
         if ($mode === 'located') $filters['located'] = '1';
-        $filters['page'] = 1;
-        $filters['pageSize'] = 500;
 
         if ($mode === 'inventory') {
             return $this->inventoryReport($filters);
         }
 
-        $rows = $this->paginate($filters)['items'];
+        $this->ensureSchema();
+        [$where, $params, $order] = $this->where($filters);
+        $rows = array_map(fn($r) => $this->normalize($r), $this->assetRows($where, $params, $order));
         $title = match ($mode) {
             'missing_gps' => $this->u('Danh s\u00e1ch c\u00f4ng tr\u00ecnh ch\u01b0a c\u00f3 GPS'),
             'located' => $this->u('Danh s\u00e1ch c\u00f4ng tr\u00ecnh \u0111\u00e3 \u0111\u1ecbnh v\u1ecb GPS'),
             default => $this->u('Danh s\u00e1ch c\u00f4ng tr\u00ecnh c\u00f4ng c\u1ed9ng'),
         };
 
-        return $this->table($title, [
+        $report = $this->table($title, [
+            'STT',
             $this->u('M\u00e3 c\u00f4ng tr\u00ecnh'),
             $this->u('T\u00ean c\u00f4ng tr\u00ecnh'),
             $this->u('Lo\u1ea1i'),
             $this->u('Nh\u00f3m'),
             $this->u('Khu v\u1ef1c'),
             $this->u('\u0110\u1ecba ch\u1ec9'),
-            $this->u('Di\u1ec7n t\u00edch khu\u00f4n vi\u00ean'),
-            $this->u('Di\u1ec7n t\u00edch x\u00e2y d\u1ef1ng'),
+            'Diện tích khuôn viên (m²)',
+            'Diện tích xây dựng (m²)',
             $this->u('GPS'),
             $this->u('\u0110\u01a1n v\u1ecb qu\u1ea3n l\u00fd'),
             $this->u('Ng\u01b0\u1eddi qu\u1ea3n l\u00fd'),
             $this->u('Tr\u1ea1ng th\u00e1i'),
-        ], array_map(fn($row) => [
+        ], array_map(fn($row, $index) => [
+            $index + 1,
             $row['asset_code'],
             $row['asset_name'],
             $row['type_name'],
             $row['category'],
             $row['area_code'],
             $row['address'],
-            $this->areaText($row['campus_area']),
-            $this->areaText($row['building_area']),
+            $row['campus_area'],
+            $row['building_area'],
             $this->gpsReportText($row),
             $row['managing_unit'],
             trim((string)($row['manager_name'] ?? '') . (($row['manager_phone'] ?? '') !== '' ? ' - ' . $row['manager_phone'] : '')),
             $row['status_label'],
-        ], $rows), $filters);
+        ], $rows, array_keys($rows)), $filters);
+        $report['orientation'] = 'landscape';
+        $report['columnWidths'] = [8,18,30,22,22,14,34,18,18,26,28,30,19];
+        if ($rows) {
+            $total = array_fill(0, count($report['headers']), '');
+            $total[2] = 'Tổng cộng ('.count($rows).' công trình)';
+            foreach ([7=>'campus_area',8=>'building_area'] as $index=>$field) {
+                $values = array_filter(array_column($rows, $field), fn($value)=>$value !== null);
+                if ($values) $total[$index] = round(array_sum($values), 2);
+            }
+            $report['rows'][] = $total;
+        }
+        return $report;
     }
 
     public function inventoryList(int $assetId): array

@@ -137,6 +137,7 @@
       .register({ key: 'publicAssets.delete', handler: ({ dataset }) => run(() => remove(Number(dataset.id || 0))) })
       .register({ key: 'publicAssets.search', handler: () => run(() => { state.page = 1; readFilters(); return load(); }) })
       .register({ key: 'publicAssets.reset', handler: () => run(reset) })
+      .register({ key: 'publicAssets.export', handler: ({ dataset }) => run(() => exportPublicAssets(dataset.format)) })
       .register({ key: 'publicAssets.create', handler: () => run(() => openForm()) })
       .register({ key: 'publicAssets.gps.use', handler: useGps })
       .register({ key: 'publicAssets.map.pick', handler: pickMap })
@@ -242,6 +243,34 @@
       select.appendChild(option);
     });
     if ([...select.options].some(option => option.value === current)) select.value = current;
+  }
+
+  async function exportPublicAssets(format) {
+    const query = params();
+    query.delete('page');
+    query.delete('pageSize');
+    query.set('type', 'public-assets');
+    for (const [key, value] of [...query]) if (!value) query.delete(key);
+    if (format === 'excel' || format === 'pdf') {
+      if (!window.TenantAppExport) throw new Error('Chưa tải được công cụ xuất tệp.');
+      return window.TenantAppExport.download('/api/reports/export-' + format + '?' + query, {
+        extension: format === 'excel' ? 'xlsx' : 'pdf'
+      });
+    }
+    if (!window.TenantAppPrint) throw new Error('Chưa tải được công cụ in.');
+    const popup = window.open('', '_blank', 'width=1120,height=780');
+    if (!popup) throw new Error('Vui lòng cho phép cửa sổ bật lên để in.');
+    try {
+      popup.document.body.textContent = 'Đang chuẩn bị bản in…';
+      const report = await request('/api/reports/print?' + query, { cacheTtl: 0 });
+      if (popup.closed) return;
+      popup.document.open();
+      popup.document.write(window.TenantAppPrint.renderHtml({ ...report, type: 'public-assets', orientation: 'landscape', paperSize: 'A4' }));
+      popup.document.close();
+    } catch (error) {
+      if (!popup.closed) popup.close();
+      throw error;
+    }
   }
 
   function params() {
