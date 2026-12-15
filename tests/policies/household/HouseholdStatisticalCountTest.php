@@ -95,6 +95,22 @@ policy_test('Household totals exclude inactive households, sole deceased members
         $poverty->synchronizePeriods(new DateTimeImmutable('2027-01-01'));
         policy_assert_same(['ENDED','ACTIVE','PREPARING','PREPARING'], $periodStatuses(), 'Rollover activates the new period once and respects tenant scope.');
         policy_assert_same(['ACTIVE','PREPARING','PREPARING'], $recordStatuses(), 'Only households whose effective date has arrived in the active tenant are activated.');
+        $guard = new ReflectionMethod($poverty, 'assertNewHouseholdPeriod');
+        $db->beginTransaction();
+        try {
+            foreach ([[10, 1], [10, 2], [11, 2]] as [$householdId, $periodId]) {
+                $blocked = false;
+                try {
+                    $guard->invoke($poverty, $householdId, $periodId);
+                } catch (DomainException $error) {
+                    $blocked = str_contains($error->getMessage(), 'sửa bản ghi hiện có');
+                }
+                policy_assert_true($blocked, 'An existing record blocks creating another in the same period.');
+            }
+            $guard->invoke($poverty, 10, 3);
+        } finally {
+            $db->rollBack();
+        }
     } finally {
         $connection->setValue(null, $previousConnection);
         $context->setValue(null, $previousContext);

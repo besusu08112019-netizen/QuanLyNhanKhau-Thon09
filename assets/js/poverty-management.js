@@ -43,7 +43,7 @@
     const p = window.TenantAppPlatform;
     if (!p) return;
     registered = true;
-    p.modules?.upsert?.({ moduleKey: 'povertyManagement', screenId: 'povertyManagement', path: '/poverty', label: 'Hộ nghèo / cận nghèo', mobileLabel: 'Hộ nghèo', icon: 'fa-hand-holding-heart', permissionScope: 'poverty', loaderName: 'loadPovertyManagement', assetPath: '/assets/js/poverty-management.min.js?v=20261215-poverty-period-dates' });
+    p.modules?.upsert?.({ moduleKey: 'povertyManagement', screenId: 'povertyManagement', path: '/poverty', label: 'Hộ nghèo / cận nghèo', mobileLabel: 'Hộ nghèo', icon: 'fa-hand-holding-heart', permissionScope: 'poverty', loaderName: 'loadPovertyManagement', assetPath: '/assets/js/poverty-management.min.js?v=20261215-poverty-unique-period' });
     p.routes?.upsert?.({ path: '/poverty', moduleKey: 'povertyManagement', screenId: 'povertyManagement', action: 'list' });
     const population = p.menus?.get?.('population');
     if (population && !String(population.items || '').includes('povertyManagement')) {
@@ -350,10 +350,9 @@
     if (!body.household_id || !body.period_id || !body.poverty_type || !body.effective_from) return toast('Vui lòng nhập đủ hộ, giai đoạn, loại hộ và ngày bắt đầu', 'warning');
     try {
       const id = Number(body.id || 0);
-      const typeChanged = id && editingRecordSnapshot && body.poverty_type !== editingRecordSnapshot.poverty_type;
       const periodChanged = id && editingRecordSnapshot && String(body.period_id) !== String(editingRecordSnapshot.period_id);
       const householdChanged = id && editingRecordSnapshot && String(body.household_id) !== String(editingRecordSnapshot.household_id);
-      const shouldCreateHistory = typeChanged || periodChanged || householdChanged;
+      const shouldCreateHistory = periodChanged || householdChanged;
       if (shouldCreateHistory) delete body.id;
       await request(API + '/records' + (id && !shouldCreateHistory ? '/' + id : ''), { method: id && !shouldCreateHistory ? 'PUT' : 'POST', body });
       closeModal('povertyRecordModal');

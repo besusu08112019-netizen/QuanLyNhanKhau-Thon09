@@ -880,7 +880,7 @@
   <script defer charset="utf-8" src="/assets/vendor/bootstrap/bootstrap.bundle.min.js"></script>
   <script defer charset="utf-8" src="/assets/js/i18n.min.js"></script>
   <script defer charset="utf-8" src="/assets/js/print-framework.min.js"></script>
-  <script defer charset="utf-8" src="/assets/js/app-platform.min.js?v=20261215-poverty-period-dates"></script>
+  <script defer charset="utf-8" src="/assets/js/app-platform.min.js?v=20261215-poverty-unique-period"></script>
   <script defer charset="utf-8" src="/assets/js/app.utf8.min.js?v=20261214-vn-date-inputs"></script>
   <script defer charset="utf-8" src="/assets/js/csrf.min.js"></script>
   <script defer charset="utf-8" src="/assets/js/session.min.js"></script>

@@ -156,6 +156,8 @@ final class HouseholdPovertyController extends BaseController
             $row = $this->poverty->createRecord((array) $this->input(), (int) $user['id'], $this->requestMeta());
             $this->safeAudit($user, 'poverty', 'create', 'Thêm trạng thái hộ nghèo/cận nghèo', $row['id'] ?? null, ['after' => $row]);
             $this->ok($row);
+        } catch (\DomainException $e) {
+            $this->fail($e->getMessage(), 409);
         } catch (Throwable $e) {
             $this->fail($this->safeExceptionMessage('Không lưu được trạng thái hộ', $e), 422);
         }
@@ -170,6 +172,8 @@ final class HouseholdPovertyController extends BaseController
             $row = $this->poverty->updateRecord((int) $id, (array) $this->input(), (int) $user['id'], $this->requestMeta());
             $this->safeAudit($user, 'poverty', 'update', 'Cập nhật ghi chú/quyết định hộ nghèo/cận nghèo', $id, ['before' => $before, 'after' => $row]);
             $this->ok($row);
+        } catch (\DomainException $e) {
+            $this->fail($e->getMessage(), 409);
         } catch (Throwable $e) {
             $this->fail($this->safeExceptionMessage('Không cập nhật được trạng thái hộ', $e), 422);
         }
